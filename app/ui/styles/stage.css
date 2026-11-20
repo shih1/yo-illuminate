@@ -117,6 +117,34 @@
   font-size: 12px;
 }
 
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-family: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.role-badge.is-code-monkey {
+  background: rgba(245, 166, 35, 0.2);
+  border: 1px solid rgba(245, 166, 35, 0.72);
+  color: #ffd166;
+  text-transform: uppercase;
+  box-shadow: 0 0 8px rgba(245, 166, 35, 0.22);
+}
+
+.role-badge.is-skipped {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 500;
+}
+
 /* Right Gauge Stack — Composite Impulse Meter */
 .right-col {
   width: 134px;

@@ -7,8 +7,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -171,7 +169,6 @@ func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, 
 		}
 		gateCh := BuildChannelScore(bank.Gate.Probe, gateVal)
 		passed := true
-		res.Stage = 2
 		res.GatePassed = &passed
 		res.GateChannel = &gateCh
 		res.Probes[gateCh.Key] = gateCh.Raw
@@ -256,66 +253,5 @@ func CheckHealth(endpoint string, timeout time.Duration) types.HealthStatus {
 		State:      "offline",
 		StatusText: msg,
 		Error:      &msg,
-	}
-}
-
-var promLineRe = regexp.MustCompile(`^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|NaN|[+-]?Inf)`)
-
-func ParsePrometheusMetrics(text string) map[string]float64 {
-	out := make(map[string]float64)
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		m := promLineRe.FindStringSubmatch(line)
-		if len(m) < 3 {
-			continue
-		}
-		val, err := strconv.ParseFloat(m[2], 64)
-		if err == nil && !math.IsNaN(val) && !math.IsInf(val, 0) {
-			out[m[1]] = val
-		}
-	}
-	return out
-}
-
-func FetchPrometheusMetrics(endpoint string, timeout time.Duration) *types.PromMetrics {
-	if timeout <= 0 {
-		timeout = 800 * time.Millisecond
-	}
-	ep := ParseEndpoint(endpoint)
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Get(ep.BaseURL + "/metrics")
-	if err != nil {
-		return &types.PromMetrics{Available: false, Reason: err.Error()}
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		reason := fmt.Sprintf("HTTP %d", resp.StatusCode)
-		if resp.StatusCode == 501 {
-			reason = "disabled (--metrics not set)"
-		}
-		return &types.PromMetrics{Available: false, Reason: reason}
-	}
-	body, _ := io.ReadAll(resp.Body)
-	raw := ParsePrometheusMetrics(string(body))
-	ptr := func(k string) *float64 {
-		if v, ok := raw[k]; ok {
-			val := v
-			return &val
-		}
-		return nil
-	}
-	return &types.PromMetrics{
-		Available:            true,
-		PromptTokensTotal:    ptr("llamacpp:prompt_tokens_total"),
-		PromptSecondsTotal:   ptr("llamacpp:prompt_seconds_total"),
-		PromptTokensPerSec:   ptr("llamacpp:prompt_tokens_seconds"),
-		TokensPredictedTotal: ptr("llamacpp:tokens_predicted_total"),
-		RequestsProcessing:   ptr("llamacpp:requests_processing"),
-		RequestsDeferred:     ptr("llamacpp:requests_deferred"),
-		KVCacheUsageRatio:    ptr("llamacpp:kv_cache_usage_ratio"),
-		KVCacheTokens:        ptr("llamacpp:kv_cache_tokens"),
 	}
 }

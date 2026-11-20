@@ -11,58 +11,32 @@
     <link rel="stylesheet" href="styles/base.css" />
     <link rel="stylesheet" href="styles/sidebar.css" />
     <link rel="stylesheet" href="styles/stage.css" />
-    <link rel="stylesheet" href="styles/overlays.css" />
-    <link rel="stylesheet" href="styles/s1-panel.css" />
   </head>
   <body>
     <div class="shell">
-      <!-- Top draggable chrome -->
       <header class="topbar">
-        <div class="live-indicator" title="Live S1 multi-agent stream">
+        <div class="live-indicator" title="Live S1 agent stream">
           <span id="pulseDot" class="pulse-dot"></span>
           <span class="brand">ILLUMINATE // S1</span>
           <span id="agentCountBadge" class="count-badge">0 live</span>
-          <button
-            id="s1StatusBadge"
-            class="s1-badge"
-            type="button"
-            title="Click to control local System One (Clef-Flash) server & view telemetry"
-          >
-            S1
-          </button>
+          <span id="s1StatusBadge" class="s1-badge offline">S1 · offline</span>
           <select
             id="s1ModelSelect"
             class="s1-model-select"
             aria-label="Hot-swap S1 model"
-            title="Hot-swap active System One model / probe bank"
+            title="Hot-swap active System One model"
           ></select>
         </div>
         <div class="topbar-actions">
-          <input
-            id="filterInput"
-            class="top-filter"
-            type="text"
-            placeholder="filter…"
-            aria-label="Filter agents"
-          />
-          <select id="sortSelect" class="top-sort" aria-label="Sort agents">
-            <option value="recent">Recent</option>
-            <option value="context">Largest Context</option>
-          </select>
-          <button id="modeTopBtn" class="micro-btn" title="Toggle AUTO (live) / DEMO (video playback)">AUTO</button>
-          <button id="pickFileBtn" class="micro-btn" title="Add transcript .jsonl">+ FILE</button>
-          <button id="settingsBtn" class="micro-btn" title="HUD Settings">SET</button>
           <button id="closeBtn" class="micro-btn close-btn" title="Close HUD">×</button>
         </div>
       </header>
 
-      <!-- Workspace: Left sidebar + Split-capable Main Stage -->
       <div class="workspace">
-        <aside class="sidebar" aria-label="Detected Agents and Custom Views">
+        <aside class="sidebar" aria-label="Live Agents and Views">
           <div class="side-section">
             <div class="side-heading">
               <span>AGENTS (PS)</span>
-              <span class="side-hint">drag to split</span>
             </div>
             <div id="agentList" class="side-list"></div>
           </div>
@@ -70,227 +44,21 @@
           <div class="side-section views-section">
             <div class="side-heading">
               <span>VIEWS</span>
-              <button id="quickSplitBtn" class="tiny-action" title="Split first two detected agents">⊞ split</button>
             </div>
             <div id="viewList" class="side-list"></div>
           </div>
         </aside>
 
-        <section id="stage" class="stage" aria-label="Active Agent Stage">
+        <section id="stage" class="stage" aria-label="Active Stage">
           <div id="paneGrid" class="pane-grid"></div>
-
-          <!-- Drag-to-split overlay zones -->
-          <div id="dropZones" class="drop-zones hidden">
-            <div class="drop-zone" data-drop="left">
-              <span>◧ SPLIT LEFT</span>
-            </div>
-            <div class="drop-zone" data-drop="right">
-              <span>◨ SPLIT RIGHT</span>
-            </div>
-            <div class="drop-zone drop-zone-bottom" data-drop="bottom">
-              <span>⬓ SPLIT BELOW</span>
-            </div>
-          </div>
         </section>
       </div>
-
-      <!-- Settings Overlay Panel -->
-      <section id="settingsPanel" class="overlay-panel hidden" aria-label="Settings">
-        <div class="overlay-head">
-          <span class="overlay-title">SETTINGS</span>
-          <button id="closeSettingsBtn" class="micro-btn">DONE</button>
-        </div>
-
-        <div class="setting-row">
-          <label for="optAlwaysOnTop">Always on top</label>
-          <input id="optAlwaysOnTop" type="checkbox" />
-        </div>
-
-        <div class="setting-row">
-          <label for="optAllWorkspaces">Visible on all macOS Spaces</label>
-          <input id="optAllWorkspaces" type="checkbox" />
-        </div>
-
-        <div class="setting-row">
-          <label for="optLoopThreshold">Loop alert after N repeat cmds</label>
-          <select id="optLoopThreshold">
-            <option value="2">2 repeats</option>
-            <option value="3">3 repeats</option>
-            <option value="4">4 repeats</option>
-          </select>
-        </div>
-
-        <div class="setting-row">
-          <label for="optPollMs">Agent & transcript refresh rate</label>
-          <select id="optPollMs">
-            <option value="500">500 ms</option>
-            <option value="1000">1000 ms</option>
-            <option value="1500">1500 ms</option>
-          </select>
-        </div>
-
-        <div class="setting-row">
-          <label for="optS1Endpoint">Local S1 endpoint</label>
-          <input
-            id="optS1Endpoint"
-            class="setting-input"
-            type="text"
-            placeholder="http://127.0.0.1:8080/v1/systemone"
-          />
-        </div>
-
-        <div class="setting-row">
-          <label for="optS1SleepSec">S1 idle RAM sleep unload</label>
-          <select id="optS1SleepSec">
-            <option value="60">60 sec (recommended)</option>
-            <option value="180">3 min</option>
-            <option value="300">5 min</option>
-            <option value="0">Never unload</option>
-          </select>
-        </div>
-
-        <div class="setting-row">
-          <label for="optS1LaunchAtBoot">Launch S1 server at boot (macOS)</label>
-          <input id="optS1LaunchAtBoot" type="checkbox" />
-        </div>
-
-        <div class="setting-row">
-          <label for="optLlmEndpoint">LLM Why endpoint (System 2)</label>
-          <input
-            id="optLlmEndpoint"
-            class="setting-input"
-            type="text"
-            placeholder="http://127.0.0.1:11434/api/chat"
-          />
-        </div>
-
-        <div class="setting-row">
-          <label for="optLlmModel">LLM Why model</label>
-          <input
-            id="optLlmModel"
-            class="setting-input"
-            type="text"
-            placeholder="deepseek-coder:latest"
-          />
-        </div>
-
-        <div class="setting-hint">Saved to ~/.illuminate/hud-settings.json</div>
-      </section>
-
-      <!-- S1 Server Control, Telemetry & Hot-Swap Models Overlay -->
-      <section id="s1Panel" class="overlay-panel hidden" aria-label="S1 Server Control and Telemetry">
-        <div class="overlay-head">
-          <div class="s1-panel-head-left">
-            <span class="overlay-title">S1 SERVER</span>
-            <span id="s1PanelStatus" class="s1-badge offline">offline</span>
-            <div class="s1-tabs" role="tablist">
-              <button id="s1TabTelemetry" class="s1-tab active" type="button" data-s1-tab="telemetry">TELEMETRY</button>
-              <button id="s1TabModels" class="s1-tab" type="button" data-s1-tab="models">MODELS</button>
-            </div>
-          </div>
-          <div class="s1-panel-actions">
-            <button id="s1StartStopBtn" class="micro-btn s1-action-btn" type="button">START</button>
-            <button id="s1RestartBtn" class="micro-btn" type="button" title="Restart S1 server">RESTART</button>
-            <button id="s1PingBtn" class="micro-btn" type="button" title="Run a live probe sanity check">PING</button>
-            <button id="closeS1Btn" class="micro-btn" type="button">DONE</button>
-          </div>
-        </div>
-
-        <div id="s1ErrorBanner" class="s1-error hidden"></div>
-
-        <!-- Tab 1: Telemetry -->
-        <div id="s1TelemetryView" class="s1-panel-body">
-          <div class="s1-boot-row">
-            <label class="s1-boot-toggle" for="optS1BootPanel">
-              <input id="optS1BootPanel" type="checkbox" />
-              <span>Launch at boot</span>
-            </label>
-            <span id="s1BootStatusText" class="s1-boot-meta">LaunchAgent not installed</span>
-          </div>
-
-          <div id="s1TelemetryGrid" class="s1-kpi-grid"></div>
-
-          <div class="s1-subhead">
-            <span>RECENT PROBES</span>
-            <span id="s1EndpointMeta" class="s1-submeta"></span>
-          </div>
-          <div id="s1RecentProbes" class="s1-probes-wrap"></div>
-
-          <div class="s1-subhead">
-            <span>SERVER LOG (~/.illuminate/s1-server.log)</span>
-            <button id="s1RefreshBtn" class="tiny-action" type="button">↻ refresh</button>
-          </div>
-          <pre id="s1LogTail" class="s1-log-box">No log output yet.</pre>
-        </div>
-
-        <!-- Tab 2: Hot-Swap Models -->
-        <div id="s1ModelsView" class="s1-panel-body hidden">
-          <div class="s1-models-toolbar">
-            <span class="s1-submeta">Drop .gguf into ~/.illuminate/models or add below</span>
-            <div class="s1-panel-actions">
-              <button id="s1QuickGgufBtn" class="tiny-action" type="button">+ GGUF</button>
-              <button id="s1ToggleAddFormBtn" class="tiny-action" type="button">+ CUSTOM</button>
-            </div>
-          </div>
-
-          <form id="s1AddModelForm" class="s1-add-form hidden">
-            <div class="s1-form-row">
-              <input id="s1NewName" class="s1-form-input" type="text" placeholder="Model name (e.g. OpenJev Q4 / My LoRA)" required />
-              <select id="s1NewSource" class="s1-form-select">
-                <option value="local_gguf">Local GGUF</option>
-                <option value="hf_repo">HuggingFace (-hf)</option>
-                <option value="external_http">HTTP Endpoint</option>
-              </select>
-              <select id="s1NewBank" class="s1-form-select">
-                <option value="staged_cm">Staged Code-Monkey (1→2)</option>
-                <option value="impulse_8">8-probe Impulse</option>
-                <option value="fast_5">5-probe Fast</option>
-                <option value="coding_8">8-probe Coding Gate</option>
-              </select>
-            </div>
-            <div class="s1-form-row">
-              <input
-                id="s1NewTarget"
-                class="s1-form-input"
-                type="text"
-                placeholder="/path/to/model.gguf"
-                required
-              />
-              <button id="s1BrowseTargetBtn" class="tiny-action" type="button">Browse…</button>
-              <input
-                id="s1NewLora"
-                class="s1-form-input s1-form-lora"
-                type="text"
-                placeholder="Optional LoRA .gguf"
-              />
-              <button id="s1BrowseLoraBtn" class="tiny-action" type="button">LoRA…</button>
-            </div>
-            <div class="s1-form-actions">
-              <button id="s1CancelAddBtn" class="tiny-action" type="button">Cancel</button>
-              <button type="submit" class="micro-btn s1-action-btn is-start">ADD MODEL</button>
-            </div>
-          </form>
-
-          <div id="s1ModelList" class="s1-model-list"></div>
-        </div>
-      </section>
-
-      <!-- Live Score Breakdown Overlay -->
-      <section id="whyPanel" class="overlay-panel hidden" aria-label="Score Breakdown">
-        <div class="overlay-head">
-          <span id="whyTitle" class="overlay-title">S1 IMPULSE BREAKDOWN</span>
-          <button id="closeWhyBtn" class="micro-btn">DONE</button>
-        </div>
-        <div id="whyBody" class="why-body">No impulse evaluation yet.</div>
-      </section>
     </div>
 
     <script defer src="js/state.js"></script>
-    <script defer src="js/views.js"></script>
     <script defer src="js/meters.js"></script>
     <script defer src="js/sidebar.js"></script>
     <script defer src="js/stage.js"></script>
-    <script defer src="js/s1Panel.js"></script>
     <script defer src="js/app.js"></script>
   </body>
 </html>

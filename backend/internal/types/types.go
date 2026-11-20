@@ -1,18 +1,5 @@
 package types
 
-// Settings persisted to ~/.illuminate/hud-settings.json.
-type Settings struct {
-	AlwaysOnTop    bool   `json:"alwaysOnTop"`
-	AllWorkspaces  bool   `json:"allWorkspaces"`
-	PollIntervalMs int    `json:"pollIntervalMs"`
-	LoopThreshold  int    `json:"loopThreshold"`
-	S1Endpoint     string `json:"s1Endpoint"`
-	S1SleepIdleSec int    `json:"s1SleepIdleSec"`
-	S1ModelPath    string `json:"s1ModelPath"`
-	LLMEndpoint    string `json:"llmEndpoint"`
-	LLMModel       string `json:"llmModel"`
-}
-
 // ProbeDef defines one noul impulse question in a probe bank.
 type ProbeDef struct {
 	Key          string `json:"key"`
@@ -22,14 +9,13 @@ type ProbeDef struct {
 	Instructions string `json:"instructions"`
 }
 
-// ProbeGate defines an optional Stage-1 classifier prompt that must pass (>= Threshold)
-// before Stage-2 readiness probes execute.
+// ProbeGate defines a Stage-1 binary gate that must pass before Stage-2 probes run.
 type ProbeGate struct {
 	Probe     ProbeDef `json:"probe"`
 	Threshold float64  `json:"threshold"`
 }
 
-// ProbeBank groups orthogonal noul probes (optionally gated by a Stage-1 classifier).
+// ProbeBank groups orthogonal noul probes (with optional Stage-1 gate).
 type ProbeBank struct {
 	ID     string     `json:"id"`
 	Label  string     `json:"label"`
@@ -59,7 +45,7 @@ type ChannelScore struct {
 	AlignedPct   int     `json:"alignedPct"`
 }
 
-// ImpulseResult is the calibrated output of computeCompositeImpulse.
+// ImpulseResult is the calibrated output of System One probing.
 type ImpulseResult struct {
 	PConfidence float64            `json:"pConfidence"`
 	PPercent    int                `json:"pPercent"`
@@ -68,7 +54,6 @@ type ImpulseResult struct {
 	Channels    []ChannelScore     `json:"channels"`
 	Probes      map[string]float64 `json:"probes"`
 	ProbeBank   string             `json:"probeBank"`
-	Stage       int                `json:"stage,omitempty"`
 	GatePassed  *bool              `json:"gatePassed,omitempty"`
 	GateChannel *ChannelScore      `json:"gateChannel,omitempty"`
 	Callout     string             `json:"callout"`
@@ -90,84 +75,50 @@ type HistoryPoint struct {
 	StateChars    int `json:"stateChars"`
 }
 
-// ScoreBreakdown powers the WHY? overlay table.
-type ScoreBreakdown struct {
-	Engine      string         `json:"engine"`
-	Model       string         `json:"model"`
-	Endpoint    string         `json:"endpoint"`
-	InputTokens *int           `json:"inputTokens"`
-	LatencyMs   *int64         `json:"latencyMs"`
-	PConfidence float64        `json:"pConfidence"`
-	SignalMean  float64        `json:"signalMean"`
-	EntropyMean float64        `json:"entropyMean"`
-	Channels    []ChannelScore `json:"channels"`
-	Fault       *string        `json:"fault"`
-	EvaluatedAt string         `json:"evaluatedAt"`
-	StateText   string         `json:"stateText,omitempty"`
-}
-
-// WhyExplanationResult is the System-2 LLM response answering why context is incomplete for one-shot execution.
-type WhyExplanationResult struct {
-	OK           bool   `json:"ok"`
-	Question     string `json:"question"`
-	Response     string `json:"response,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Endpoint     string `json:"endpoint,omitempty"`
-	LatencyMs    int64  `json:"latencyMs,omitempty"`
-	ProbeSummary string `json:"probeSummary,omitempty"`
-	EvaluatedAt  string `json:"evaluatedAt,omitempty"`
-	Cached       bool   `json:"cached,omitempty"`
-	Error        string `json:"error,omitempty"`
-}
-
-// AgentMetrics holds token, cache, step, and OS process telemetry for an agent pane.
+// AgentMetrics holds token, cache, and step telemetry for an agent pane.
 type AgentMetrics struct {
-	Steps         int      `json:"steps"`
-	ToolCalls     int      `json:"toolCalls"`
-	Errors        int      `json:"errors"`
-	RepeatedCmds  int      `json:"repeatedCmds"`
-	CacheHitPct   *int     `json:"cacheHitPct"`
-	ContextTokens int      `json:"contextTokens"`
-	TotalTokens   int      `json:"totalTokens"`
-	CPUPct        *float64 `json:"cpuPct,omitempty"`
-	MemPct        *float64 `json:"memPct,omitempty"`
-	RSSMb         *int     `json:"rssMb,omitempty"`
+	Steps         int  `json:"steps"`
+	ToolCalls     int  `json:"toolCalls"`
+	Errors        int  `json:"errors"`
+	RepeatedCmds  int  `json:"repeatedCmds"`
+	CacheHitPct   *int `json:"cacheHitPct"`
+	ContextTokens int  `json:"contextTokens"`
+	TotalTokens   int  `json:"totalTokens"`
 }
 
 // AgentCard is the canonical per-agent payload rendered by the HUD.
 type AgentCard struct {
-	OK               bool            `json:"ok"`
-	ID               string          `json:"id"`
-	PID              *int            `json:"pid"`
-	IsLive           bool            `json:"isLive"`
-	Category         string          `json:"category,omitempty"`
-	Kind             string          `json:"kind"`
-	FilePath         *string         `json:"filePath"`
-	FileName         string          `json:"fileName"`
-	Repo             string          `json:"repo"`
-	Header           string          `json:"header"`
-	SidebarLabel     string          `json:"sidebarLabel"`
-	Summary          string          `json:"summary"`
-	PWD              string          `json:"pwd"`
-	CWDFull          *string         `json:"cwdFull"`
-	CurrentCmd       string          `json:"currentCmd"`
-	ImpliedObjective string          `json:"impliedObjective"`
-	Role             string          `json:"role"`
-	POneShot         *float64        `json:"pOneShot"`
-	PPercent         *int            `json:"pPercent"`
-	Impulse          *ImpulseResult  `json:"impulse"`
-	S1Status         string          `json:"s1Status"`
-	S1Error          *string         `json:"s1Error"`
-	History          []HistoryPoint  `json:"history"`
-	StateText        string          `json:"stateText,omitempty"`
-	ScoreBreakdown   *ScoreBreakdown `json:"scoreBreakdown"`
-	S1BState         string          `json:"s1bState"`
-	Callout          string          `json:"callout"`
-	Tone             string          `json:"tone"`
-	LastActiveMs     int64           `json:"lastActiveMs"`
-	ContextTokens    int             `json:"contextTokens"`
-	Metrics          AgentMetrics    `json:"metrics"`
-	UpdatedAt        string          `json:"updatedAt"`
+	OK               bool           `json:"ok"`
+	ID               string         `json:"id"`
+	PID              *int           `json:"pid"`
+	IsLive           bool           `json:"isLive"`
+	Category         string         `json:"category,omitempty"`
+	Kind             string         `json:"kind"`
+	FilePath         *string        `json:"filePath"`
+	FileName         string         `json:"fileName"`
+	Repo             string         `json:"repo"`
+	Header           string         `json:"header"`
+	SidebarLabel     string         `json:"sidebarLabel"`
+	Summary          string         `json:"summary"`
+	PWD              string         `json:"pwd"`
+	CWDFull          *string        `json:"cwdFull"`
+	CurrentCmd       string         `json:"currentCmd"`
+	ImpliedObjective string         `json:"impliedObjective"`
+	Role             string         `json:"role"`
+	POneShot         *float64       `json:"pOneShot"`
+	PPercent         *int           `json:"pPercent"`
+	Impulse          *ImpulseResult `json:"impulse"`
+	S1Status         string         `json:"s1Status"`
+	S1Error          *string        `json:"s1Error"`
+	History          []HistoryPoint `json:"history"`
+	StateText        string         `json:"stateText,omitempty"`
+	S1BState         string         `json:"s1bState"`
+	Callout          string         `json:"callout"`
+	Tone             string         `json:"tone"`
+	LastActiveMs     int64          `json:"lastActiveMs"`
+	ContextTokens    int            `json:"contextTokens"`
+	Metrics          AgentMetrics   `json:"metrics"`
+	UpdatedAt        string         `json:"updatedAt"`
 }
 
 // RecentProbeLog records one recent S1 probe invocation.
@@ -197,16 +148,6 @@ type ProbeTelemetrySnapshot struct {
 	RecentProbes     []RecentProbeLog `json:"recentProbes"`
 }
 
-// LaunchAtBootState reports macOS LaunchAgent status.
-type LaunchAtBootState struct {
-	Supported  bool   `json:"supported"`
-	Enabled    bool   `json:"enabled"`
-	Loaded     bool   `json:"loaded"`
-	LaunchdPID *int   `json:"launchdPid"`
-	PlistPath  string `json:"plistPath"`
-	Label      string `json:"label"`
-}
-
 // HealthStatus reports `/health` status of the S1 server.
 type HealthStatus struct {
 	Reachable  bool    `json:"reachable"`
@@ -216,80 +157,24 @@ type HealthStatus struct {
 	Error      *string `json:"error"`
 }
 
-// PromMetrics holds parsed llama.cpp `/metrics` gauges/counters.
-type PromMetrics struct {
-	Available            bool     `json:"available"`
-	Reason               string   `json:"reason,omitempty"`
-	PromptTokensTotal    *float64 `json:"promptTokensTotal"`
-	PromptSecondsTotal   *float64 `json:"promptSecondsTotal"`
-	PromptTokensPerSec   *float64 `json:"promptTokensPerSec"`
-	TokensPredictedTotal *float64 `json:"tokensPredictedTotal"`
-	RequestsProcessing   *float64 `json:"requestsProcessing"`
-	RequestsDeferred     *float64 `json:"requestsDeferred"`
-	KVCacheUsageRatio    *float64 `json:"kvCacheUsageRatio"`
-	KVCacheTokens        *float64 `json:"kvCacheTokens"`
-}
-
-// S1ConfigSummary describes binary, model, and log paths for the S1 server.
-type S1ConfigSummary struct {
-	LlamaBin         *string `json:"llamaBin"`
-	ModelPath        *string `json:"modelPath"`
-	ModelName        *string `json:"modelName"`
-	SleepIdleSeconds int     `json:"sleepIdleSeconds"`
-	LogPath          string  `json:"logPath"`
-}
-
-// S1Telemetry is the full payload for the S1 SERVER -> TELEMETRY tab.
-type S1Telemetry struct {
-	Status       string                  `json:"status"`
-	Endpoint     string                  `json:"endpoint"`
-	BaseURL      string                  `json:"baseUrl"`
-	Host         string                  `json:"host"`
-	Port         int                     `json:"port"`
-	IsLocal      bool                    `json:"isLocal"`
-	Running      bool                    `json:"running"`
-	PID          *int                    `json:"pid"`
-	CPUPct       *float64                `json:"cpuPct"`
-	MemPct       *float64                `json:"memPct"`
-	RSSMb        *int                    `json:"rssMb"`
-	Elapsed      *string                 `json:"elapsed"`
-	Started      *string                 `json:"started"`
-	Command      *string                 `json:"command"`
-	Health       HealthStatus            `json:"health"`
-	Metrics      *PromMetrics            `json:"metrics"`
-	LaunchAtBoot LaunchAtBootState       `json:"launchAtBoot"`
-	Config       S1ConfigSummary         `json:"config"`
-	Transition   *string                 `json:"transition"`
-	LastError    *string                 `json:"lastError"`
-	LogTail      []string                `json:"logTail"`
-	ActiveModel  *ModelEntry             `json:"activeModel,omitempty"`
-	Probes       *ProbeTelemetrySnapshot `json:"probes,omitempty"`
-}
-
-// S1ServerBadgeStatus is the compact S1 server summary included in every HUD state poll.
+// S1ServerBadgeStatus is the compact S1 status summary included in every HUD state poll.
 type S1ServerBadgeStatus struct {
-	Status           string            `json:"status"`
-	Running          bool              `json:"running"`
-	Endpoint         string            `json:"endpoint"`
-	Model            string            `json:"model"`
-	ActiveModelID    *string           `json:"activeModelId"`
-	ActiveModelName  *string           `json:"activeModelName"`
-	ActiveProbeBank  string            `json:"activeProbeBank"`
-	PID              *int              `json:"pid,omitempty"`
-	CPUPct           *float64          `json:"cpuPct,omitempty"`
-	MemPct           *float64          `json:"memPct,omitempty"`
-	RSSMb            *int              `json:"rssMb,omitempty"`
-	Elapsed          *string           `json:"elapsed,omitempty"`
-	LastLatencyMs    *int64            `json:"lastLatencyMs"`
-	AvgLatencyMs     *int64            `json:"avgLatencyMs,omitempty"`
-	P95LatencyMs     *int64            `json:"p95LatencyMs,omitempty"`
-	TotalRequests    int               `json:"totalRequests,omitempty"`
-	SuccessCount     int               `json:"successCount,omitempty"`
-	ErrorCount       int               `json:"errorCount,omitempty"`
-	TotalInputTokens int               `json:"totalInputTokens,omitempty"`
-	QueueDepth       int               `json:"queueDepth"`
-	LaunchAtBoot     LaunchAtBootState `json:"launchAtBoot"`
-	LastError        *string           `json:"lastError"`
+	Status           string  `json:"status"`
+	Running          bool    `json:"running"`
+	Endpoint         string  `json:"endpoint"`
+	Model            string  `json:"model"`
+	ActiveModelID    *string `json:"activeModelId"`
+	ActiveModelName  *string `json:"activeModelName"`
+	ActiveProbeBank  string  `json:"activeProbeBank"`
+	LastLatencyMs    *int64  `json:"lastLatencyMs"`
+	AvgLatencyMs     *int64  `json:"avgLatencyMs,omitempty"`
+	P95LatencyMs     *int64  `json:"p95LatencyMs,omitempty"`
+	TotalRequests    int     `json:"totalRequests,omitempty"`
+	SuccessCount     int     `json:"successCount,omitempty"`
+	ErrorCount       int     `json:"errorCount,omitempty"`
+	TotalInputTokens int     `json:"totalInputTokens,omitempty"`
+	QueueDepth       int     `json:"queueDepth"`
+	LastError        *string `json:"lastError"`
 }
 
 // ModelEntry represents one registered System One model profile in ~/.illuminate/s1-models.json.
@@ -317,7 +202,7 @@ type ModelEntryView struct {
 	ExistsOnDisk   bool   `json:"existsOnDisk"`
 }
 
-// RegistrySnapshot is the full model registry state sent to the HUD.
+// RegistrySnapshot is the full model registry state sent to the HUD model selector.
 type RegistrySnapshot struct {
 	ActiveID     string             `json:"activeId"`
 	Models       []ModelEntryView   `json:"models"`
@@ -326,37 +211,28 @@ type RegistrySnapshot struct {
 	RegistryPath string             `json:"registryPath"`
 }
 
-// ProcessInfo represents a classified live OS process from `ps aux` + `lsof` + Ollama `/api/ps`.
+// ProcessInfo represents a classified live OS process from `ps aux` + `lsof`.
 type ProcessInfo struct {
-	Category        string  `json:"category"`
-	Kind            string  `json:"kind"`
-	Bin             string  `json:"bin"`
-	User            string  `json:"user"`
-	PID             int     `json:"pid"`
-	CPUPct          float64 `json:"cpuPct"`
-	MemPct          float64 `json:"memPct"`
-	VSZKb           int     `json:"vszKb"`
-	RSSKb           int     `json:"rssKb"`
-	RSSMb           int     `json:"rssMb"`
-	TTY             string  `json:"tty"`
-	Stat            string  `json:"stat"`
-	Started         string  `json:"started"`
-	Elapsed         string  `json:"elapsed"`
-	Command         string  `json:"command"`
-	IsOllamaBackend bool    `json:"isOllamaBackend,omitempty"`
-	IsS1Server      bool    `json:"isS1Server,omitempty"`
-	ModelPath       *string `json:"modelPath,omitempty"`
-	ModelName       string  `json:"modelName,omitempty"`
-	Port            *int    `json:"port,omitempty"`
-	CtxSize         *int    `json:"ctxSize,omitempty"`
-	CLIPrompt       *string `json:"cliPrompt,omitempty"`
-	ClientPID       *int    `json:"clientPid,omitempty"`
-	ClientCommand   *string `json:"clientCommand,omitempty"`
-	Quantization    *string `json:"quantization,omitempty"`
-	ParamSize       *string `json:"paramSize,omitempty"`
-	VRAMMb          int     `json:"vramMb,omitempty"`
-	CWD             *string `json:"cwd,omitempty"`
-	RepoFromCWD     *string `json:"repoFromCwd,omitempty"`
+	Category    string  `json:"category"`
+	Kind        string  `json:"kind"`
+	Bin         string  `json:"bin"`
+	User        string  `json:"user"`
+	PID         int     `json:"pid"`
+	CPUPct      float64 `json:"cpuPct"`
+	MemPct      float64 `json:"memPct"`
+	VSZKb       int     `json:"vszKb"`
+	RSSKb       int     `json:"rssKb"`
+	RSSMb       int     `json:"rssMb"`
+	TTY         string  `json:"tty"`
+	Stat        string  `json:"stat"`
+	Started     string  `json:"started"`
+	Elapsed     string  `json:"elapsed"`
+	Command     string  `json:"command"`
+	IsS1Server  bool    `json:"isS1Server,omitempty"`
+	ModelPath   *string `json:"modelPath,omitempty"`
+	Port        *int    `json:"port,omitempty"`
+	CWD         *string `json:"cwd,omitempty"`
+	RepoFromCWD *string `json:"repoFromCwd,omitempty"`
 }
 
 // CompletedTaskAgent links a completed task to the originating agent session.
@@ -411,12 +287,10 @@ type CompletedTaskPlanResponse struct {
 // HudStatePayload is the top-level state object pushed to the HUD on every poll.
 type HudStatePayload struct {
 	OK             bool                `json:"ok"`
-	Mode           string              `json:"mode"`
 	Agents         []AgentCard         `json:"agents"`
 	CompletedTasks []CompletedTask     `json:"completedTasks"`
 	LiveCount      int                 `json:"liveCount"`
 	S1Server       S1ServerBadgeStatus `json:"s1Server"`
 	S1Models       RegistrySnapshot    `json:"s1Models"`
-	Settings       Settings            `json:"settings"`
 	UpdatedAt      string              `json:"updatedAt"`
 }

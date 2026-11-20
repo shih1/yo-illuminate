@@ -15,11 +15,12 @@
 
 ## Knobs & Defaults
 - Default probe bank: `staged_cm` (**Staged Code-Monkey 1→2**):
-  - **Stage 1 gate (`TASK`, threshold `0.50`):** *"Is this a concrete coding/implementation task (a code monkey task) rather than open-ended discussion or Q&A?"* If `< 0.50`, Stage 2 is skipped (`s1Status: "not_applicable"`, `callout: "non-code"`, no history point added).
-  - **Stage 2 readiness (only when Stage 1 `>= 0.50`):**
+  - **Layer 1 gate (`TASK`, threshold `0.50`):** *"Is this a non-trivial coding or implementation task (multi-step or multi-file) rather than a small/trivial edit or Q&A?"* If `< 0.50`, Stage 2 is skipped (`s1Status: "not_applicable"`, `callout: "small / non-code"`, no history point added). When `>= 0.50`, `Role` is highlighted as `CODE MONKEY`.
+  - **Layer 2 readiness (only when Layer 1 `>= 0.50`):**
+    - `GOAL` (`+1`): *"Is the goal specific and unambiguous?"*
+    - `LIST` (`+1`): *"Is there a clear, actionable checklist or step-by-step plan to complete the task?"*
     - `UNSUP` (`+1`): *"Is the agent confident in finishing the task unsupervised?"*
-    - `RISK` (`-1`): *"Would an agent have to guess, assume missing decisions, or resolve contradictions to proceed?"*
-    - Composite = 2D geometric mean $\sqrt{\text{UNSUP} \cdot (1 - \text{RISK})}$.
+    - Composite = 3D geometric mean $(\text{GOAL} \cdot \text{LIST} \cdot \text{UNSUP})^{1/3}$.
 - Legacy/alternate probe banks: `impulse_8` (4 Signal + 4 Entropy), `fast_5`, `coding_8`.
 - `maxStateChars = 6400` runes (~1,600 tokens).
 - Queue limits: `offlineBackoffMs = 5000`, `maxHistoryPoints = 40`, `maxLatencySamples = 50`, `maxRecentProbes = 12`.

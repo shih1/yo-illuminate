@@ -11,22 +11,16 @@ import (
 
 const (
 	DefaultS1URL        = "http://127.0.0.1:8080/v1/systemone"
-	DefaultLLMURL       = "http://127.0.0.1:11434/api/chat"
-	DefaultLLMModel     = "deepseek-coder:latest"
 	DefaultSleepIdleSec = 60
-	LaunchdLabel        = "com.illuminate.s1-server"
 )
 
 type Paths struct {
 	HomeDir            string
 	IlluminateDir      string
 	ModelsDir          string
-	SettingsPath       string
 	RegistryPath       string
 	CompletedTasksPath string
 	LogPath            string
-	LaunchAgentsDir    string
-	PlistPath          string
 	HFHubDir           string
 	HFClefSnapshotsDir string
 	BrainDir           string
@@ -38,19 +32,15 @@ var AppPaths = initPaths()
 func initPaths() Paths {
 	home, _ := os.UserHomeDir()
 	illum := filepath.Join(home, ".illuminate")
-	launchDir := filepath.Join(home, "Library", "LaunchAgents")
 	hfHub := filepath.Join(home, ".cache", "huggingface", "hub")
 
 	return Paths{
 		HomeDir:            home,
 		IlluminateDir:      illum,
 		ModelsDir:          filepath.Join(illum, "models"),
-		SettingsPath:       filepath.Join(illum, "hud-settings.json"),
 		RegistryPath:       filepath.Join(illum, "s1-models.json"),
 		CompletedTasksPath: filepath.Join(illum, "completed-tasks.jsonl"),
 		LogPath:            filepath.Join(illum, "s1-server.log"),
-		LaunchAgentsDir:    launchDir,
-		PlistPath:          filepath.Join(launchDir, LaunchdLabel+".plist"),
 		HFHubDir:           hfHub,
 		HFClefSnapshotsDir: filepath.Join(hfHub, "models--ggml-org--Clef-Flash-GGUF", "snapshots"),
 		BrainDir:           filepath.Join(home, ".gemini", "antigravity-cli", "brain"),
@@ -63,20 +53,6 @@ func EffectiveDefaultS1URL() string {
 		return v
 	}
 	return DefaultS1URL
-}
-
-func EffectiveDefaultLLMURL() string {
-	if v := strings.TrimSpace(os.Getenv("ILLUMINATE_LLM_URL")); v != "" {
-		return v
-	}
-	return DefaultLLMURL
-}
-
-func EffectiveDefaultLLMModel() string {
-	if v := strings.TrimSpace(os.Getenv("ILLUMINATE_LLM_MODEL")); v != "" {
-		return v
-	}
-	return DefaultLLMModel
 }
 
 type EndpointInfo struct {

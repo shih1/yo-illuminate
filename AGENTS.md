@@ -131,24 +131,28 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Store append-only completed task records in `~/.illuminate/completed-tasks.jsonl` capturing `id`, `completedAt`, `status`, `repo`, `cwd`, `title`, `summary`, `verification[]`, `agent{kind, conversationId, transcriptPath}`, `plan{path, title, excerpt}`, and `git{branch, commit, shortSha, filesChanged, insertions, deletions}`. Auto-capture git metadata from CWD and auto-detect `<brainDir>/<conversationId>/implementation_plan.md` + `transcript_full.jsonl` when not explicitly supplied. Expose via `illuminate complete` / `illuminate completed`, daemon `GET/POST /api/tasks/completed`, `GET /api/tasks/plan?id=<taskId>`, `completedTasks` in `/api/state`, and a `Completed` preset view in the HUD with inline `VIEW PLAN` rendering.
 - **Why:** Keeps `AGENTS (PS)` strictly live `ps aux` processes (Commandment 1) while giving operators a clean, traceable post-run log linking every completed commit back to its originating plan, session transcript, and verification checks.
 
-### ADR-018: Staged System-1 Prompt Pipeline (`staged_cm`: Stage-1 Code-Monkey Gate → Stage-2 Unsupervised + Risk)
-- **Decision:** Replace the 8-probe `impulse_8` default with a 2-stage System-1 bank (`DefaultProbeBank = "staged_cm"` in `backend/internal/s1/probes.go` & `client.go`), dropping low-signal `clear_verification` (`VRFY`) and redundant probes:
-  - **Stage 1 Gate (`TASK`, threshold `0.50`):** `"Is this a concrete coding/implementation task (a code monkey task) rather than open-ended discussion or Q&A?"` — if `< 0.50`, short-circuit Stage 2, return `s1Status: "not_applicable"`, and skip adding a `HistoryPoint`.
-  - **Stage 2 Readiness (`UNSUP ↑`, `RISK ↓`):** runs only when Stage 1 passes (`>= 0.50`):
+### ADR-018: Staged System-1 Prompt Pipeline (`staged_cm`: Layer-1 Non-Trivial Code-Monkey Gate → Layer-2 Goal + Checklist + Unsupervised)
+- **Decision:** Replace the 8-probe `impulse_8` default with a 2-layer System-1 bank (`DefaultProbeBank = "staged_cm"` in `backend/internal/s1/probes.go` & `client.go`), dropping low-signal `clear_verification` (`VRFY`) and redundant probes:
+  - **Layer 1 Gate (`TASK`, threshold `0.50`):** `"Is this a non-trivial coding or implementation task (multi-step or multi-file) rather than a small/trivial edit or Q&A?"` — if `< 0.50` (small edit or Q&A), short-circuit Layer 2, return `s1Status: "not_applicable"` (`small / non-code`), and skip adding a `HistoryPoint`. When `>= 0.50`, promote `AgentCard.Role` to `"CODE MONKEY"` with a highlighted HUD badge.
+  - **Layer 2 Readiness (`GOAL ↑`, `LIST ↑`, `UNSUP ↑`):** runs only when Layer 1 passes (`>= 0.50`):
+    - `GOAL` (`+1`): `"Is the goal specific and unambiguous?"`
+    - `LIST` (`+1`): `"Is there a clear, actionable checklist or step-by-step plan to complete the task?"`
     - `UNSUP` (`+1`): `"Is the agent confident in finishing the task unsupervised?"`
-    - `RISK` (`-1`): `"Would an agent have to guess, assume missing decisions, or resolve contradictions to proceed?"`
-    - Composite = 2D geometric mean $\sqrt{\text{UNSUP} \cdot (1 - \text{RISK})}$.
-- **Why:** Eliminates 8-probe noise and low-signal `VRFY`, stops non-coding Q&A/design chats from producing meaningless readiness scores, and keeps the Stage-2 readiness signal tight and calibrated with only 2 orthogonal moving parts.
+    - Composite = 3D geometric mean $(\text{GOAL} \cdot \text{LIST} \cdot \text{UNSUP})^{1/3}$.
+- **Why:** Small/trivial edits and Q&A do not need the System One harness; reserving `"CODE MONKEY"` for verified Layer-1 tasks makes mode detection unmistakable in the HUD while keeping Layer 2 focused on 3 high-signal readiness probes.
+
+### ADR-019: Radical Design Simplification (Keep Live Agents, S1 Model Selector & Completed Task Log)
+- **Decision:** Strip Illuminate down to its minimal core per Commandment 1 (`yo_commandments.MD`):
+  - **Kept:** Live `ps aux` CLI agent discovery (`AGENTS (PS)`), staged System-1 scoring (`staged_cm`), topbar S1 **model selector** (`#s1ModelSelect` + `HotSwapModel`), single unified `Confidence vs Context` meter, and the `Completed` task log with inline `VIEW PLAN` (`~/.illuminate/completed-tasks.jsonl`).
+  - **Deleted:** S1 server telemetry/LaunchAgent/Prometheus overlay (`s1Panel.js`, `s1-panel.css`, `ipc/s1.js`, launchd plumbing), System-2 LLM `WHY?` explainer (`explainer.go`), `DEMO` mode (`demo.go`), manual `+ FILE` pinning, drag-to-split custom views (`views.js`), `Local Only` / Ollama runner discovery, filter/sort/settings chrome (`overlays.css`, `settings.js`), duplicate vertical impulse meter, and stale commercial/ML spec files (`SPEC.md`, `spec.json`, `VERIFICATION.md`, `ml/`).
+- **Why:** Cuts thousands of lines of non-essential chrome and maintenance surface while preserving every core workflow.
 
 ---
 
 ## 4. Quick Verification Commands
 
 ```bash
-# Validate machine spec
-python3 -m json.tool spec.json > /dev/null
-
-# Syntax-check all Electron HUD & test modules
+# Verify Go backend + tests + Electron JS syntax
 cd app && npm run check
 
 # Re-sign Electron binary on Apple Silicon (needed after fresh npm install)

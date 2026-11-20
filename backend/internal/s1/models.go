@@ -361,7 +361,6 @@ type ModelMutationResult struct {
 	PID      *int                    `json:"pid,omitempty"`
 	Model    *types.ModelEntry       `json:"model,omitempty"`
 	Registry *types.RegistrySnapshot `json:"registry,omitempty"`
-	Telemetry *types.S1Telemetry     `json:"telemetry,omitempty"`
 }
 
 func AddModel(input types.ModelEntry) ModelMutationResult {

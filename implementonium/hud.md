@@ -1,18 +1,14 @@
 # HUD (`app/electron/`, `app/ui/`)
 
 ## Behavior & Invariants
-- **Thin Electron shell:** `app/electron/` manages window lifecycle and IPC bridges to the Go daemon (`127.0.0.1:17171`); it owns no scoring or discovery logic.
-- **Window policy:** Defaults to `alwaysOnTop: false` and `allWorkspaces: false` (persisted in `~/.illuminate/hud-settings.json`, editable in `SET`).
-- **Sidebar & Views:**
-  - `VIEWS`: dynamic presets (`All Agents` default, `Local Only` filtering `category === 'local_model'`, and `Completed` showing append-only completed task cards with count badge).
-  - `AGENTS (PS)`: live running processes only (empty when none are running), with top-right filter input and sort (`Recent` by `lastActiveMs`, `Largest Context` by latest turn tokens).
-  - `CUSTOM VIEWS`: dragging any agent onto the stage (`SPLIT LEFT` / `SPLIT RIGHT` / `SPLIT BELOW`) creates a multi-pane workspace tab (up to 4 panes) and smoothly widens the window.
-- **Completed Task Log & Inline Plan Viewer:** Selecting `Completed` renders completed task cards showing the full trace chain (`Plan → Session/Transcript → Commit → Verification`) with a `VIEW PLAN` action that fetches `/api/tasks/plan?id=<taskId>` and renders the linked `implementation_plan.md` inline (or shows an explicit error if missing/unreadable).
-- **Continuous Confidence Spectrum (no callout pill):** Composite confidence uses a smooth HSL color ramp directly from `P%` (`hue = P * 1.25`: `0% = red` → `50% = amber` → `100% = green`). No discrete pass/fail gate or `.callout-pill` on agent panes.
-- **Confidence-vs-Context monitor + 8 components below:** Each live CLI agent pane renders an always-visible inline SVG curve (`Y = P%`, `X = context tokens` growth, with current `%`, delta, and token count), with all 8 probe components (`GOAL..GUES`) as compact bars directly below (flagging `CNFL >= 25%`).
-- **Topbar & overlays:** `AUTO`/`DEMO` mode toggle, clickable `S1` status pill (opens `S1 SERVER` telemetry + `MODELS` registry/hot-swapper), model quick-switcher dropdown, `SET` settings overlay, and per-pane `WHY?` overlay (shows live 8-channel breakdown + triggers on-demand System-2 LLM explanation).
+- **Thin Electron shell:** `app/electron/` manages the window (`alwaysOnTop: false`) and IPC bridges (`hud:get-state`, `s1:hot-swap`, `tasks:get-plan`, `hud:close`) to the Go daemon (`127.0.0.1:17171`).
+- **Topbar:** Live count badge, S1 status pill, and S1 **model selector** dropdown (`#s1ModelSelect`) for 1-click model hot-swapping.
+- **Sidebar:**
+  - `AGENTS (PS)`: strictly live CLI processes from `ps aux` (empty when none are running).
+  - `VIEWS`: `All Agents` (default) and `Completed` (with count badge).
+- **Single Unified Confidence Meter:** Each live agent card renders one always-visible `Confidence vs Context` SVG curve (`0% red → 50% amber → 100% green`) with probe component bars directly below.
+- **Completed Task Log & Inline Plan Viewer:** Selecting `Completed` renders task cards showing `PLAN → SESSION → COMMIT → VERIFY` with a `VIEW PLAN` toggle that fetches `/api/tasks/plan?id=<taskId>` and displays `implementation_plan.md` inline (or an explicit error if missing).
 
 ## Knobs & Defaults
-- Poll interval: `1000ms`; loop warning threshold: `3`.
-- Max panes per custom split view: `4`.
+- Poll interval: `1000ms`.
 - Apple Silicon note: after fresh `npm install`, re-sign `app/node_modules/electron/dist/Electron.app` with `codesign --force --deep --sign -`.

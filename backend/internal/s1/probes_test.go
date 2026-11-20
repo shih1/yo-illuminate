@@ -79,25 +79,26 @@ func TestStagedCodeMonkeyBank(t *testing.T) {
 		t.Fatal("expected staged_cm to define a Stage-1 gate")
 	}
 
-	// Stage 1 reject (not a code-monkey task)
-	stopped := ComputeStagedGateStopped(bank, 0.04, ImpulseMeta{Model: "clef-flash", ProbeBank: "staged_cm"})
-	if stopped == nil || stopped.Stage != 1 || stopped.GatePassed == nil || *stopped.GatePassed {
+	// Stage 1 reject (small edit or Q&A)
+	stopped := ComputeStagedGateStopped(bank, 0.02, ImpulseMeta{Model: "clef-flash", ProbeBank: "staged_cm"})
+	if stopped == nil || stopped.GatePassed == nil || *stopped.GatePassed {
 		t.Fatalf("expected Stage-1 gate stop, got %+v", stopped)
 	}
-	if stopped.Callout != "non-code" || len(stopped.Channels) != 1 || stopped.Channels[0].Short != "TASK" {
+	if stopped.Callout != "small / non-code" || len(stopped.Channels) != 1 || stopped.Channels[0].Short != "TASK" {
 		t.Fatalf("unexpected Stage-1 stop payload: %+v", stopped)
 	}
 
-	// Stage 2 readiness composite (UNSUP + RISK)
+	// Stage 2 readiness composite (GOAL + LIST + UNSUP)
 	s2 := ComputeCompositeImpulse(map[string]float64{
-		"unsupervised_confidence": 0.74,
-		"guess_risk":              0.25, // aligned 0.75
+		"clear_goal":              0.90,
+		"clear_checklist":         0.80,
+		"unsupervised_confidence": 0.72,
 	}, ImpulseMeta{Model: "clef-flash", ProbeBank: "staged_cm"})
-	if s2 == nil || len(s2.Channels) != 2 {
-		t.Fatalf("expected 2 Stage-2 channels, got %+v", s2)
+	if s2 == nil || len(s2.Channels) != 3 {
+		t.Fatalf("expected 3 Stage-2 channels, got %+v", s2)
 	}
-	// sqrt(0.74 * 0.75) ≈ 0.7450 -> 74% or 75%
-	if math.Abs(s2.PConfidence-0.7450) > 0.005 {
-		t.Fatalf("expected PConfidence ~0.7450, got %.4f", s2.PConfidence)
+	// (0.90 * 0.80 * 0.72)^(1/3) ≈ 0.8033
+	if math.Abs(s2.PConfidence-0.8033) > 0.005 {
+		t.Fatalf("expected PConfidence ~0.8033, got %.4f", s2.PConfidence)
 	}
 }
