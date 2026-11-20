@@ -386,6 +386,17 @@
         "on_fail": "tune_calibrator_or_expand_val_tasks"
       }
     ],
+    "live_system_one_impulse": {
+      "runtime": "llama.cpp /v1/systemone",
+      "model": "ggml-org/Clef-Flash-GGUF:Q4_K_M",
+      "license": "Apache-2.0",
+      "default_endpoint": "http://127.0.0.1:8080/v1/systemone",
+      "output_tokens": 0,
+      "fallback_policy": "none_explicit_offline_state",
+      "signal_probes": ["clear_goal", "clear_plan", "clear_verification", "enough_context"],
+      "entropy_probes": ["ambiguity", "missing_info", "contradiction", "guessing_risk"],
+      "composite_formula": "mean(signal_probes + [1 - p for p in entropy_probes])"
+    },
     "post_gate_architecture": {
       "backbone": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
       "backbone_hidden_dim": 1536,

@@ -18,6 +18,7 @@
           <span id="pulseDot" class="pulse-dot"></span>
           <span class="brand">ILLUMINATE // S1</span>
           <span id="agentCountBadge" class="count-badge">0 live</span>
+          <span id="s1StatusBadge" class="s1-badge" title="Local System One (Clef-Flash) server status">S1</span>
         </div>
         <div class="topbar-actions">
           <input
@@ -106,9 +107,19 @@
           <label for="optPollMs">Agent & transcript refresh rate</label>
           <select id="optPollMs">
             <option value="500">500 ms</option>
-            <option value="800">800 ms</option>
+            <option value="1000">1000 ms</option>
             <option value="1500">1500 ms</option>
           </select>
+        </div>
+
+        <div class="setting-row">
+          <label for="optS1Endpoint">Local S1 endpoint</label>
+          <input
+            id="optS1Endpoint"
+            class="setting-input"
+            type="text"
+            placeholder="http://127.0.0.1:8080/v1/systemone"
+          />
         </div>
 
         <div class="setting-hint">Saved to ~/.illuminate/hud-settings.json</div>
@@ -117,10 +128,10 @@
       <!-- Live Score Breakdown Overlay -->
       <section id="whyPanel" class="overlay-panel hidden" aria-label="Score Breakdown">
         <div class="overlay-head">
-          <span id="whyTitle" class="overlay-title">SCORE BREAKDOWN (heuristic-v0)</span>
+          <span id="whyTitle" class="overlay-title">S1 IMPULSE BREAKDOWN</span>
           <button id="closeWhyBtn" class="micro-btn">DONE</button>
         </div>
-        <div id="whyBody" class="why-body">No score breakdown yet.</div>
+        <div id="whyBody" class="why-body">No impulse evaluation yet.</div>
       </section>
     </div>
 

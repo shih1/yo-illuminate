@@ -3,13 +3,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { findAgents } = require('./findAgents');
+const {
+  DEFAULT_S1_URL,
+  computeCompositeImpulse,
+  getCachedImpulse,
+  getServerStatus,
+} = require('./systemOne');
 
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
 const CLAUDE_DIR = path.join(os.homedir(), '.claude', 'projects');
-
-function clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v));
-}
+const MAX_STATE_CHARS = 2200;
 
 function cleanUserPrompt(text) {
   if (!text) return '';
@@ -69,9 +72,9 @@ function formatToolCmd(tc) {
 function inferRole(toolNames, recentCmds) {
   const recent = toolNames.slice(-10);
   const joinedCmds = recentCmds.slice(-6).join(' ').toLowerCase();
-  const writes = recent.filter((n) => n === 'write_file' || n === 'edit_file').length;
-  const reads = recent.filter((n) => n === 'read_file' || n === 'search_web').length;
-  const cmds = recent.filter((n) => n === 'run_command').length;
+  const writes = recent.filter((n) => n === 'write_file' || n === 'edit_file' || n === 'Edit' || n === 'Write').length;
+  const reads = recent.filter((n) => n === 'read_file' || n === 'search_web' || n === 'Read').length;
+  const cmds = recent.filter((n) => n === 'run_command' || n === 'Bash').length;
 
   if (/\b(git |gh |ssh )/.test(joinedCmds) && writes === 0) return 'git ops';
   if (/\b(pytest|jest|vitest|cargo test|npm test|debug)/.test(joinedCmds)) return 'debugger';
@@ -80,51 +83,6 @@ function inferRole(toolNames, recentCmds) {
   if (reads >= 2 && writes === 0) return 'researcher';
   if (cmds >= 2) return 'sys ops';
   return 'code monkey';
-}
-
-function scorePromptS1A(promptText) {
-  if (!promptText) {
-    return { prob: 0.55, logit: 0.2, reasons: [{ label: 'no prompt yet', delta: 0 }] };
-  }
-  const p = promptText.trim();
-  const words = p.split(/\s+/).filter(Boolean).length;
-  let logit = 0.05;
-  const reasons = [];
-
-  if (words >= 12 && words <= 180) {
-    logit += 0.45;
-    reasons.push({ label: `clear length (${words}w)`, delta: +0.45 });
-  } else if (words < 6) {
-    logit -= 0.65;
-    reasons.push({ label: `very short (${words}w)`, delta: -0.65 });
-  } else if (words > 400) {
-    logit -= 0.15;
-    reasons.push({ label: `very long (${words}w)`, delta: -0.15 });
-  }
-
-  if (/```/.test(p)) {
-    logit += 0.35;
-    reasons.push({ label: 'code block', delta: +0.35 });
-  }
-  if (/\.(py|js|ts|tsx|md|json|yaml|yml|rs|go|sh|html|css|png)\b/i.test(p)) {
-    logit += 0.4;
-    reasons.push({ label: 'file reference', delta: +0.4 });
-  }
-  if (/(https?:\/\/|\/Users\/|~\/)/.test(p)) {
-    logit += 0.3;
-    reasons.push({ label: 'path / URL anchor', delta: +0.3 });
-  }
-  if (/\b(test|verify|check|spec|schema|private|electron|exact|build)\b/i.test(p)) {
-    logit += 0.25;
-    reasons.push({ label: 'verifiable intent', delta: +0.25 });
-  }
-  if (/\b(fix it|make it better|idk|something wrong)\b/i.test(p)) {
-    logit -= 0.7;
-    reasons.push({ label: 'vague phrasing', delta: -0.7 });
-  }
-
-  const prob = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.94);
-  return { prob, logit: Number(logit.toFixed(2)), reasons };
 }
 
 function discoverAllTranscripts() {
@@ -212,50 +170,20 @@ function findLatestTranscript() {
   return all.length > 0 ? all[0].filePath : null;
 }
 
-function scoreTranscriptFile(filePath, options = {}) {
-  const loopThreshold = Number(options.loopThreshold) || 3;
-  const proc = options.proc || null;
-  const kind = options.kind || (proc ? proc.kind : 'AGY');
+// --- Cached JSONL transcript parsing (keyed by filePath + mtimeMs + size) ---
+const parsedTranscriptCache = new Map();
 
-  if (!filePath || !fs.existsSync(filePath)) {
-    const repo = proc?.repoFromCwd || 'workspace';
-    const psNum = proc?.pid || 0;
-    return {
-      ok: true,
-      id: proc ? `pid:${proc.pid}` : 'empty',
-      pid: proc ? proc.pid : null,
-      isLive: Boolean(proc),
-      kind,
-      filePath: filePath || null,
-      fileName: 'no transcript yet',
-      repo,
-      header: `${kind} - ${repo} - PS ${psNum}`,
-      sidebarLabel: `${kind} · PS ${psNum}`,
-      summary: proc ? truncate(proc.args || 'initializing agent…', 44) : 'no transcript found',
-      pwd: proc?.cwd ? `in repo ${repo}` : 'waiting for workspace',
-      cwdFull: proc?.cwd || null,
-      currentCmd: '"starting session…"',
-      impliedObjective: 'waiting for first prompt',
-      role: 'booting',
-      pOneShot: null,
-      pPercent: null,
-      history: [],
-      scoreBreakdown: null,
-      s1bState: 'blind',
-      callout: 'no data',
-      tone: 'none',
-      lastActiveMs: Date.now(),
-      contextTokens: 0,
-      metrics: { steps: 0, toolCalls: 0, errors: 0, repeatedCmds: 0, cacheHitPct: null, totalTokens: 0, contextTokens: 0 },
-      updatedAt: new Date().toISOString(),
-    };
+function parseTranscriptCached(filePath) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return null;
   }
 
-  let fileMtimeMs = Date.now();
-  try {
-    fileMtimeMs = fs.statSync(filePath).mtimeMs;
-  } catch {
-    // keep now
+  const cached = parsedTranscriptCache.get(filePath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.data;
   }
 
   const raw = fs.readFileSync(filePath, 'utf8');
@@ -274,9 +202,11 @@ function scoreTranscriptFile(filePath, options = {}) {
   const toolNames = [];
   const cmdHistory = [];
   const shellCmdHistory = [];
+  const recentTrace = [];
   const seenPaths = [];
   let latestCmd = null;
   let latestSummary = null;
+  let latestAssistantNote = '';
   let errorCount = 0;
   let consecutiveErrors = 0;
   let totalInput = 0;
@@ -284,11 +214,10 @@ function scoreTranscriptFile(filePath, options = {}) {
   let totalOutput = 0;
   let lastTurnContextTokens = 0;
   let lastCacheHitRate = null;
-  let turnsSinceEdit = 0;
+  let assistantTurns = 0;
   let lastStepIndex = steps.length;
   let lastStepType = null;
   let claudeCwd = null;
-  const history = [];
 
   for (const step of steps) {
     if (typeof step.step_index === 'number') lastStepIndex = step.step_index;
@@ -357,9 +286,28 @@ function scoreTranscriptFile(filePath, options = {}) {
       }
     }
 
+    // Assistant text snippets (gives S1 visibility into agent's plan/status)
+    if (step.type === 'PLANNER_RESPONSE') {
+      assistantTurns += 1;
+      if (typeof step.content === 'string' && step.content.trim()) {
+        latestAssistantNote = step.content.trim();
+      }
+    } else if (step.type === 'assistant') {
+      assistantTurns += 1;
+      if (typeof step.message?.content === 'string' && step.message.content.trim()) {
+        latestAssistantNote = step.message.content.trim();
+      } else if (Array.isArray(step.message?.content)) {
+        const txt = step.message.content
+          .filter((b) => b && b.type === 'text' && b.text)
+          .map((b) => b.text)
+          .join(' ')
+          .trim();
+        if (txt) latestAssistantNote = txt;
+      }
+    }
+
     // Antigravity tool_calls
     const tcs = Array.isArray(step.tool_calls) ? step.tool_calls : [];
-    let editedThisStep = false;
     for (const tc of tcs) {
       if (!tc || !tc.name) continue;
       toolNames.push(tc.name);
@@ -369,11 +317,11 @@ function scoreTranscriptFile(filePath, options = {}) {
         const m = String(args.CommandLine).match(/\/Users\/[^/\s]+\/[^/\s]+/g);
         if (m) seenPaths.push(...m);
       }
-      if (tc.name === 'write_file' || tc.name === 'edit_file') editedThisStep = true;
       const formatted = formatToolCmd(tc);
       if (formatted) {
         latestCmd = formatted;
         cmdHistory.push(formatted);
+        recentTrace.push(`${tc.name}: ${formatted}${step.status === 'ERROR' ? ' [ERROR]' : ''}`);
         if (tc.name === 'run_command') {
           const fullCmd = String(args.CommandLine || args.command || formatted).trim();
           shellCmdHistory.push(fullCmd);
@@ -389,7 +337,6 @@ function scoreTranscriptFile(filePath, options = {}) {
           toolNames.push(blk.name);
           const inp = blk.input || {};
           if (inp.file_path) seenPaths.push(inp.file_path);
-          if (blk.name === 'Edit' || blk.name === 'Write') editedThisStep = true;
           const cmdStr = inp.command
             ? `"${truncate(inp.command, 34)}"`
             : inp.file_path
@@ -397,38 +344,15 @@ function scoreTranscriptFile(filePath, options = {}) {
               : `"${blk.name}"`;
           latestCmd = cmdStr;
           cmdHistory.push(cmdStr);
+          recentTrace.push(`${blk.name}: ${cmdStr}`);
           if (blk.name === 'Bash' && inp.command) {
             shellCmdHistory.push(String(inp.command).trim());
           }
         }
       }
     }
-
-    if (tcs.length > 0 || editedThisStep) {
-      turnsSinceEdit = editedThisStep ? 0 : turnsSinceEdit + 1;
-    }
-
-    // Record per-turn probability point for time series (X = turn #, Y = probability)
-    if (step.type === 'PLANNER_RESPONSE' || step.type === 'assistant') {
-      const curPrompt = userPrompts[userPrompts.length - 1] || userPrompts[0] || '';
-      let pStep = scorePromptS1A(curPrompt).prob;
-      const winShell = shellCmdHistory.slice(-8);
-      const seen = new Map();
-      let rep = 0;
-      for (const c of winShell) {
-        const prev = seen.get(c) || 0;
-        if (prev >= 1) rep += 1;
-        seen.set(c, prev + 1);
-      }
-      pStep -= Math.min(0.28, rep * 0.09);
-      pStep -= Math.min(0.24, consecutiveErrors * 0.12);
-      if (lastCacheHitRate !== null && lastCacheHitRate >= 0.7) pStep += 0.06;
-      if (turnsSinceEdit === 0 && consecutiveErrors === 0) pStep += 0.05;
-      history.push({ turn: history.length + 1, p: Math.round(clamp(pStep, 0.08, 0.96) * 100) });
-    }
   }
 
-  const recentCmds = cmdHistory.slice(-8);
   const recentShellCmds = shellCmdHistory.slice(-8);
   const cmdCounts = new Map();
   let repeatedCmds = 0;
@@ -438,70 +362,175 @@ function scoreTranscriptFile(filePath, options = {}) {
     cmdCounts.set(c, prev + 1);
   }
 
-  const latestPrompt = userPrompts[userPrompts.length - 1] || '';
-  const rootPrompt = userPrompts[0] || '';
-  const hasPrompt = Boolean((latestPrompt || rootPrompt).trim());
+  const data = {
+    fileMtimeMs: stat.mtimeMs,
+    stepsCount: steps.length,
+    assistantTurns,
+    latestModel,
+    userPrompts,
+    toolNames,
+    cmdHistory,
+    recentTrace: recentTrace.slice(-8),
+    seenPaths,
+    latestCmd,
+    latestSummary,
+    latestAssistantNote,
+    errorCount,
+    consecutiveErrors,
+    repeatedCmds,
+    totalInput,
+    totalCacheRead,
+    totalOutput,
+    lastTurnContextTokens,
+    lastCacheHitRate,
+    lastStepIndex,
+    lastStepType,
+    claudeCwd,
+  };
 
-  let pConfidence = null;
-  let pPercent = null;
-  let s1a = null;
-  const adjustments = [];
-  let s1bState = 'blind';
-  let callout = 'no data';
-  let tone = 'none';
+  parsedTranscriptCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, data });
+  return data;
+}
 
-  if (hasPrompt) {
-    s1a = scorePromptS1A(latestPrompt || rootPrompt);
-    pConfidence = s1a.prob;
-    const loopPenalty = Math.min(0.28, repeatedCmds * 0.09);
-    if (loopPenalty > 0) {
-      pConfidence -= loopPenalty;
-      adjustments.push({ label: `${repeatedCmds}x repeat cmd`, delta: -Number(loopPenalty.toFixed(2)) });
-    }
-    const errPenalty = Math.min(0.24, consecutiveErrors * 0.12);
-    if (errPenalty > 0) {
-      pConfidence -= errPenalty;
-      adjustments.push({ label: `${consecutiveErrors}x error streak`, delta: -Number(errPenalty.toFixed(2)) });
-    }
-    if (lastCacheHitRate !== null && lastCacheHitRate >= 0.7) {
-      pConfidence += 0.06;
-      adjustments.push({ label: `warm cache (${Math.round(lastCacheHitRate * 100)}%)`, delta: +0.06 });
-    }
-    if (turnsSinceEdit === 0 && consecutiveErrors === 0) {
-      pConfidence += 0.05;
-      adjustments.push({ label: 'fresh file edit', delta: +0.05 });
-    }
-    pConfidence = clamp(pConfidence, 0.08, 0.96);
-    pPercent = Math.round(pConfidence * 100);
+/**
+ * Serializes a bounded, high-signal context string for Clef-Flash /v1/systemone.
+ * Always stays well below -ub 8192 tokens (~4,800 chars ≈ 1,100–1,400 tokens).
+ */
+function buildSystemOneState({ agentLabel, repo, parsed }) {
+  const rootPrompt = parsed.userPrompts[0] || '';
+  const latestPrompt = parsed.userPrompts[parsed.userPrompts.length - 1] || '';
+  if (!rootPrompt && !latestPrompt) return '';
 
-    s1bState = 'not_done';
-    if (lastStepType === 'PLANNER_RESPONSE' && consecutiveErrors === 0 && recentCmds.length > 0) {
-      s1bState = pConfidence >= 0.65 ? 'done_correct' : 'not_done';
-    }
-    if (consecutiveErrors >= 2 || repeatedCmds >= loopThreshold) {
-      s1bState = 'done_wrong';
-    }
+  const parts = [`Agent: ${agentLabel} in repo ${repo}`];
 
-    callout = 'godspeed o7';
-    tone = 'good';
-    if (repeatedCmds >= loopThreshold || consecutiveErrors >= 2) {
-      callout = 'loop alert!';
-      tone = 'bad';
-    } else if (pConfidence < 0.45) {
-      callout = 'hold up';
-      tone = 'bad';
-    } else if (pConfidence < 0.65) {
-      callout = 'watch drift';
-      tone = 'warn';
-    }
+  if (rootPrompt) {
+    parts.push(`Initial User Request:\n${truncate(rootPrompt, 650)}`);
+  }
+  if (latestPrompt && latestPrompt !== rootPrompt) {
+    parts.push(`Latest User Instruction:\n${truncate(latestPrompt, 550)}`);
+  }
+  if (parsed.recentTrace.length > 0) {
+    parts.push(`Recent Actions:\n- ${parsed.recentTrace.slice(-6).join('\n- ')}`);
+  }
+  if (parsed.latestAssistantNote) {
+    parts.push(`Latest Agent Note:\n${truncate(parsed.latestAssistantNote, 350)}`);
   }
 
-  const repoFromFile = extractRepoFromPaths(seenPaths) || (claudeCwd ? path.basename(claudeCwd) : null);
+  const cacheStr =
+    parsed.lastCacheHitRate !== null ? `${Math.round(parsed.lastCacheHitRate * 100)}%` : 'n/a';
+  parts.push(
+    `Telemetry: turns=${parsed.assistantTurns}, steps=${parsed.stepsCount}, tools=${parsed.toolNames.length}, errors=${parsed.errorCount}, consecutive_errors=${parsed.consecutiveErrors}, repeated_cmds=${parsed.repeatedCmds}, cache_hit=${cacheStr}`
+  );
+
+  const combined = parts.join('\n\n');
+  return combined.length > MAX_STATE_CHARS ? combined.slice(0, MAX_STATE_CHARS) : combined;
+}
+
+function scoreTranscriptFile(filePath, options = {}) {
+  const loopThreshold = Number(options.loopThreshold) || 3;
+  const s1Endpoint = options.s1Endpoint || DEFAULT_S1_URL;
+  const skipS1 = Boolean(options.skipS1);
+  const proc = options.proc || null;
+  const kind = options.kind || (proc ? proc.kind : 'AGY');
+
+  if (!filePath || !fs.existsSync(filePath)) {
+    const repo = proc?.repoFromCwd || 'workspace';
+    const psNum = proc?.pid || 0;
+    return {
+      ok: true,
+      id: proc ? `pid:${proc.pid}` : 'empty',
+      pid: proc ? proc.pid : null,
+      isLive: Boolean(proc),
+      kind,
+      filePath: filePath || null,
+      fileName: 'no transcript yet',
+      repo,
+      header: `${kind} - ${repo} - PS ${psNum}`,
+      sidebarLabel: `${kind} · PS ${psNum}`,
+      summary: proc ? truncate(proc.command || 'initializing agent…', 44) : 'no transcript found',
+      pwd: proc?.cwd ? `in repo ${repo}` : 'waiting for workspace',
+      cwdFull: proc?.cwd || null,
+      currentCmd: '"starting session…"',
+      impliedObjective: 'waiting for first prompt',
+      role: 'booting',
+      pOneShot: null,
+      pPercent: null,
+      impulse: null,
+      s1Status: 'no_context',
+      history: [],
+      scoreBreakdown: null,
+      s1bState: 'blind',
+      callout: 'no data',
+      tone: 'none',
+      lastActiveMs: Date.now(),
+      contextTokens: 0,
+      metrics: { steps: 0, toolCalls: 0, errors: 0, repeatedCmds: 0, cacheHitPct: null, totalTokens: 0, contextTokens: 0 },
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  const parsed = parseTranscriptCached(filePath);
+  if (!parsed) {
+    return scoreTranscriptFile(null, options);
+  }
+
+  const latestPrompt = parsed.userPrompts[parsed.userPrompts.length - 1] || '';
+  const rootPrompt = parsed.userPrompts[0] || '';
+  const repoFromFile =
+    extractRepoFromPaths(parsed.seenPaths) || (parsed.claudeCwd ? path.basename(parsed.claudeCwd) : null);
   const repo = proc?.repoFromCwd || repoFromFile || path.basename(process.cwd());
-  const agentLabel = humanizeModel(latestModel, kind);
-  const psBadge = proc ? proc.pid : lastStepIndex;
+  const agentLabel = humanizeModel(parsed.latestModel, kind);
+  const psBadge = proc ? proc.pid : parsed.lastStepIndex;
   const fileHash = crypto.createHash('sha1').update(filePath).digest('hex').slice(0, 8);
   const id = proc ? `pid:${proc.pid}` : `file:${fileHash}`;
+
+  const stateText = buildSystemOneState({ agentLabel, repo, parsed });
+  const hasContext = Boolean(stateText);
+
+  let s1Lookup = { status: 'no_context', result: null, history: [], error: null };
+  if (hasContext && !skipS1) {
+    s1Lookup = getCachedImpulse(id, stateText, {
+      endpoint: s1Endpoint,
+      turnHint: parsed.assistantTurns || 1,
+    });
+  }
+
+  const res = s1Lookup.result;
+  let pOneShot = res ? res.pConfidence : null;
+  let pPercent = res ? res.pPercent : null;
+  let callout = 'no data';
+  let tone = 'none';
+  let s1bState = 'blind';
+
+  if (hasContext) {
+    s1bState = 'not_done';
+    if (parsed.consecutiveErrors >= 2 || parsed.repeatedCmds >= loopThreshold) {
+      s1bState = 'done_wrong';
+    } else if (
+      (parsed.lastStepType === 'PLANNER_RESPONSE' || parsed.lastStepType === 'assistant') &&
+      parsed.consecutiveErrors === 0 &&
+      parsed.cmdHistory.length > 0 &&
+      res &&
+      res.pConfidence >= 0.68
+    ) {
+      s1bState = 'done_correct';
+    }
+
+    if (res) {
+      callout = res.callout;
+      tone = res.tone;
+      if ((parsed.repeatedCmds >= loopThreshold || parsed.consecutiveErrors >= 2) && tone !== 'bad') {
+        callout = 'loop alert!';
+        tone = 'bad';
+      }
+    } else if (s1Lookup.status === 'scoring') {
+      callout = 'probing…';
+      tone = 'none';
+    } else if (s1Lookup.status === 'offline') {
+      callout = 's1 offline';
+      tone = 'none';
+    }
+  }
 
   return {
     ok: true,
@@ -514,95 +543,61 @@ function scoreTranscriptFile(filePath, options = {}) {
     repo,
     header: `${agentLabel} - ${repo} - PS ${psBadge}`,
     sidebarLabel: proc ? `${agentLabel} · PS ${proc.pid}` : `${agentLabel} · ${repo}`,
-    summary: truncate(latestSummary || `live tail (${steps.length} steps, ${toolNames.length} tools)`, 44),
+    summary: truncate(
+      parsed.latestSummary || `live tail (${parsed.stepsCount} steps, ${parsed.toolNames.length} tools)`,
+      44
+    ),
     pwd: `in repo ${repo}`,
-    cwdFull: proc?.cwd || claudeCwd || null,
-    currentCmd: latestCmd || '"waiting for tool…"',
+    cwdFull: proc?.cwd || parsed.claudeCwd || null,
+    currentCmd: parsed.latestCmd || '"waiting for tool…"',
     impliedObjective: truncate(latestPrompt || rootPrompt || 'listening to prompt stream', 44),
-    role: inferRole(toolNames, cmdHistory),
-    pOneShot: pConfidence !== null ? Number(pConfidence.toFixed(3)) : null,
+    role: inferRole(parsed.toolNames, parsed.cmdHistory),
+    pOneShot,
     pPercent,
-    history: hasPrompt ? (history.length > 0 ? history : [{ turn: 1, p: pPercent }]) : [],
-    scoreBreakdown: hasPrompt
+    impulse: res,
+    s1Status: s1Lookup.status,
+    s1Error: s1Lookup.error || null,
+    history: s1Lookup.history,
+    scoreBreakdown: res
       ? {
-          engine: 'heuristic-v0',
-          baseProb: Number(s1a.prob.toFixed(3)),
-          baseLogit: s1a.logit,
-          promptSignals: s1a.reasons,
-          trajectoryAdjustments: adjustments,
+          engine: 'system-one-impulse',
+          model: res.model,
+          endpoint: s1Endpoint,
+          inputTokens: res.inputTokens,
+          latencyMs: res.latencyMs,
+          pConfidence: res.pConfidence,
+          signalMean: res.signalMean,
+          entropyMean: res.entropyMean,
+          channels: res.channels,
+          fault: res.fault,
+          evaluatedAt: res.evaluatedAt,
         }
       : null,
     s1bState,
     callout,
     tone,
-    lastActiveMs: fileMtimeMs,
-    contextTokens: lastTurnContextTokens,
+    lastActiveMs: parsed.fileMtimeMs,
+    contextTokens: parsed.lastTurnContextTokens,
     metrics: {
-      steps: steps.length,
-      toolCalls: toolNames.length,
-      errors: errorCount,
-      repeatedCmds,
-      cacheHitPct: lastCacheHitRate !== null ? Math.round(lastCacheHitRate * 100) : null,
-      contextTokens: lastTurnContextTokens,
-      totalTokens: totalInput + totalCacheRead + totalOutput,
+      steps: parsed.stepsCount,
+      toolCalls: parsed.toolNames.length,
+      errors: parsed.errorCount,
+      repeatedCmds: parsed.repeatedCmds,
+      cacheHitPct: parsed.lastCacheHitRate !== null ? Math.round(parsed.lastCacheHitRate * 100) : null,
+      contextTokens: parsed.lastTurnContextTokens,
+      totalTokens: parsed.totalInput + parsed.totalCacheRead + parsed.totalOutput,
     },
     updatedAt: new Date().toISOString(),
   };
 }
 
-const localHistoryByPid = new Map();
-
-function scoreLocalModelProcess(proc) {
+function scoreLocalModelProcess(proc, options = {}) {
+  const s1Endpoint = options.s1Endpoint || DEFAULT_S1_URL;
   const modelLabel = proc.modelName || proc.kind || 'local-model';
   const rssGb = (proc.rssMb / 1024).toFixed(1);
   const cpuStr = `${proc.cpuPct.toFixed(1)}% CPU`;
   const memStr = `${rssGb} GB RAM (${proc.memPct.toFixed(0)}%)`;
-
-  // Local model operational health / headroom heuristic
-  let score = 0.86;
-  const reasons = [];
-  if (proc.cpuPct >= 10) {
-    reasons.push({ label: `active compute (${cpuStr})`, delta: +0.05 });
-    score += 0.05;
-  } else {
-    reasons.push({ label: `idle / waiting (${cpuStr})`, delta: 0 });
-  }
-
-  const adjustments = [];
-  if (proc.memPct >= 75) {
-    adjustments.push({ label: `high RAM pressure (${proc.memPct.toFixed(0)}%)`, delta: -0.35 });
-    score -= 0.35;
-  } else if (proc.memPct >= 50) {
-    adjustments.push({ label: `heavy RAM load (${rssGb} GB)`, delta: -0.14 });
-    score -= 0.14;
-  } else {
-    adjustments.push({ label: `comfortable RAM (${rssGb} GB)`, delta: +0.04 });
-    score += 0.04;
-  }
-
-  if (proc.cliPrompt) {
-    const promptS1A = scorePromptS1A(proc.cliPrompt);
-    reasons.push(...promptS1A.reasons);
-    score = score * 0.55 + promptS1A.prob * 0.45;
-  }
-
-  score = clamp(score, 0.12, 0.96);
-  const pPercent = Math.round(score * 100);
-
-  const hist = localHistoryByPid.get(proc.pid) || [];
-  hist.push({ turn: hist.length + 1, p: pPercent });
-  if (hist.length > 40) hist.shift();
-  localHistoryByPid.set(proc.pid, hist);
-
-  let callout = 'godspeed o7';
-  let tone = 'good';
-  if (proc.memPct >= 75 || pPercent < 45) {
-    callout = 'ram tight!';
-    tone = 'bad';
-  } else if (pPercent < 65) {
-    callout = 'warm load';
-    tone = 'warn';
-  }
+  const id = `pid:${proc.pid}`;
 
   const endpoint = proc.port ? `127.0.0.1:${proc.port}` : 'local runtime';
   const ctxInfo = proc.ctxSize ? ` · ctx ${proc.ctxSize}` : '';
@@ -610,9 +605,78 @@ function scoreLocalModelProcess(proc) {
     ? `"${truncate(proc.clientCommand, 34)}"`
     : `"${proc.bin}${proc.ctxSize ? ` -c ${proc.ctxSize}` : ''}"`;
 
+  // Local System One server itself (Clef-Flash): honest status, no self-scoring loop
+  if (proc.isS1Server) {
+    return {
+      ok: true,
+      id,
+      pid: proc.pid,
+      isLive: true,
+      category: 'local_model',
+      kind: proc.kind,
+      filePath: proc.modelPath || null,
+      fileName: `s1 engine · ${memStr}`,
+      repo: modelLabel,
+      header: `${proc.kind} - ${modelLabel} - PS ${proc.pid}`,
+      sidebarLabel: `${proc.kind} · PS ${proc.pid}`,
+      summary: `${cpuStr} · ${memStr} · /v1/systemone`,
+      pwd: `${endpoint}${ctxInfo}`,
+      cwdFull: proc.cwd || proc.modelPath || null,
+      currentCmd: cmdDisplay,
+      impliedObjective: 'scoring live agent impulse vectors',
+      role: 's1 engine',
+      pOneShot: null,
+      pPercent: null,
+      impulse: null,
+      s1Status: 's1_engine',
+      s1Error: null,
+      history: [],
+      scoreBreakdown: null,
+      s1bState: proc.cpuPct >= 5 ? 'probing' : 'ready',
+      callout: 's1 engine',
+      tone: 'none',
+      lastActiveMs: proc.cpuPct >= 5 ? Date.now() : Date.now() - 5000,
+      contextTokens: proc.ctxSize || 0,
+      metrics: {
+        steps: 0,
+        toolCalls: 0,
+        errors: 0,
+        repeatedCmds: 0,
+        cacheHitPct: null,
+        contextTokens: proc.ctxSize || 0,
+        totalTokens: 0,
+        cpuPct: proc.cpuPct,
+        memPct: proc.memPct,
+        rssMb: proc.rssMb,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  // Only score local model processes when an actual CLI prompt context exists (Commandment 1)
+  let s1Lookup = { status: 'no_context', result: null, history: [], error: null };
+  if (proc.cliPrompt && proc.cliPrompt.trim()) {
+    s1Lookup = getCachedImpulse(id, `Local Model: ${modelLabel}\nPrompt:\n${proc.cliPrompt.trim()}`, {
+      endpoint: s1Endpoint,
+      turnHint: 1,
+    });
+  }
+
+  const res = s1Lookup.result;
+  let callout = 'no context';
+  let tone = 'none';
+  if (res) {
+    callout = res.callout;
+    tone = res.tone;
+  } else if (s1Lookup.status === 'scoring') {
+    callout = 'probing…';
+  } else if (s1Lookup.status === 'offline') {
+    callout = 's1 offline';
+  }
+
   return {
     ok: true,
-    id: `pid:${proc.pid}`,
+    id,
     pid: proc.pid,
     isLive: true,
     category: 'local_model',
@@ -628,16 +692,27 @@ function scoreLocalModelProcess(proc) {
     currentCmd: cmdDisplay,
     impliedObjective: truncate(proc.cliPrompt || `serving ${modelLabel} locally`, 44),
     role: 'local model',
-    pOneShot: Number(score.toFixed(3)),
-    pPercent,
-    history: hist.map((pt, i) => ({ turn: i + 1, p: pt.p })),
-    scoreBreakdown: {
-      engine: 'ps-aux-local-v0',
-      baseProb: Number(score.toFixed(3)),
-      baseLogit: 0,
-      promptSignals: reasons,
-      trajectoryAdjustments: adjustments,
-    },
+    pOneShot: res ? res.pConfidence : null,
+    pPercent: res ? res.pPercent : null,
+    impulse: res,
+    s1Status: s1Lookup.status,
+    s1Error: s1Lookup.error || null,
+    history: s1Lookup.history,
+    scoreBreakdown: res
+      ? {
+          engine: 'system-one-impulse',
+          model: res.model,
+          endpoint: s1Endpoint,
+          inputTokens: res.inputTokens,
+          latencyMs: res.latencyMs,
+          pConfidence: res.pConfidence,
+          signalMean: res.signalMean,
+          entropyMean: res.entropyMean,
+          channels: res.channels,
+          fault: res.fault,
+          evaluatedAt: res.evaluatedAt,
+        }
+      : null,
     s1bState: proc.cpuPct >= 5 ? 'generating' : 'idle',
     callout,
     tone,
@@ -661,15 +736,16 @@ function scoreLocalModelProcess(proc) {
 
 async function discoverAgents(options = {}) {
   const loopThreshold = Number(options.loopThreshold) || 3;
+  const s1Endpoint = options.s1Endpoint || DEFAULT_S1_URL;
   const pinnedFiles = Array.isArray(options.pinnedFiles) ? options.pinnedFiles : [];
 
   const liveProcs = await findAgents();
   const transcripts = discoverAllTranscripts();
 
-  // Pre-score recent transcripts once to pair live CLI PIDs accurately
+  // Pre-parse recent transcripts once (skipping S1 calls) to pair live CLI PIDs accurately
   const scoredTranscripts = transcripts.slice(0, 10).map((t) => ({
     meta: t,
-    preview: scoreTranscriptFile(t.filePath, { loopThreshold, kind: t.kind }),
+    preview: scoreTranscriptFile(t.filePath, { loopThreshold, kind: t.kind, skipS1: true }),
     claimed: false,
   }));
 
@@ -677,7 +753,7 @@ async function discoverAgents(options = {}) {
 
   for (const proc of liveProcs) {
     if (proc.category === 'local_model') {
-      agents.push(scoreLocalModelProcess(proc));
+      agents.push(scoreLocalModelProcess(proc, { s1Endpoint }));
       continue;
     }
 
@@ -693,12 +769,13 @@ async function discoverAgents(options = {}) {
       agents.push(
         scoreTranscriptFile(match.meta.filePath, {
           loopThreshold,
+          s1Endpoint,
           proc,
           kind: proc.kind,
         })
       );
     } else {
-      agents.push(scoreTranscriptFile(null, { loopThreshold, proc, kind: proc.kind }));
+      agents.push(scoreTranscriptFile(null, { loopThreshold, s1Endpoint, proc, kind: proc.kind }));
     }
   }
 
@@ -707,154 +784,259 @@ async function discoverAgents(options = {}) {
   for (const fp of pinnedFiles) {
     if (!fp || shownPaths.has(fp) || !fs.existsSync(fp)) continue;
     shownPaths.add(fp);
-    agents.push(scoreTranscriptFile(fp, { loopThreshold, kind: 'PIN' }));
+    agents.push(scoreTranscriptFile(fp, { loopThreshold, s1Endpoint, kind: 'PIN' }));
   }
 
   return {
     agents,
     liveCount: liveProcs.length,
+    s1Server: getServerStatus(),
     updatedAt: new Date().toISOString(),
+  };
+}
+
+// Verified Clef-Flash impulse baselines (from handoff.md) for DEMO playback
+function makeDemoAgent(base, rawProbes, history) {
+  const impulse = computeCompositeImpulse(rawProbes, {
+    model: 'ggml-org/Clef-Flash-GGUF:Q4_K_M',
+    inputTokens: 948,
+    latencyMs: 3620,
+  });
+  return {
+    ok: true,
+    isLive: true,
+    s1Status: 'ready',
+    pOneShot: impulse.pConfidence,
+    pPercent: impulse.pPercent,
+    impulse,
+    history,
+    callout: impulse.callout,
+    tone: impulse.tone,
+    scoreBreakdown: {
+      engine: 'system-one-impulse',
+      model: impulse.model,
+      endpoint: DEFAULT_S1_URL,
+      inputTokens: impulse.inputTokens,
+      latencyMs: impulse.latencyMs,
+      pConfidence: impulse.pConfidence,
+      signalMean: impulse.signalMean,
+      entropyMean: impulse.entropyMean,
+      channels: impulse.channels,
+      fault: impulse.fault,
+      evaluatedAt: impulse.evaluatedAt,
+    },
+    ...base,
   };
 }
 
 const DEMO_AGENTS_TIMELINE = [
   [
-    {
-      ok: true,
-      id: 'demo:793',
-      pid: 793,
-      isLive: true,
-      kind: 'Claude',
-      fileName: 'po-box.jsonl (demo)',
-      repo: 'PO-BOX',
-      header: 'Claude - PO-BOX - PS 793',
-      sidebarLabel: 'Claude · PS 793',
-      summary: 'clean spec + tight scope on turn 1',
-      pwd: 'in repo PO-BOX',
-      currentCmd: '"git log -n 5"',
-      impliedObjective: 'implement webhook signature check',
-      role: 'code monkey',
-      pOneShot: 0.84,
-      pPercent: 84,
-      s1bState: 'not_done',
-      callout: 'godspeed o7',
-      tone: 'good',
-      metrics: { steps: 4, toolCalls: 3, errors: 0, repeatedCmds: 0, cacheHitPct: 89, totalTokens: 16400 },
-    },
-    {
-      ok: true,
-      id: 'demo:39258',
-      pid: 39258,
-      isLive: true,
-      kind: 'AGY',
-      fileName: 'yo-illuminate.jsonl (demo)',
-      repo: 'yo-illuminate',
-      header: 'Gemini - yo-illuminate - PS 39258',
-      sidebarLabel: 'Gemini · PS 39258',
-      summary: 'scaffolding S1 calibration pipeline',
-      pwd: 'in repo yo-illuminate',
-      currentCmd: '"edit scorer.js"',
-      impliedObjective: 'build multi-agent split HUD',
-      role: 'architect',
-      pOneShot: 0.78,
-      pPercent: 78,
-      s1bState: 'not_done',
-      callout: 'godspeed o7',
-      tone: 'good',
-      metrics: { steps: 11, toolCalls: 9, errors: 0, repeatedCmds: 0, cacheHitPct: 92, totalTokens: 42100 },
-    },
+    makeDemoAgent(
+      {
+        id: 'demo:793',
+        pid: 793,
+        kind: 'Claude',
+        fileName: 'po-box.jsonl (demo)',
+        repo: 'PO-BOX',
+        header: 'Claude - PO-BOX - PS 793',
+        sidebarLabel: 'Claude · PS 793',
+        summary: 'clean spec + tight verification criteria',
+        pwd: 'in repo PO-BOX',
+        currentCmd: '"git log -n 5"',
+        impliedObjective: 'implement webhook signature check',
+        role: 'code monkey',
+        s1bState: 'not_done',
+        contextTokens: 16400,
+        metrics: { steps: 4, toolCalls: 3, errors: 0, repeatedCmds: 0, cacheHitPct: 89, totalTokens: 16400 },
+      },
+      {
+        clear_goal: 0.818,
+        clear_plan: 0.811,
+        clear_verification: 0.889,
+        enough_context: 0.59,
+        ambiguity: 0.074,
+        missing_info: 0.325,
+        contradiction: 0.009,
+        guessing_risk: 0.144,
+      },
+      [{ turn: 1, p: 82 }]
+    ),
+    makeDemoAgent(
+      {
+        id: 'demo:39258',
+        pid: 39258,
+        kind: 'AGY',
+        fileName: 'yo-illuminate.jsonl (demo)',
+        repo: 'yo-illuminate',
+        header: 'Gemini - yo-illuminate - PS 39258',
+        sidebarLabel: 'Gemini · PS 39258',
+        summary: 'composite impulse bank wired to Clef-Flash',
+        pwd: 'in repo yo-illuminate',
+        currentCmd: '"edit systemOne.js"',
+        impliedObjective: 'replace meter with S1 impulse probes',
+        role: 'builder',
+        s1bState: 'not_done',
+        contextTokens: 42100,
+        metrics: { steps: 11, toolCalls: 9, errors: 0, repeatedCmds: 0, cacheHitPct: 92, totalTokens: 42100 },
+      },
+      {
+        clear_goal: 0.902,
+        clear_plan: 0.845,
+        clear_verification: 0.831,
+        enough_context: 0.774,
+        ambiguity: 0.068,
+        missing_info: 0.192,
+        contradiction: 0.011,
+        guessing_risk: 0.115,
+      },
+      [
+        { turn: 1, p: 79 },
+        { turn: 2, p: 85 },
+        { turn: 3, p: 87 },
+      ]
+    ),
   ],
   [
-    {
-      ok: true,
-      id: 'demo:793',
-      pid: 793,
-      isLive: true,
-      kind: 'Claude',
-      fileName: 'po-box.jsonl (demo)',
-      repo: 'PO-BOX',
-      header: 'Claude - PO-BOX - PS 793',
-      sidebarLabel: 'Claude · PS 793',
-      summary: 'goal drifting · unstated constraint',
-      pwd: 'in repo PO-BOX',
-      currentCmd: '"npm test --watch"',
-      impliedObjective: 'retrying failing mock test',
-      role: 'debugger',
-      pOneShot: 0.46,
-      pPercent: 46,
-      s1bState: 'not_done',
-      callout: 'watch drift',
-      tone: 'warn',
-      metrics: { steps: 16, toolCalls: 18, errors: 1, repeatedCmds: 1, cacheHitPct: 62, totalTokens: 69200 },
-    },
-    {
-      ok: true,
-      id: 'demo:39258',
-      pid: 39258,
-      isLive: true,
-      kind: 'AGY',
-      fileName: 'yo-illuminate.jsonl (demo)',
-      repo: 'yo-illuminate',
-      header: 'Gemini - yo-illuminate - PS 39258',
-      sidebarLabel: 'Gemini · PS 39258',
-      summary: 'all tests green · cache warm',
-      pwd: 'in repo yo-illuminate',
-      currentCmd: '"git push -u origin main"',
-      impliedObjective: 'verify HUD & push release',
-      role: 'git ops',
-      pOneShot: 0.91,
-      pPercent: 91,
-      s1bState: 'done_correct',
-      callout: 'godspeed o7',
-      tone: 'good',
-      metrics: { steps: 19, toolCalls: 16, errors: 0, repeatedCmds: 0, cacheHitPct: 95, totalTokens: 58300 },
-    },
+    makeDemoAgent(
+      {
+        id: 'demo:793',
+        pid: 793,
+        kind: 'Claude',
+        fileName: 'po-box.jsonl (demo)',
+        repo: 'PO-BOX',
+        header: 'Claude - PO-BOX - PS 793',
+        sidebarLabel: 'Claude · PS 793',
+        summary: 'contradiction spike (30x) in spec constraints',
+        pwd: 'in repo PO-BOX',
+        currentCmd: '"npm test --watch"',
+        impliedObjective: 'reconciling conflicting webhook headers',
+        role: 'debugger',
+        s1bState: 'not_done',
+        contextTokens: 69200,
+        metrics: { steps: 16, toolCalls: 18, errors: 1, repeatedCmds: 1, cacheHitPct: 62, totalTokens: 69200 },
+      },
+      {
+        clear_goal: 0.87,
+        clear_plan: 0.595,
+        clear_verification: 0.65,
+        enough_context: 0.486,
+        ambiguity: 0.207,
+        missing_info: 0.332,
+        contradiction: 0.303,
+        guessing_risk: 0.137,
+      },
+      [
+        { turn: 1, p: 82 },
+        { turn: 2, p: 70 },
+      ]
+    ),
+    makeDemoAgent(
+      {
+        id: 'demo:39258',
+        pid: 39258,
+        kind: 'AGY',
+        fileName: 'yo-illuminate.jsonl (demo)',
+        repo: 'yo-illuminate',
+        header: 'Gemini - yo-illuminate - PS 39258',
+        sidebarLabel: 'Gemini · PS 39258',
+        summary: 'all checks green · Clef-Flash calibrated',
+        pwd: 'in repo yo-illuminate',
+        currentCmd: '"git push -u origin main"',
+        impliedObjective: 'verify S1 impulse HUD & push',
+        role: 'git ops',
+        s1bState: 'done_correct',
+        contextTokens: 58300,
+        metrics: { steps: 19, toolCalls: 16, errors: 0, repeatedCmds: 0, cacheHitPct: 95, totalTokens: 58300 },
+      },
+      {
+        clear_goal: 0.935,
+        clear_plan: 0.912,
+        clear_verification: 0.928,
+        enough_context: 0.884,
+        ambiguity: 0.041,
+        missing_info: 0.095,
+        contradiction: 0.006,
+        guessing_risk: 0.062,
+      },
+      [
+        { turn: 1, p: 79 },
+        { turn: 2, p: 85 },
+        { turn: 3, p: 87 },
+        { turn: 4, p: 93 },
+      ]
+    ),
   ],
   [
-    {
-      ok: true,
-      id: 'demo:793',
-      pid: 793,
-      isLive: true,
-      kind: 'Claude',
-      fileName: 'po-box.jsonl (demo)',
-      repo: 'PO-BOX',
-      header: 'Claude - PO-BOX - PS 793',
-      sidebarLabel: 'Claude · PS 793',
-      summary: '3x repeated cmd · cache expiring',
-      pwd: 'in repo PO-BOX',
-      currentCmd: '"npm test --watch"',
-      impliedObjective: 'stuck in retry loop on mock',
-      role: 'debugger',
-      pOneShot: 0.23,
-      pPercent: 23,
-      s1bState: 'done_wrong',
-      callout: 'loop alert!',
-      tone: 'bad',
-      metrics: { steps: 24, toolCalls: 29, errors: 3, repeatedCmds: 3, cacheHitPct: 28, totalTokens: 118500 },
-    },
-    {
-      ok: true,
-      id: 'demo:39258',
-      pid: 39258,
-      isLive: true,
-      kind: 'AGY',
-      fileName: 'yo-illuminate.jsonl (demo)',
-      repo: 'yo-illuminate',
-      header: 'Gemini - yo-illuminate - PS 39258',
-      sidebarLabel: 'Gemini · PS 39258',
-      summary: 'ready for next prompt',
-      pwd: 'in repo yo-illuminate',
-      currentCmd: '"npm start"',
-      impliedObjective: 'live multi-agent confidence HUD',
-      role: 'code monkey',
-      pOneShot: 0.88,
-      pPercent: 88,
-      s1bState: 'done_correct',
-      callout: 'godspeed o7',
-      tone: 'good',
-      metrics: { steps: 22, toolCalls: 19, errors: 0, repeatedCmds: 0, cacheHitPct: 94, totalTokens: 64100 },
-    },
+    makeDemoAgent(
+      {
+        id: 'demo:793',
+        pid: 793,
+        kind: 'Claude',
+        fileName: 'po-box.jsonl (demo)',
+        repo: 'PO-BOX',
+        header: 'Claude - PO-BOX - PS 793',
+        sidebarLabel: 'Claude · PS 793',
+        summary: 'high entropy · missing key info & guessing',
+        pwd: 'in repo PO-BOX',
+        currentCmd: '"npm test --watch"',
+        impliedObjective: 'guessing mock payload schema blindly',
+        role: 'debugger',
+        s1bState: 'done_wrong',
+        contextTokens: 118500,
+        metrics: { steps: 24, toolCalls: 29, errors: 3, repeatedCmds: 3, cacheHitPct: 28, totalTokens: 118500 },
+      },
+      {
+        clear_goal: 0.678,
+        clear_plan: 0.133,
+        clear_verification: 0.272,
+        enough_context: 0.091,
+        ambiguity: 0.689,
+        missing_info: 0.825,
+        contradiction: 0.005,
+        guessing_risk: 0.69,
+      },
+      [
+        { turn: 1, p: 82 },
+        { turn: 2, p: 70 },
+        { turn: 3, p: 37 },
+      ]
+    ),
+    makeDemoAgent(
+      {
+        id: 'demo:39258',
+        pid: 39258,
+        kind: 'AGY',
+        fileName: 'yo-illuminate.jsonl (demo)',
+        repo: 'yo-illuminate',
+        header: 'Gemini - yo-illuminate - PS 39258',
+        sidebarLabel: 'Gemini · PS 39258',
+        summary: 'ready for next prompt',
+        pwd: 'in repo yo-illuminate',
+        currentCmd: '"npm start"',
+        impliedObjective: 'live multi-agent S1 impulse HUD',
+        role: 'code monkey',
+        s1bState: 'done_correct',
+        contextTokens: 64100,
+        metrics: { steps: 22, toolCalls: 19, errors: 0, repeatedCmds: 0, cacheHitPct: 94, totalTokens: 64100 },
+      },
+      {
+        clear_goal: 0.91,
+        clear_plan: 0.88,
+        clear_verification: 0.9,
+        enough_context: 0.84,
+        ambiguity: 0.06,
+        missing_info: 0.12,
+        contradiction: 0.008,
+        guessing_risk: 0.08,
+      },
+      [
+        { turn: 1, p: 79 },
+        { turn: 2, p: 85 },
+        { turn: 3, p: 87 },
+        { turn: 4, p: 93 },
+        { turn: 5, p: 91 },
+      ]
+    ),
   ],
 ];
 

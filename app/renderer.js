@@ -1,6 +1,7 @@
 const els = {
   pulseDot: document.getElementById('pulseDot'),
   agentCountBadge: document.getElementById('agentCountBadge'),
+  s1StatusBadge: document.getElementById('s1StatusBadge'),
   filterInput: document.getElementById('filterInput'),
   sortSelect: document.getElementById('sortSelect'),
   modeTopBtn: document.getElementById('modeTopBtn'),
@@ -23,14 +24,15 @@ const els = {
   optAllWorkspaces: document.getElementById('optAllWorkspaces'),
   optLoopThreshold: document.getElementById('optLoopThreshold'),
   optPollMs: document.getElementById('optPollMs'),
+  optS1Endpoint: document.getElementById('optS1Endpoint'),
 };
 
 const PRESET_VIEWS = [
   { id: 'preset:all', name: 'All Agents', sub: 'all live processes' },
-  { id: 'preset:local', name: 'Local Only', sub: 'ollama / llama.cpp / mlx' },
+  { id: 'preset:local', name: 'Local Only', sub: 'ollama / llama.cpp / s1' },
 ];
 
-let latestPayload = { mode: 'AUTO', agents: [], liveCount: 0, settings: {} };
+let latestPayload = { mode: 'AUTO', agents: [], liveCount: 0, s1Server: null, settings: {} };
 let selection = { type: 'view', id: 'preset:all' }; // default to All Agents preset
 let customViews = []; // [{ id, name, layout: 'cols'|'rows', agentIds: [id1, id2, ...] }]
 let nextViewCounter = 1;
@@ -38,7 +40,9 @@ let filterText = '';
 let sortBy = 'recent'; // 'recent' | 'context'
 let draggedAgentId = null;
 let whyAgentId = null;
-const paneMeterView = new Map(); // agentId -> 'bar' | 'series'
+const paneMeterView = new Map(); // agentId -> 'impulse' | 'series'
+let lastSidebarSig = '';
+let lastStageSig = '';
 
 function esc(str) {
   return String(str ?? '')
@@ -153,7 +157,7 @@ function createSplitView(droppedId, dropPosition) {
   if (nextIds.length >= 2 && layout === 'cols') {
     window.illuminate.ensureWidth(1040);
   }
-  renderAll();
+  renderAll(true);
 }
 
 function removePaneFromActiveView(agentIdToRemove) {
@@ -170,14 +174,22 @@ function removePaneFromActiveView(agentIdToRemove) {
   } else {
     view.name = view.agentIds.map((id) => shortPsLabel(getAgentById(id))).join(' + ');
   }
-  renderAll();
+  renderAll(true);
 }
 
-function renderSidebar() {
+function renderSidebar(force = false) {
   const agents = getFilteredSortedAgents();
   const activeIds = new Set(getActiveAgents().map((a) => a.id));
 
-  // 1. Detected Agents list (filtered + sorted)
+  const sig = JSON.stringify({
+    sel: selection,
+    f: filterText,
+    views: customViews.map((v) => `${v.id}:${v.name}:${v.agentIds.join(',')}`),
+    agents: agents.map((a) => [a.id, a.sidebarLabel, a.repo, a.contextTokens, a.pPercent, a.tone, a.s1Status]),
+  });
+  if (!force && sig === lastSidebarSig) return;
+  lastSidebarSig = sig;
+
   if (agents.length === 0) {
     els.agentList.innerHTML = `<div class="empty-views">${
       filterText.trim() ? 'No agents match filter.' : 'No live agents detected.'
@@ -188,6 +200,12 @@ function renderSidebar() {
         const isSelected = selection.type === 'agent' && selection.id === a.id;
         const inView = selection.type === 'view' && activeIds.has(a.id);
         const ctxChip = a.contextTokens ? ` · ${formatTokens(a.contextTokens)} ctx` : '';
+        const badgeText =
+          a.pPercent !== null && a.pPercent !== undefined
+            ? `${a.pPercent}%`
+            : a.s1Status === 'scoring'
+              ? '…'
+              : '—';
         return `
           <div
             class="side-item ${isSelected ? 'active' : ''}"
@@ -202,7 +220,7 @@ function renderSidebar() {
               </div>
               <span class="side-sub">${esc(a.repo)}${ctxChip}${inView ? ' · shown' : ''}</span>
             </div>
-            <span class="side-pct tone-${esc(a.tone)}">${a.pPercent !== null && a.pPercent !== undefined ? `${a.pPercent}%` : '—'}</span>
+            <span class="side-pct tone-${esc(a.tone)}">${badgeText}</span>
           </div>
         `;
       })
@@ -213,7 +231,7 @@ function renderSidebar() {
     const id = el.dataset.agentId;
     el.addEventListener('click', () => {
       selection = { type: 'agent', id };
-      renderAll();
+      renderAll(true);
     });
     el.addEventListener('dragstart', (ev) => {
       draggedAgentId = id;
@@ -230,7 +248,6 @@ function renderSidebar() {
     });
   });
 
-  // 2. Preset Views + Custom Split Views
   const allCount = agents.length;
   const localCount = agents.filter((a) => a.category === 'local_model').length;
 
@@ -279,7 +296,7 @@ function renderSidebar() {
       if (shown.length >= 2 && (!custom || custom.layout === 'cols')) {
         window.illuminate.ensureWidth(1040);
       }
-      renderAll();
+      renderAll(true);
     });
   });
 
@@ -291,13 +308,81 @@ function renderSidebar() {
       if (selection.type === 'view' && selection.id === vid) {
         selection = { type: 'view', id: 'preset:all' };
       }
-      renderAll();
+      renderAll(true);
     });
   });
 }
 
+function renderCompositeImpulseMeter(agent) {
+  const hasScore = agent.pPercent !== null && agent.pPercent !== undefined;
+  const pct = hasScore ? Math.max(4, Math.min(100, agent.pPercent)) : 0;
+  const pctLabel = hasScore ? `${agent.pPercent}%` : '—';
+  const channels = agent.impulse?.channels || [];
+  const fault = agent.impulse?.fault || null;
+  const isProbing = agent.s1Status === 'scoring';
+
+  if (channels.length === 0) {
+    const emptyMsg =
+      agent.s1Status === 'scoring'
+        ? 'probing\nClef-Flash…'
+        : agent.s1Status === 'offline'
+          ? 'S1 offline\n:8080'
+          : agent.s1Status === 's1_engine'
+            ? 'local S1\nscorer'
+            : 'no context';
+    return `
+      <div class="impulse-meter ${isProbing ? 'is-probing' : ''}">
+        <div class="impulse-composite">
+          <div class="gauge-fill tone-none" style="height: 0%"></div>
+          <span class="gauge-pct">—</span>
+        </div>
+        <div class="impulse-spectrum is-empty">
+          <div class="impulse-empty-msg">${esc(emptyMsg).replace(/\n/g, '<br/>')}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  const signalRows = channels.filter((c) => c.polarity > 0);
+  const entropyRows = channels.filter((c) => c.polarity < 0);
+
+  const renderChannelRow = (ch) => {
+    const isFault = fault === ch.key || (ch.key === 'contradiction' && ch.raw >= 0.25);
+    let fillClass;
+    if (ch.polarity > 0) {
+      fillClass = ch.pct >= 60 ? 'sig-good' : ch.pct >= 35 ? 'sig-warn' : 'sig-bad';
+    } else {
+      const highCut = ch.key === 'contradiction' ? 25 : 45;
+      const warnCut = ch.key === 'contradiction' ? 12 : 20;
+      fillClass = ch.pct >= highCut ? 'ent-high' : ch.pct >= warnCut ? 'ent-warn' : 'ent-low';
+    }
+    const barW = Math.max(2, Math.min(100, ch.pct));
+    return `
+      <div class="imp-row ${isFault ? 'is-fault' : ''}" title="${esc(ch.instructions)} → ${ch.pct}%">
+        <span class="imp-key">${esc(ch.short)}</span>
+        <div class="imp-track"><div class="imp-fill ${fillClass}" style="width: ${barW}%"></div></div>
+        <span class="imp-val">${ch.pct}</span>
+      </div>
+    `;
+  };
+
+  return `
+    <div class="impulse-meter">
+      <div class="impulse-composite" title="Composite P(confidence | context) = ${pctLabel}">
+        <div class="gauge-fill tone-${esc(agent.tone)}" style="height: ${pct}%"></div>
+        <span class="gauge-pct">${pctLabel}</span>
+      </div>
+      <div class="impulse-spectrum">
+        ${signalRows.map(renderChannelRow).join('')}
+        <div class="impulse-divider"></div>
+        ${entropyRows.map(renderChannelRow).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function renderTimeSeriesSvg(agent) {
-  const W = 124;
+  const W = 130;
   const H = 128;
   const pts = Array.isArray(agent.history) ? agent.history : [];
   if (pts.length === 0 || agent.pPercent === null || agent.pPercent === undefined) {
@@ -336,6 +421,7 @@ function renderTimeSeriesSvg(agent) {
   const baseY = padT + plotH;
   const areaPoints = `${firstX},${baseY} ${linePoints} ${lastX},${baseY}`;
   const midY = (padT + plotH / 2).toFixed(1);
+  const firstTurn = pts[0].turn;
   const lastTurn = pts[pts.length - 1].turn;
 
   return `
@@ -349,19 +435,51 @@ function renderTimeSeriesSvg(agent) {
       <text x="3" y="${padT + 4}" fill="rgba(255,255,255,0.55)" font-size="7.5" font-family="SF Mono, monospace">100</text>
       <text x="7" y="${Number(midY) + 3}" fill="rgba(255,255,255,0.45)" font-size="7.5" font-family="SF Mono, monospace">50</text>
       <text x="11" y="${baseY}" fill="rgba(255,255,255,0.45)" font-size="7.5" font-family="SF Mono, monospace">0</text>
-      <text x="${padL}" y="${H - 4}" fill="rgba(255,255,255,0.5)" font-size="7.5" font-family="SF Mono, monospace">T1</text>
+      <text x="${padL}" y="${H - 4}" fill="rgba(255,255,255,0.5)" font-size="7.5" font-family="SF Mono, monospace">T${firstTurn}</text>
       <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="rgba(255,255,255,0.5)" font-size="7.5" font-family="SF Mono, monospace">T${lastTurn}</text>
       <text x="${W - padR}" y="11" text-anchor="end" fill="rgba(255,255,255,0.9)" font-size="9" font-weight="700" font-family="SF Mono, monospace">${agent.pPercent}%</text>
     </svg>
   `;
 }
 
-function renderStage() {
+function renderStage(force = false) {
   const activeAgents = getActiveAgents();
   const isCustomSplit =
     selection.type === 'view' && !selection.id.startsWith('preset:') && activeAgents.length >= 2;
   const activeCustomView =
     selection.type === 'view' ? customViews.find((v) => v.id === selection.id) : null;
+  const modeLabel = latestPayload.mode || 'AUTO';
+
+  const sig = JSON.stringify({
+    mode: modeLabel,
+    sel: selection,
+    layout: activeCustomView?.layout || 'auto',
+    meterViews: activeAgents.map((a) => `${a.id}:${paneMeterView.get(a.id) || 'impulse'}`),
+    agents: activeAgents.map((a) => [
+      a.id,
+      a.header,
+      a.summary,
+      a.pwd,
+      a.currentCmd,
+      a.impliedObjective,
+      a.role,
+      a.pPercent,
+      a.tone,
+      a.callout,
+      a.s1Status,
+      a.s1bState,
+      a.contextTokens,
+      a.metrics?.steps,
+      a.metrics?.totalTokens,
+      a.metrics?.cacheHitPct,
+      a.metrics?.cpuPct,
+      a.metrics?.rssMb,
+      a.impulse?.evaluatedAt,
+      a.history?.length,
+    ]),
+  });
+  if (!force && sig === lastStageSig) return;
+  lastStageSig = sig;
 
   els.paneGrid.className = 'pane-grid';
   if (activeAgents.length >= 3) {
@@ -373,7 +491,7 @@ function renderStage() {
   if (activeAgents.length === 0) {
     const msg =
       selection.id === 'preset:local'
-        ? 'No local models running (ollama / llama.cpp / mlx).'
+        ? 'No local models running (ollama / llama.cpp / s1).'
         : filterText.trim()
           ? `No live agents match "${filterText.trim()}".`
           : 'No live agents running.';
@@ -381,13 +499,8 @@ function renderStage() {
     return;
   }
 
-  const modeLabel = latestPayload.mode || 'AUTO';
-
   els.paneGrid.innerHTML = activeAgents
     .map((a) => {
-      const hasScore = a.pPercent !== null && a.pPercent !== undefined;
-      const pct = hasScore ? Math.max(4, Math.min(100, a.pPercent)) : 0;
-      const pctLabel = hasScore ? `${a.pPercent}%` : '—';
       const m = a.metrics || {};
       let footerLeft;
       if (a.category === 'local_model') {
@@ -398,8 +511,17 @@ function renderStage() {
         const ctxStr = a.contextTokens ? `ctx ${formatTokens(a.contextTokens)} · ` : '';
         const cacheStr =
           m.cacheHitPct !== null && m.cacheHitPct !== undefined ? `cache ${m.cacheHitPct}%` : 'cache —';
-        footerLeft = `${ctxStr}${cacheStr} · ${formatTokens(m.totalTokens)} tok · step ${m.steps || 0} · ${esc(a.s1bState)}`;
+        const latStr = a.impulse?.latencyMs ? ` · s1 ${(a.impulse.latencyMs / 1000).toFixed(1)}s` : '';
+        footerLeft = `${ctxStr}${cacheStr} · ${formatTokens(m.totalTokens)} tok · step ${m.steps || 0}${latStr}`;
       }
+
+      const isSeries = paneMeterView.get(a.id) === 'series';
+      const meterLabel = isSeries
+        ? 'P(TURN)'
+        : a.s1Status === 'updating'
+          ? 'S1 IMPULSE · …'
+          : 'S1 IMPULSE';
+
       return `
         <article class="agent-pane" data-pane-agent="${esc(a.id)}">
           <div class="pane-body">
@@ -407,7 +529,7 @@ function renderStage() {
               <div class="pane-head-row">
                 <h1 class="session-header" title="${esc(a.header)}">${esc(a.header)}</h1>
                 <div class="pane-tools">
-                  <button class="micro-btn pane-why" data-why-agent="${esc(a.id)}" title="Inspect score breakdown">WHY?</button>
+                  <button class="micro-btn pane-why" data-why-agent="${esc(a.id)}" title="Inspect 8-probe S1 impulse breakdown">WHY?</button>
                   ${
                     isCustomSplit
                       ? `<button class="micro-btn pane-remove" data-remove-pane="${esc(a.id)}" title="Remove from split view">×</button>`
@@ -429,24 +551,11 @@ function renderStage() {
               <div
                 class="meter-slot"
                 data-meter-agent="${esc(a.id)}"
-                title="Double-click or right-click to toggle Bar / Time Series"
+                title="Double-click or right-click to toggle S1 Impulse Spectrum / Turn Series"
               >
-                ${
-                  paneMeterView.get(a.id) === 'series'
-                    ? renderTimeSeriesSvg(a)
-                    : `<div class="gauge-track">
-                        <div class="gauge-fill tone-${esc(a.tone)}" style="height: ${pct}%"></div>
-                        <span class="gauge-pct">${pctLabel}</span>
-                      </div>`
-                }
+                ${isSeries ? renderTimeSeriesSvg(a) : renderCompositeImpulseMeter(a)}
               </div>
-              <div class="gauge-label">${
-                paneMeterView.get(a.id) === 'series'
-                  ? 'P(TURN)'
-                  : a.category === 'local_model'
-                    ? 'LOCAL S1'
-                    : 'ONE-SHOT'
-              }</div>
+              <div class="gauge-label">${meterLabel}</div>
               <div class="callout-pill tone-${esc(a.tone)}">${esc(a.callout)}</div>
               <button class="mode-pill ${modeLabel === 'DEMO' ? 'is-demo' : ''}" data-toggle-mode="1">
                 ${esc(modeLabel)}
@@ -467,8 +576,8 @@ function renderStage() {
     const toggleView = (ev) => {
       ev.preventDefault();
       const id = slot.dataset.meterAgent;
-      paneMeterView.set(id, paneMeterView.get(id) === 'series' ? 'bar' : 'series');
-      renderStage();
+      paneMeterView.set(id, paneMeterView.get(id) === 'series' ? 'impulse' : 'series');
+      renderStage(true);
     };
     slot.addEventListener('dblclick', toggleView);
     slot.addEventListener('contextmenu', toggleView);
@@ -498,33 +607,59 @@ function renderStage() {
 function renderBreakdown() {
   const agent = getAgentById(whyAgentId) || getActiveAgents()[0];
   if (!agent) return;
-  els.whyTitle.textContent = `SCORE BREAKDOWN · ${agent.sidebarLabel}`;
+  els.whyTitle.textContent = `S1 IMPULSE BREAKDOWN · ${agent.sidebarLabel}`;
   const b = agent.scoreBreakdown;
-  if (!b) {
-    els.whyBody.textContent =
-      latestPayload.mode === 'DEMO'
-        ? 'DEMO mode replays a scripted multi-agent trajectory arc. Switch DEMO -> AUTO for live breakdowns.'
-        : 'No transcript or prompt observed yet for this process — score is intentionally blank (no fabricated default).';
+  if (!b || !Array.isArray(b.channels)) {
+    if (agent.s1Status === 'scoring') {
+      els.whyBody.textContent = 'Probing local System One (Clef-Flash /v1/systemone) on live context…';
+    } else if (agent.s1Status === 'offline') {
+      els.whyBody.textContent = `Local System One server unreachable (${agent.s1Error || 'connection refused'}). No heuristic fallback is fabricated.`;
+    } else if (agent.s1Status === 's1_engine') {
+      els.whyBody.textContent = 'This process is the local System One (Clef-Flash) scoring server powering Illuminate.';
+    } else {
+      els.whyBody.textContent =
+        'No transcript or prompt context observed yet for this process — score is intentionally blank.';
+    }
     return;
   }
 
-  const fmtDelta = (d) => `${d >= 0 ? '+' : ''}${d}`;
-  const chips = (arr) =>
-    arr.length === 0
-      ? '<span class="why-chip">none</span>'
-      : arr
-          .map(
-            (r) =>
-              `<span class="why-chip ${r.delta >= 0 ? 'pos' : 'neg'}">${esc(r.label)} (${fmtDelta(r.delta)})</span>`
-          )
-          .join('');
+  const rows = b.channels
+    .map((ch) => {
+      const isFault = b.fault === ch.key || (ch.key === 'contradiction' && ch.raw >= 0.25);
+      const pol = ch.polarity > 0 ? '↑ sig' : '↓ ent';
+      return `
+        <tr class="${isFault ? 'is-fault' : ''}">
+          <td>${esc(ch.short)}</td>
+          <td>${esc(ch.instructions)}</td>
+          <td>${pol}</td>
+          <td class="num">${(ch.raw * 100).toFixed(1)}%</td>
+          <td class="num">${(ch.aligned * 100).toFixed(1)}%</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const lat = b.latencyMs ? `${(b.latencyMs / 1000).toFixed(2)}s` : '—';
+  const tok = b.inputTokens ? `${b.inputTokens} in tok` : '—';
 
   els.whyBody.innerHTML = `
-    <div><strong>Engine:</strong> ${esc(b.engine)} · <strong>Base:</strong> ${Math.round(b.baseProb * 100)}%</div>
-    <div class="why-chip-row">${chips(b.promptSignals || [])}</div>
-    <div><strong>Live adjustments:</strong></div>
-    <div class="why-chip-row">${chips(b.trajectoryAdjustments || [])}</div>
-    <div><strong>Final score:</strong> <strong>${agent.pPercent}%</strong></div>
+    <div>
+      <strong>Model:</strong> ${esc(b.model)} · <strong>Composite P(conf):</strong> <strong>${agent.pPercent}%</strong>
+      · Signal ${Math.round(b.signalMean * 100)}% · Entropy ${Math.round(b.entropyMean * 100)}%
+      · ${esc(tok)} · ${esc(lat)}
+    </div>
+    <table class="why-table">
+      <thead>
+        <tr>
+          <th>Ch</th>
+          <th>Impulse Probe (noul)</th>
+          <th>Pol</th>
+          <th class="num">Raw</th>
+          <th class="num">Aligned</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
   `;
 }
 
@@ -534,23 +669,47 @@ function syncSettingsUI(s) {
   els.optAllWorkspaces.checked = Boolean(s.allWorkspaces);
   els.optLoopThreshold.value = String(s.loopThreshold || 3);
   els.optPollMs.value = String(s.pollIntervalMs || 1000);
+  if (document.activeElement !== els.optS1Endpoint) {
+    els.optS1Endpoint.value = s.s1Endpoint || 'http://127.0.0.1:8080/v1/systemone';
+  }
+}
+
+function renderS1Badge() {
+  const srv = latestPayload.s1Server;
+  if (!els.s1StatusBadge || !srv) return;
+  const st = srv.status || 'idle';
+  els.s1StatusBadge.className = `s1-badge ${st}`;
+  if (st === 'scoring') {
+    els.s1StatusBadge.textContent = `S1 · probing (${srv.queueDepth || 1})`;
+  } else if (st === 'online') {
+    const ms = srv.lastLatencyMs ? ` ${(srv.lastLatencyMs / 1000).toFixed(1)}s` : '';
+    els.s1StatusBadge.textContent = `S1 · Clef${ms}`;
+  } else if (st === 'offline') {
+    els.s1StatusBadge.textContent = 'S1 · offline';
+  } else {
+    els.s1StatusBadge.textContent = 'S1 · idle';
+  }
+  els.s1StatusBadge.title = srv.lastError
+    ? `S1 Error: ${srv.lastError}`
+    : `Local System One: ${srv.endpoint || ''} (${srv.model || 'Clef-Flash'})`;
 }
 
 let initialWidthAdjusted = false;
-function renderAll() {
+function renderAll(force = false) {
   const mode = latestPayload.mode || 'AUTO';
   els.modeTopBtn.textContent = mode;
   els.modeTopBtn.classList.toggle('is-demo', mode === 'DEMO');
   els.pulseDot.classList.toggle('demo', mode === 'DEMO');
   els.agentCountBadge.textContent = `${latestPayload.liveCount || 0} live`;
+  renderS1Badge();
 
   if (!initialWidthAdjusted && getActiveAgents().length >= 2) {
     initialWidthAdjusted = true;
     window.illuminate.ensureWidth(1040);
   }
 
-  renderSidebar();
-  renderStage();
+  renderSidebar(force);
+  renderStage(force);
   if (!els.whyPanel.classList.contains('hidden')) renderBreakdown();
 }
 
@@ -558,18 +717,18 @@ function handlePayload(payload) {
   if (!payload || !payload.ok) return;
   latestPayload = payload;
   if (payload.settings) syncSettingsUI(payload.settings);
-  renderAll();
+  renderAll(false);
 }
 
 // Top-right filter & sort
 els.filterInput.addEventListener('input', () => {
   filterText = els.filterInput.value;
-  renderAll();
+  renderAll(true);
 });
 
 els.sortSelect.addEventListener('change', () => {
   sortBy = els.sortSelect.value;
-  renderAll();
+  renderAll(true);
 });
 
 // Drop-zone wiring for drag-to-split
@@ -641,6 +800,10 @@ els.optLoopThreshold.addEventListener('change', () =>
 els.optPollMs.addEventListener('change', () =>
   savePatch({ pollIntervalMs: Number(els.optPollMs.value) })
 );
+els.optS1Endpoint.addEventListener('change', () => {
+  const v = els.optS1Endpoint.value.trim();
+  if (v) savePatch({ s1Endpoint: v });
+});
 
 els.closeBtn.addEventListener('click', () => {
   window.illuminate.closeApp();

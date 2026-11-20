@@ -72,9 +72,13 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Provide two dynamic preset views in the left `VIEWS` section (`All Agents` — default view — and `Local Only` filtering `category === 'local_model'`), plus a compact top-right filter input and sort selector (`Recent` by `lastActiveMs`, `Largest Context` by latest turn `contextTokens` / `totalTokens`).
 - **Why:** Lets operators monitor every active agent at a glance, isolate local model runners, or immediately bubble the heaviest/most expensive contexts to the top without extra chrome.
 
-### ADR-010: Inline A/B Meter Toggle (Bar ↔ Turn Probability Time Series)
-- **Decision:** Keep the meter slot simple (no split meter, no external charting libraries). Double-clicking or right-clicking the meter toggles A/B between the vertical `ONE-SHOT` bar and an inline SVG time series (`X = Turn #`, `Y = Probability 0–100%`) computed per assistant turn in `app/scorer.js`.
+### ADR-010: Inline A/B Meter Toggle (Composite Impulse ↔ Turn Probability Time Series)
+- **Decision:** Keep the meter slot simple (no external charting libraries). Double-clicking or right-clicking the meter toggles A/B between the **Composite Impulse Meter** and an inline SVG time series (`X = Turn #`, `Y = Probability 0–100%`) recorded from live System One evaluations.
 - **Why:** Obeys Commandment 1 ([yo_commandments.MD](./yo_commandments.MD)) while letting operators inspect mid-run confidence drift over turns directly inside the existing gauge footprint.
+
+### ADR-011: Local System One (`Clef-Flash` `/v1/systemone`) Composite Impulse Meter (Deleting `heuristic-v0`)
+- **Decision:** Replace `heuristic-v0` in `app/scorer.js` outright with a dedicated local System One engine (`app/systemOne.js`) calling Cloudflare `Clef-Flash` (`ggml-org/Clef-Flash-GGUF:Q4_K_M` via local `llama serve --port 8080 -b 8192 -ub 8192`, endpoint `POST http://127.0.0.1:8080/v1/systemone`). Fire the 8-probe orthogonal `noul` impulse bank (4 Signal ↑: `clear_goal`, `clear_plan`, `clear_verification`, `enough_context`; 4 Entropy ↓: `ambiguity`, `missing_info`, `contradiction`, `guessing_risk`) in a single non-autoregressive forward pass (`output_tokens: 0`). Compute composite $P(\text{confidence} \mid \text{context}) = \frac{1}{8}\sum c_i$ with individual probe fault overrides (e.g. `contradiction >= 0.25` → `conflict!`). Execute evaluations via a non-blocking single-worker coalescing queue keyed by SHA-1 of bounded serialized context (`<= 2,200 chars`) plus `(filePath, mtimeMs, size)` JSONL parse caching.
+- **Why:** Obeys Commandment 1 (zero silent heuristic fallback when S1 is probing or offline—renders honest `probing…` / `s1 offline` / `no data`) while delivering real calibrated neural probability impulses at `$0` local cost and exposing all 8 channels directly in the meter and `WHY?` table.
 
 ---
 
@@ -85,7 +89,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 python3 -m json.tool spec.json > /dev/null
 
 # Syntax-check Electron HUD
-node --check app/scorer.js && node --check app/main.js && node --check app/renderer.js && node --check app/preload.js
+node --check app/systemOne.js && node --check app/findAgents.js && node --check app/scorer.js && node --check app/main.js && node --check app/renderer.js && node --check app/preload.js
 
 # Re-sign Electron binary on Apple Silicon (needed after fresh npm install)
 codesign --force --deep --sign - app/node_modules/electron/dist/Electron.app

@@ -161,19 +161,25 @@ function classifyProcess(row) {
     };
   }
 
-  // 6. Active llama-server / llama-cli (Ollama backend OR standalone llama.cpp!)
+  // 6. Active llama-server / llama-cli / llama serve (Ollama backend OR standalone llama.cpp!)
   if (bin === 'llama-server' || bin === 'llama-cli' || bin === 'llama') {
     const isOllamaBackend = cmdLower.includes('ollama.app') || cmdLower.includes('.ollama/models');
+    const hfModel = extractFlag(cmd, '-hf') || extractFlag(cmd, '--hf-repo');
     const modelPath = extractFlag(cmd, '--model') || extractFlag(cmd, '-m');
     const port = extractFlag(cmd, '--port');
     const ctxSize = extractFlag(cmd, '-c') || extractFlag(cmd, '--ctx-size');
+    const resolvedName =
+      (hfModel ? hfModel.split('/').pop() : null) ||
+      (modelPath && !modelPath.includes('sha256-') ? path.basename(modelPath) : null);
+    const isS1Server = cmdLower.includes('clef-flash') || cmdLower.includes('clef_flash');
     return {
       category: 'local_model_server',
-      kind: isOllamaBackend ? 'Ollama' : 'llama.cpp',
+      kind: isOllamaBackend ? 'Ollama' : isS1Server ? 'SystemOne' : 'llama.cpp',
       bin,
       isOllamaBackend,
-      modelPath,
-      modelName: modelPath && !modelPath.includes('sha256-') ? path.basename(modelPath) : null,
+      isS1Server,
+      modelPath: modelPath || hfModel || null,
+      modelName: resolvedName,
       port: port ? Number(port) : null,
       ctxSize: ctxSize ? Number(ctxSize) : null,
       ...row,

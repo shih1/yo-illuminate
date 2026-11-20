@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { BRAIN_DIR, DEMO_AGENTS_TIMELINE, discoverAgents } = require('./scorer');
+const { DEFAULT_S1_URL, setOnUpdate, resetCache } = require('./systemOne');
 
 const SETTINGS_DIR = path.join(os.homedir(), '.illuminate');
 const SETTINGS_PATH = path.join(SETTINGS_DIR, 'hud-settings.json');
@@ -12,7 +13,7 @@ const DEFAULT_SETTINGS = {
   allWorkspaces: false,
   pollIntervalMs: 1000,
   loopThreshold: 3,
-  scorerEngine: 'heuristic-v0',
+  s1Endpoint: DEFAULT_S1_URL,
 };
 
 function loadSettings() {
@@ -60,12 +61,14 @@ async function getCurrentPayload() {
       mode: 'DEMO',
       agents,
       liveCount: agents.length,
+      s1Server: { status: 'online', endpoint: settings.s1Endpoint, model: 'Clef-Flash (demo)', lastLatencyMs: 3620, queueDepth: 0 },
       settings,
       updatedAt: new Date().toISOString(),
     };
   }
   const result = await discoverAgents({
     loopThreshold: settings.loopThreshold,
+    s1Endpoint: settings.s1Endpoint,
     pinnedFiles,
   });
   return {
@@ -73,6 +76,7 @@ async function getCurrentPayload() {
     mode: 'AUTO',
     agents: result.agents,
     liveCount: result.liveCount,
+    s1Server: result.s1Server,
     settings,
     updatedAt: result.updatedAt,
   };
@@ -144,7 +148,11 @@ ipcMain.handle('hud:get-state', async () => getCurrentPayload());
 ipcMain.handle('hud:get-settings', () => settings);
 
 ipcMain.handle('hud:update-settings', async (_event, patch) => {
+  const prevEndpoint = settings.s1Endpoint;
   settings = { ...settings, ...(patch || {}) };
+  if (settings.s1Endpoint !== prevEndpoint) {
+    resetCache();
+  }
   saveSettings(settings);
   applyWindowSettings();
   restartPollTimer();
@@ -195,6 +203,9 @@ ipcMain.on('hud:close', () => {
 });
 
 app.whenReady().then(() => {
+  setOnUpdate(() => {
+    if (mode === 'AUTO') pushLiveState();
+  });
   createWindow();
   startTimers();
 });
