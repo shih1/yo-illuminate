@@ -140,8 +140,8 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 	))
 
 	combined := strings.Join(parts, "\n\n")
-	if len(combined) > maxStateChars {
-		return combined[:maxStateChars]
+	if runes := []rune(combined); len(runes) > maxStateChars {
+		return string(runes[:maxStateChars])
 	}
 	return combined
 }

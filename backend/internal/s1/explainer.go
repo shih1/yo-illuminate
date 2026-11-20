@@ -105,8 +105,8 @@ func buildExplainMessages(agent types.AgentCard) (string, string, string) {
 		channels = agent.Impulse.Channels
 	}
 
-	if len(stateText) > 520 {
-		stateText = stateText[:220] + " … " + stateText[len(stateText)-280:]
+	if runes := []rune(stateText); len(runes) > 520 {
+		stateText = string(runes[:220]) + " … " + string(runes[len(runes)-280:])
 	}
 
 	probeSummary := summarizeProbes(channels)
@@ -181,7 +181,7 @@ func callLLMOnce(endpoint, model, systemPrompt, userPrompt string) (string, stri
 		payload = map[string]any{
 			"model":      model,
 			"stream":     false,
-			"keep_alive": "10m",
+			"keep_alive": "5m",
 			"options": map[string]any{
 				"num_ctx":        1024,
 				"temperature":    0.2,
@@ -195,7 +195,7 @@ func callLLMOnce(endpoint, model, systemPrompt, userPrompt string) (string, stri
 		payload = map[string]any{
 			"model":      model,
 			"stream":     false,
-			"keep_alive": "10m",
+			"keep_alive": "5m",
 			"options": map[string]any{
 				"num_ctx":        1024,
 				"temperature":    0.2,
@@ -272,6 +272,15 @@ func ExplainWhyIncomplete(agent types.AgentCard, opts ExplainOptions) types.WhyE
 			Model:    requestedModel,
 			Endpoint: endpoint,
 			Error:    "No transcript or prompt context observed yet.",
+		}
+	}
+
+	if agent.ScoreBreakdown == nil && agent.Impulse == nil && strings.TrimSpace(agent.StateText) != "" {
+		if imp, err := ProbeSystemOne(agent.StateText, ProbeOptions{}); err == nil && imp != nil {
+			pPct := imp.PPercent
+			agent.PPercent = &pPct
+			agent.Callout = imp.Callout
+			agent.Impulse = imp
 		}
 	}
 
