@@ -395,7 +395,8 @@
       "fallback_policy": "none_explicit_offline_state",
       "signal_probes": ["clear_goal", "clear_plan", "clear_verification", "enough_context"],
       "entropy_probes": ["ambiguity", "missing_info", "contradiction", "guessing_risk"],
-      "composite_formula": "mean(signal_probes + [1 - p for p in entropy_probes])",
+      "composite_formula": "normalized_n_gon_polygon_area_interleaved: (1/N) * sum(r[i] * r[(i+1)%N])",
+      "max_compressed_state_runes": 6400,
       "server_lifecycle": {
         "backend_language": "go1.25",
         "cli_entrypoint": "backend/cmd/illuminate/main.go",

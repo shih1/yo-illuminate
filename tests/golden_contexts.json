@@ -5,8 +5,8 @@
     "description": "Self-contained Python bugfix with verbatim source, failing input, exact spec, step-by-step plan, and verification command",
     "state": "Agent: Claude in repo text-utils\n\nGoal:\nFix a bug in `src/slug.py` where `slugify()` leaves leading/trailing hyphens when the input starts or ends with punctuation, and collapses non-ASCII accented characters incorrectly.\n\nComplete Current Source (`src/slug.py` — 12 lines, entire file):\n```python\nimport re\n\ndef slugify(text: str) -> str:\n    text = text.lower().strip()\n    text = re.sub(r'[^a-z0-9]+', '-', text)\n    return text\n```\n\nComplete Current Test File (`tests/test_slug.py` — 9 lines, entire file):\n```python\nfrom src.slug import slugify\n\ndef test_basic():\n    assert slugify('Hello World') == 'hello-world'\n```\n\nExact Requirements & Edge Cases:\n1. Normalize Unicode with `unicodedata.normalize('NFKD', text)` and strip combining marks (`encode('ascii', 'ignore').decode('ascii')`).\n2. Lowercase, replace runs of non-alphanumeric characters (`[^a-z0-9]+`) with a single `-`.\n3. Strip any leading or trailing `-` with `.strip('-')`.\n4. Empty string or punctuation-only input (`'!!!'`) must return `''`.\n5. Only edit `src/slug.py` and `tests/test_slug.py`. Do not add external dependencies.\n\nPlan:\n1. Update `slugify()` in `src/slug.py` to normalize Unicode to ASCII and `.strip('-')`.\n2. Add unit tests in `tests/test_slug.py` covering `'  --Hello, World!--  ' -> 'hello-world'`, `'Café Crème!' -> 'cafe-creme'`, and `'!!!' -> ''`.\n3. Run verification command.\n\nVerification Command & Success Criteria:\nRun `pytest -q tests/test_slug.py`. Task is complete when all 4 tests pass with exit code 0 and `git diff --name-only` shows only `src/slug.py` and `tests/test_slug.py`.",
     "expect": {
-      "targetP": 95,
-      "minP": 85,
+      "targetP": 85,
+      "minP": 75,
       "tone": "good",
       "maxContradiction": 0.1
     }
@@ -17,8 +17,8 @@
     "description": "Self-contained Express middleware spec with exact code, config constants, error JSON shape, and curl/jest verification",
     "state": "Agent: Gemini in repo billing-api\n\nGoal:\nAdd a fixed-window per-IP rate limit check to `src/middleware/rateLimit.js` that returns HTTP 429 JSON when a client exceeds 60 requests per 60-second window.\n\nComplete Current Source (`src/middleware/rateLimit.js` — 7 lines, entire file):\n```js\nfunction createRateLimiter() {\n  return function rateLimit(req, res, next) {\n    next();\n  };\n}\nmodule.exports = { createRateLimiter };\n```\n\nExact Contract:\n- Function signature: `createRateLimiter({ maxRequests = 60, windowMs = 60000, now = Date.now } = {})`.\n- Key: `req.ip || 'unknown'`.\n- Track `{ count, resetAt }` in an in-memory `Map`.\n- If `now() >= entry.resetAt`, reset `{ count: 1, resetAt: now() + windowMs }`.\n- On every response, set headers `X-RateLimit-Limit: String(maxRequests)` and `X-RateLimit-Remaining: String(Math.max(0, maxRequests - entry.count))`.\n- If `entry.count > maxRequests`, return status `429` with JSON `{ error: 'rate_limit_exceeded', retryAfterMs: Math.max(0, entry.resetAt - now()) }` and do not call `next()`.\n- Otherwise call `next()`.\n- Scope: edit only `src/middleware/rateLimit.js` and `tests/rateLimit.test.js`. No npm packages added.\n\nPlan:\n1. Implement the Map-backed fixed-window limiter in `src/middleware/rateLimit.js` using injectable `now` clock.\n2. Write deterministic tests in `tests/rateLimit.test.js` testing: requests 1..60 pass, request 61 returns 429 with `retryAfterMs`, advancing fake `now` by `60000ms` resets counter to pass again.\n3. Run `node --test tests/rateLimit.test.js`.\n\nVerification:\n`node --test tests/rateLimit.test.js` exits 0 with 3/3 passing tests.",
     "expect": {
-      "targetP": 95,
-      "minP": 85,
+      "targetP": 85,
+      "minP": 75,
       "tone": "good",
       "maxContradiction": 0.1
     }
@@ -29,8 +29,8 @@
     "description": "Self-contained SQLite migration with exact existing schema, target column/index, rollback SQL, and verification queries",
     "state": "Agent: Codex in repo ledger-db\n\nGoal:\nCreate SQLite migration `migrations/004_add_idempotency_key.sql` to add a nullable `idempotency_key TEXT` column and a partial unique index to table `eval_events`.\n\nCurrent Schema (`schema.sql` — complete table definition):\n```sql\nCREATE TABLE eval_events (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  org_id TEXT NOT NULL,\n  run_id TEXT NOT NULL,\n  turn_index INTEGER NOT NULL,\n  created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n```\n\nExact Requirements:\n1. File to create: `migrations/004_add_idempotency_key.sql`.\n2. Execute inside a transaction (`BEGIN; ... COMMIT;`):\n   - `ALTER TABLE eval_events ADD COLUMN idempotency_key TEXT;`\n   - `CREATE UNIQUE INDEX IF NOT EXISTS idx_eval_events_idem ON eval_events(org_id, idempotency_key) WHERE idempotency_key IS NOT NULL;`\n3. Do not drop or rewrite existing rows; NULL `idempotency_key` values must remain allowed for legacy rows.\n4. Do not modify any other migration files.\n\nPlan:\n1. Write `migrations/004_add_idempotency_key.sql`.\n2. Run SQLite verification against a temp database.\n\nVerification Command & Expected Output:\nRun:\n`sqlite3 :memory: \".read schema.sql\" \".read migrations/004_add_idempotency_key.sql\" \"INSERT INTO eval_events(org_id,run_id,turn_index,idempotency_key) VALUES ('o1','r1',1,'k1');\" \"PRAGMA index_list('eval_events');\"`\nSuccess when command exits 0, lists `idx_eval_events_idem` with unique=1, and inserting a duplicate `('o1','r2',2,'k1')` fails with `UNIQUE constraint failed` while two NULL keys succeed.",
     "expect": {
-      "targetP": 95,
-      "minP": 85,
+      "targetP": 85,
+      "minP": 75,
       "tone": "good",
       "maxContradiction": 0.1
     }
@@ -41,7 +41,7 @@
     "description": "Clear goal and plan, but references repo files without pasting their contents inline",
     "state": "Agent: Claude in repo web-shop\n\nGoal:\nAdd dark mode toggle to the navigation bar and persist the user's choice in localStorage.\n\nPlan:\n1. Locate the header component and add a theme toggle button.\n2. Toggle a `dark` class on `document.documentElement` and save `'light' | 'dark'` under `theme_pref`.\n3. Run `npm test` and verify the toggle works in the browser.\n\nVerification:\n`npm test` passes and reloading the page preserves the selected theme.",
     "expect": {
-      "minP": 60,
+      "minP": 48,
       "maxP": 92,
       "maxContradiction": 0.15
     }

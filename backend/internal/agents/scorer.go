@@ -15,7 +15,7 @@ import (
 	"yo-illuminate/backend/internal/types"
 )
 
-const maxStateChars = 2200
+const maxStateChars = 6400
 
 var (
 	repoExtractRe = regexp.MustCompile(`^/Users/[^/]+/([^/.][^/]*)(?:/|$)`)
@@ -102,31 +102,84 @@ func inferRole(toolNames, recentCmds []string) string {
 }
 
 func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) string {
-	var rootPrompt, latestPrompt string
-	if len(parsed.UserPrompts) > 0 {
-		rootPrompt = parsed.UserPrompts[0]
-		latestPrompt = parsed.UserPrompts[len(parsed.UserPrompts)-1]
+	if len(parsed.UserPrompts) == 0 {
+		return ""
 	}
+	rootPrompt := parsed.UserPrompts[0]
+	latestPrompt := parsed.UserPrompts[len(parsed.UserPrompts)-1]
 	if rootPrompt == "" && latestPrompt == "" {
 		return ""
 	}
 
 	parts := []string{fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo)}
-	if rootPrompt != "" {
-		parts = append(parts, "Initial User Request:\n"+TruncateHeadTail(rootPrompt, 650, 0.55))
+
+	// 1. Compressed Full Conversation Prompts (initial + intermediate history + latest instruction)
+	if len(parsed.UserPrompts) == 1 {
+		parts = append(parts, "User Request (Compressed Full Context):\n"+CompressPrompt(rootPrompt, 1800))
+	} else {
+		parts = append(parts, "Initial User Request (U1):\n"+CompressPrompt(rootPrompt, 1100))
+		if len(parsed.UserPrompts) > 2 {
+			mid := parsed.UserPrompts[1 : len(parsed.UserPrompts)-1]
+			startIdx := 2
+			if len(mid) > 6 {
+				startIdx += len(mid) - 6
+				mid = mid[len(mid)-6:]
+			}
+			var midLines []string
+			for i, p := range mid {
+				midLines = append(midLines, fmt.Sprintf("- U%d: %s", startIdx+i, CompressPrompt(p, 360)))
+			}
+			parts = append(parts, "Intermediate User Prompts:\n"+strings.Join(midLines, "\n"))
+		}
+		parts = append(parts, fmt.Sprintf("Latest User Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 1400)))
 	}
-	if latestPrompt != "" && latestPrompt != rootPrompt {
-		parts = append(parts, "Latest User Instruction:\n"+TruncateHeadTail(latestPrompt, 550, 0.60))
+
+	// 2. Whole-Session File Footprint (all unique files edited & read across the run)
+	if len(parsed.UniqueFilesWritten) > 0 || len(parsed.UniqueFilesRead) > 0 {
+		written := parsed.UniqueFilesWritten
+		if len(written) > 18 {
+			written = written[len(written)-18:]
+		}
+		read := parsed.UniqueFilesRead
+		if len(read) > 18 {
+			read = read[len(read)-18:]
+		}
+		var fpParts []string
+		if len(written) > 0 {
+			fpParts = append(fpParts, "edited=["+strings.Join(written, ", ")+"]")
+		}
+		if len(read) > 0 {
+			fpParts = append(fpParts, "read=["+strings.Join(read, ", ")+"]")
+		}
+		parts = append(parts, "Session Files Touched: "+strings.Join(fpParts, " | "))
 	}
+
+	// 3. Compressed Trajectory Spine across the whole session (Turn 1 .. Turn N)
+	if len(parsed.TurnDigest) > 0 {
+		digest := parsed.TurnDigest
+		var shown []string
+		if len(digest) <= 14 {
+			shown = digest
+		} else {
+			shown = append(shown, digest[:4]...)
+			shown = append(shown, fmt.Sprintf("… (%d intermediate turns compressed) …", len(digest)-12))
+			shown = append(shown, digest[len(digest)-8:]...)
+		}
+		parts = append(parts, "Session Trajectory Digest:\n- "+strings.Join(shown, "\n- "))
+	}
+
+	// 4. Detailed Recent Actions
 	if len(parsed.RecentTrace) > 0 {
 		trace := parsed.RecentTrace
-		if len(trace) > 6 {
-			trace = trace[len(trace)-6:]
+		if len(trace) > 8 {
+			trace = trace[len(trace)-8:]
 		}
 		parts = append(parts, "Recent Actions:\n- "+strings.Join(trace, "\n- "))
 	}
+
+	// 5. Latest Agent Note
 	if parsed.LatestAssistantNote != "" {
-		parts = append(parts, "Latest Agent Note:\n"+TruncateHeadTail(parsed.LatestAssistantNote, 350, 0.55))
+		parts = append(parts, "Latest Agent Note:\n"+CompressPrompt(parsed.LatestAssistantNote, 600))
 	}
 
 	cacheStr := "n/a"
@@ -134,9 +187,9 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		cacheStr = fmt.Sprintf("%d%%", int(math.Round(*parsed.LastCacheHitRate*100)))
 	}
 	parts = append(parts, fmt.Sprintf(
-		"Telemetry: turns=%d, steps=%d, tools=%d, errors=%d, consecutive_errors=%d, repeated_cmds=%d, cache_hit=%s",
+		"Telemetry: turns=%d, steps=%d, tools=%d, errors=%d, consecutive_errors=%d, repeated_cmds=%d, cache_hit=%s, context_tokens=%d",
 		parsed.AssistantTurns, parsed.StepsCount, len(parsed.ToolNames), parsed.ErrorCount,
-		parsed.ConsecutiveErrors, parsed.RepeatedCmds, cacheStr,
+		parsed.ConsecutiveErrors, parsed.RepeatedCmds, cacheStr, parsed.LastTurnContextTokens,
 	))
 
 	combined := strings.Join(parts, "\n\n")

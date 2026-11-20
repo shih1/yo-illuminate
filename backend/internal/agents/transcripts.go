@@ -2,6 +2,7 @@ package agents
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,6 +30,9 @@ type ParsedTranscript struct {
 	ToolNames             []string
 	CmdHistory            []string
 	RecentTrace           []string
+	TurnDigest            []string
+	UniqueFilesRead       []string
+	UniqueFilesWritten    []string
 	SeenPaths             []string
 	LatestCmd             string
 	LatestSummary         string
@@ -57,6 +61,7 @@ var (
 	dividerLineRe = regexp.MustCompile(`─{5,}`)
 	paraSplitRe   = regexp.MustCompile(`\n\s*\n`)
 	userPathRe    = regexp.MustCompile(`/Users/[^/\s]+/[^/\s]+`)
+	cliNoiseRe    = regexp.MustCompile(`(?m)^\s*(?:[○●]\s+(?:Thought for|Ran|Edited|Explored)\b.*|(?:Enumerating|Counting|Compressing|Writing) objects:.*|remote: Resolving deltas:.*)\s*$`)
 )
 
 func CleanUserPrompt(text string) string {
@@ -172,6 +177,43 @@ func ExtractImpliedObjective(prompt string, maxLen int) string {
 		}
 	}
 	return Truncate(raw, maxLen)
+}
+
+// CompressPrompt strips repetitive terminal progress/spinner lines and divider bars,
+// deduplicates consecutive identical lines, and applies head+tail bounding if still over maxRunes.
+func CompressPrompt(prompt string, maxRunes int) string {
+	raw := strings.TrimSpace(prompt)
+	if raw == "" {
+		return ""
+	}
+	if maxRunes <= 0 {
+		maxRunes = 1400
+	}
+	cleaned := cliNoiseRe.ReplaceAllString(raw, "")
+	cleaned = dividerLineRe.ReplaceAllString(cleaned, "\n---\n")
+
+	var deduped []string
+	var prev string
+	for _, line := range strings.Split(cleaned, "\n") {
+		trimmed := strings.TrimSpace(horizWsRe.ReplaceAllString(line, " "))
+		if trimmed == "" {
+			if len(deduped) > 0 && deduped[len(deduped)-1] != "" {
+				deduped = append(deduped, "")
+			}
+			continue
+		}
+		if trimmed == prev {
+			continue
+		}
+		prev = trimmed
+		deduped = append(deduped, trimmed)
+	}
+	compact := strings.TrimSpace(strings.Join(deduped, "\n"))
+	runes := []rune(compact)
+	if len(runes) <= maxRunes {
+		return compact
+	}
+	return TruncateHeadTail(compact, maxRunes, 0.60)
 }
 
 func DiscoverAllTranscripts() []TranscriptMeta {
@@ -315,6 +357,55 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 
 	var shellCmdHistory []string
 	var recentTrace []string
+	var turnDigest []string
+	var filesReadOrder []string
+	var filesWrittenOrder []string
+	seenRead := make(map[string]bool)
+	seenWritten := make(map[string]bool)
+	var curTurnTools []string
+	var curTurnNote string
+	var curTurnErr bool
+
+	flushTurn := func() {
+		if len(curTurnTools) == 0 && curTurnNote == "" {
+			return
+		}
+		turnNum := len(turnDigest) + 1
+		toolsPart := ""
+		if len(curTurnTools) > 0 {
+			shown := curTurnTools
+			extra := 0
+			if len(shown) > 4 {
+				extra = len(shown) - 4
+				shown = shown[:4]
+			}
+			toolsPart = strings.Join(shown, ", ")
+			if extra > 0 {
+				toolsPart += fmt.Sprintf(" (+%d more)", extra)
+			}
+		}
+		errTag := ""
+		if curTurnErr {
+			errTag = " [ERR]"
+		}
+		notePart := ""
+		if curTurnNote != "" {
+			notePart = TruncateHeadTail(curTurnNote, 140, 0.55)
+		}
+		var entry string
+		switch {
+		case toolsPart != "" && notePart != "":
+			entry = fmt.Sprintf("T%d%s: [%s] -> %s", turnNum, errTag, toolsPart, notePart)
+		case toolsPart != "":
+			entry = fmt.Sprintf("T%d%s: [%s]", turnNum, errTag, toolsPart)
+		default:
+			entry = fmt.Sprintf("T%d%s: %s", turnNum, errTag, notePart)
+		}
+		turnDigest = append(turnDigest, entry)
+		curTurnTools = nil
+		curTurnNote = ""
+		curTurnErr = false
+	}
 
 	lines := strings.Split(string(raw), "\n")
 	for _, line := range lines {
@@ -393,18 +484,21 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 
 		stepType := strField(step, "type")
 		if stepType == "USER_INPUT" {
+			flushTurn()
 			if c := CleanUserPrompt(strField(step, "content")); c != "" {
 				out.UserPrompts = append(out.UserPrompts, c)
 			}
 		} else if stepType == "user" && msg != nil {
 			if cStr, ok := msg["content"].(string); ok {
 				if c := CleanUserPrompt(cStr); c != "" {
+					flushTurn()
 					out.UserPrompts = append(out.UserPrompts, c)
 				}
 			} else if cArr, ok := msg["content"].([]any); ok {
 				for _, item := range cArr {
 					if blk, ok := item.(map[string]any); ok && strField(blk, "type") == "text" {
 						if txt := CleanUserPrompt(strField(blk, "text")); txt != "" {
+							flushTurn()
 							out.UserPrompts = append(out.UserPrompts, txt)
 							break
 						}
@@ -417,12 +511,14 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 			out.AssistantTurns++
 			if note := strings.TrimSpace(strField(step, "content")); note != "" {
 				out.LatestAssistantNote = note
+				curTurnNote = note
 			}
 		} else if stepType == "assistant" {
 			out.AssistantTurns++
 			if msg != nil {
 				if cStr, ok := msg["content"].(string); ok && strings.TrimSpace(cStr) != "" {
 					out.LatestAssistantNote = strings.TrimSpace(cStr)
+					curTurnNote = out.LatestAssistantNote
 				} else if cArr, ok := msg["content"].([]any); ok {
 					var parts []string
 					for _, item := range cArr {
@@ -434,9 +530,14 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 					}
 					if len(parts) > 0 {
 						out.LatestAssistantNote = strings.Join(parts, " ")
+						curTurnNote = out.LatestAssistantNote
 					}
 				}
 			}
+		}
+
+		if status == "ERROR" {
+			curTurnErr = true
 		}
 
 		// Antigravity tool_calls
@@ -457,6 +558,18 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 				}
 				if p := strField(args, "Path"); p != "" {
 					out.SeenPaths = append(out.SeenPaths, p)
+					base := filepath.Base(p)
+					if name == "write_file" || name == "edit_file" {
+						if !seenWritten[base] {
+							seenWritten[base] = true
+							filesWrittenOrder = append(filesWrittenOrder, base)
+						}
+					} else if name == "read_file" {
+						if !seenRead[base] {
+							seenRead[base] = true
+							filesReadOrder = append(filesReadOrder, base)
+						}
+					}
 				}
 				if cmdLine := strField(args, "CommandLine"); cmdLine != "" {
 					matches := userPathRe.FindAllString(cmdLine, -1)
@@ -466,6 +579,7 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 				if formatted != "" {
 					out.LatestCmd = formatted
 					out.CmdHistory = append(out.CmdHistory, formatted)
+					curTurnTools = append(curTurnTools, strings.Trim(formatted, `"`))
 					traceLine := name + ": " + formatted
 					if status == "ERROR" {
 						traceLine += " [ERROR]"
@@ -502,6 +616,18 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 					fp := strField(inp, "file_path")
 					if fp != "" {
 						out.SeenPaths = append(out.SeenPaths, fp)
+						base := filepath.Base(fp)
+						if name == "Write" || name == "Edit" || name == "MultiEdit" {
+							if !seenWritten[base] {
+								seenWritten[base] = true
+								filesWrittenOrder = append(filesWrittenOrder, base)
+							}
+						} else if name == "Read" {
+							if !seenRead[base] {
+								seenRead[base] = true
+								filesReadOrder = append(filesReadOrder, base)
+							}
+						}
 					}
 					var cmdStr string
 					if cmd := strField(inp, "command"); cmd != "" {
@@ -513,6 +639,7 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 					}
 					out.LatestCmd = cmdStr
 					out.CmdHistory = append(out.CmdHistory, cmdStr)
+					curTurnTools = append(curTurnTools, strings.Trim(cmdStr, `"`))
 					recentTrace = append(recentTrace, name+": "+cmdStr)
 					if name == "Bash" {
 						if cmd := strings.TrimSpace(strField(inp, "command")); cmd != "" {
@@ -524,11 +651,16 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 		}
 	}
 
+	flushTurn()
+	out.TurnDigest = turnDigest
+	out.UniqueFilesRead = filesReadOrder
+	out.UniqueFilesWritten = filesWrittenOrder
+
 	if out.LastStepIndex == 0 {
 		out.LastStepIndex = out.StepsCount
 	}
-	if len(recentTrace) > 8 {
-		out.RecentTrace = recentTrace[len(recentTrace)-8:]
+	if len(recentTrace) > 10 {
+		out.RecentTrace = recentTrace[len(recentTrace)-10:]
 	} else {
 		out.RecentTrace = recentTrace
 	}

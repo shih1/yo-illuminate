@@ -30,3 +30,37 @@ func TestExtractImpliedObjectiveFromPastedScrollback(t *testing.T) {
 		t.Fatalf("expected trailing paragraph in implied objective, got: %s", obj)
 	}
 }
+
+func TestBuildSystemOneStateIncludesCompressedWholeContext(t *testing.T) {
+	rate := 0.85
+	parsed := &ParsedTranscript{
+		StepsCount:            24,
+		AssistantTurns:        3,
+		UserPrompts:           []string{"Initial request: audit S1 probes", "Second prompt: wire hot-swapper", "Third prompt: clean up code into folders"},
+		ToolNames:             []string{"read_file", "edit_file", "run_command"},
+		UniqueFilesRead:       []string{"probes.go", "scorer.go"},
+		UniqueFilesWritten:    []string{"transcripts.go", "explainer.go"},
+		TurnDigest:            []string{"T1: [read probes.go] -> Audited 8-probe bank", "T2: [edit transcripts.go] -> Added full context compression"},
+		RecentTrace:           []string{`edit_file: "edit transcripts.go"`, `run_command: "npm run check"`},
+		LatestAssistantNote:   "All checks passed.",
+		LastTurnContextTokens: 48200,
+		LastCacheHitRate:      &rate,
+	}
+	state := buildSystemOneState("Gemini", "yo-illuminate", parsed)
+	for _, want := range []string{
+		"Initial User Request (U1):",
+		"Intermediate User Prompts:",
+		"Second prompt: wire hot-swapper",
+		"Latest User Instruction (U3):",
+		"Third prompt: clean up code into folders",
+		"Session Files Touched: edited=[transcripts.go, explainer.go] | read=[probes.go, scorer.go]",
+		"Session Trajectory Digest:",
+		"T1: [read probes.go]",
+		"T2: [edit transcripts.go]",
+	} {
+		if !strings.Contains(state, want) {
+			t.Fatalf("expected compressed full context to contain %q, got:\n%s", want, state)
+		}
+	}
+}
+

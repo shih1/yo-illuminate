@@ -105,8 +105,8 @@ func buildExplainMessages(agent types.AgentCard) (string, string, string) {
 		channels = agent.Impulse.Channels
 	}
 
-	if runes := []rune(stateText); len(runes) > 520 {
-		stateText = string(runes[:220]) + " … " + string(runes[len(runes)-280:])
+	if runes := []rune(stateText); len(runes) > 1800 {
+		stateText = string(runes[:750]) + "\n…\n" + string(runes[len(runes)-1000:])
 	}
 
 	probeSummary := summarizeProbes(channels)
@@ -115,18 +115,18 @@ func buildExplainMessages(agent types.AgentCard) (string, string, string) {
 		pStr = fmt.Sprintf("%d%%", *agent.PPercent)
 	}
 
-	systemPrompt := "You are a senior software engineering assistant reviewing a coding prompt for a software codebase. " +
+	systemPrompt := "You are a senior software engineering assistant reviewing a coding prompt and compressed trajectory context for a software codebase. " +
 		`Answer "why is this context incomplete for a one shot execution?" in 3 short, distinct bullet points (1 sentence per bullet, max 65 words total). ` +
 		"Focus on concrete missing engineering specs: (1) target files or folder structure, (2) scope & architectural constraints, and (3) verification or test criteria."
 
 	var lines []string
 	lines = append(lines, "In software engineering, "+WhyQuestion)
-	lines = append(lines, fmt.Sprintf("Repo: %s | S1 Confidence: %s | %s", agent.Repo, pStr, probeSummary))
+	lines = append(lines, fmt.Sprintf("Repo: %s | S1 Polygon Area Confidence: %s | %s", agent.Repo, pStr, probeSummary))
 	if agent.ImpliedObjective != "" {
 		lines = append(lines, fmt.Sprintf("Coding Prompt: %q", agent.ImpliedObjective))
 	}
 	if stateText != "" {
-		lines = append(lines, "Context Excerpt: "+ strings.ReplaceAll(stateText, "\n", " "))
+		lines = append(lines, "Compressed Session Context:\n"+stateText)
 	}
 	lines = append(lines, "Give 3 short 1-sentence bullet points explaining what is missing from this coding prompt for a one-shot execution (1. Target structure/files, 2. Scope/constraints, 3. Verification steps):")
 

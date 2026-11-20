@@ -99,12 +99,71 @@ type ImpulseMeta struct {
 	EvaluatedAt string
 }
 
+// ComputePolygonArea computes the normalized area of the N-spoke radar polygon
+// formed by the polarity-aligned channel radii r_0..r_{N-1} in [0,1]:
+//
+//	A(r) / A_max = [ (1/2) sin(2π/N) Σ_{i=0}^{N-1} r_i r_{(i+1) mod N} ] / [ (N/2) sin(2π/N) ]
+//	             = (1/N) Σ_{i=0}^{N-1} r_i r_{(i+1) mod N}
+//
+// Signal (+1) and Entropy-aligned (-1) spokes are interleaved around the polygon so
+// high entropy-aligned spokes cannot cluster and mask collapsed GOAL or PLAN spokes.
+func ComputePolygonArea(channels []types.ChannelScore) float64 {
+	n := len(channels)
+	if n == 0 {
+		return 0
+	}
+	if n == 1 {
+		return clamp01(channels[0].Aligned)
+	}
+	if n == 2 {
+		return clamp01(channels[0].Aligned * channels[1].Aligned)
+	}
+
+	var sig, ent []float64
+	for _, c := range channels {
+		if c.Polarity > 0 {
+			sig = append(sig, clamp01(c.Aligned))
+		} else {
+			ent = append(ent, clamp01(c.Aligned))
+		}
+	}
+
+	radii := make([]float64, 0, n)
+	maxLen := len(sig)
+	if len(ent) > maxLen {
+		maxLen = len(ent)
+	}
+	for i := 0; i < maxLen; i++ {
+		if i < len(sig) {
+			radii = append(radii, sig[i])
+		}
+		if i < len(ent) {
+			radii = append(radii, ent[i])
+		}
+	}
+
+	angle := (2.0 * math.Pi) / float64(n)
+	sinAngle := math.Sin(angle)
+	var sumCross float64
+	for i := 0; i < n; i++ {
+		next := (i + 1) % n
+		sumCross += radii[i] * radii[next]
+	}
+
+	if sinAngle > 1e-9 {
+		rawArea := 0.5 * sinAngle * sumCross
+		maxArea := 0.5 * float64(n) * sinAngle
+		return clamp01(rawArea / maxArea)
+	}
+	return clamp01(sumCross / float64(n))
+}
+
 // ComputeCompositeImpulse turns raw noul probe outputs into an aligned composite
-// P(confidence | context) plus fault routing callouts.
+// P(confidence | context) using the normalized N-spoke radar polygon area plus fault routing callouts.
 func ComputeCompositeImpulse(rawProbes map[string]float64, meta ImpulseMeta) *types.ImpulseResult {
 	bank := GetProbeBank(meta.ProbeBank)
 	channels := make([]types.ChannelScore, 0, len(bank.Probes))
-	var sumAligned, signalSum, entropySum float64
+	var signalSum, entropySum float64
 	var signalCount, entropyCount int
 
 	for _, def := range bank.Probes {
@@ -122,7 +181,6 @@ func ComputeCompositeImpulse(rawProbes map[string]float64, meta ImpulseMeta) *ty
 			signalSum += raw
 			signalCount++
 		}
-		sumAligned += aligned
 		channels = append(channels, types.ChannelScore{
 			Key:          def.Key,
 			Short:        def.Short,
@@ -140,7 +198,7 @@ func ComputeCompositeImpulse(rawProbes map[string]float64, meta ImpulseMeta) *ty
 		return nil
 	}
 
-	pConfidence := clamp01(sumAligned / float64(len(channels)))
+	pConfidence := ComputePolygonArea(channels)
 	pPercent := int(math.Round(pConfidence * 100))
 	var signalMean, entropyMean float64
 	if signalCount > 0 {
