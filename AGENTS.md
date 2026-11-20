@@ -63,6 +63,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 ### ADR-007: Scorer Modularity (`heuristic-v0` → Calibrated S1 Sidecar)
 - **Decision:** Keep `app/scorer.js` outputting a stable JSON payload (`pOneShot`, `pPercent`, `s1bState`, `callout`, `tone`, `scoreBreakdown`, `metrics`) so `heuristic-v0` can be swapped cleanly for a local Python/MLX S1 sidecar (`Qwen2.5-Coder-1.5B` + calibrated heads) without changing the Electron UI.
 
+### ADR-008: Dedicated `findAgents` Subsystem (`ps aux` + `lsof` + Ollama `/api/ps`)
+- **Decision:** Isolate process discovery in `app/findAgents.js` as a clean wrapper over `ps aux`, `lsof -d cwd`, and Ollama's local `/api/ps` endpoint. Detect both live CLI agents (`agy`, `claude`, `codex`, `aider`, `openhands`) and active local model runners (`ollama run` paired with its backing `llama-server`, standalone `llama.cpp`, `mlx_lm`, `vllm`) while filtering out idle background daemons (`ollama serve`, `Ollama hidden`).
+- **Why:** Historical/closed transcripts on disk (`~/.claude/projects/*`) must not pollute the live `AGENTS (PS)` sidebar (`showIdleTranscripts` defaults to `false`). Users should see only genuinely running agents and local models in `AGENTS (PS)`.
+
 ---
 
 ## 4. Quick Verification Commands

@@ -19,6 +19,7 @@ const els = {
   closeWhyBtn: document.getElementById('closeWhyBtn'),
   optAlwaysOnTop: document.getElementById('optAlwaysOnTop'),
   optAllWorkspaces: document.getElementById('optAllWorkspaces'),
+  optShowIdle: document.getElementById('optShowIdle'),
   optLoopThreshold: document.getElementById('optLoopThreshold'),
   optPollMs: document.getElementById('optPollMs'),
 };
@@ -266,8 +267,15 @@ function renderStage() {
     .map((a) => {
       const pct = Math.max(4, Math.min(100, a.pPercent || 0));
       const m = a.metrics || {};
-      const cacheStr =
-        m.cacheHitPct !== null && m.cacheHitPct !== undefined ? `cache ${m.cacheHitPct}%` : 'cache —';
+      let footerLeft;
+      if (a.category === 'local_model') {
+        const gb = m.rssMb ? `${(m.rssMb / 1024).toFixed(1)} GB` : '—';
+        footerLeft = `CPU ${(m.cpuPct || 0).toFixed(1)}% · ${gb} (${(m.memPct || 0).toFixed(0)}%) · ${esc(a.s1bState)}`;
+      } else {
+        const cacheStr =
+          m.cacheHitPct !== null && m.cacheHitPct !== undefined ? `cache ${m.cacheHitPct}%` : 'cache —';
+        footerLeft = `${cacheStr} · ${formatTokens(m.totalTokens)} · step ${m.steps || 0} · ${esc(a.s1bState)}`;
+      }
       return `
         <article class="agent-pane" data-pane-agent="${esc(a.id)}">
           <div class="pane-body">
@@ -298,7 +306,7 @@ function renderStage() {
                 <div class="gauge-fill tone-${esc(a.tone)}" style="height: ${pct}%"></div>
                 <span class="gauge-pct">${a.pPercent}%</span>
               </div>
-              <div class="gauge-label">ONE-SHOT</div>
+              <div class="gauge-label">${a.category === 'local_model' ? 'LOCAL S1' : 'ONE-SHOT'}</div>
               <div class="callout-pill tone-${esc(a.tone)}">${esc(a.callout)}</div>
               <button class="mode-pill ${modeLabel === 'DEMO' ? 'is-demo' : ''}" data-toggle-mode="1">
                 ${esc(modeLabel)}
@@ -307,7 +315,7 @@ function renderStage() {
           </div>
 
           <footer class="pane-footer">
-            <span>${cacheStr} · ${formatTokens(m.totalTokens)} · step ${m.steps || 0} · ${esc(a.s1bState)}</span>
+            <span>${footerLeft}</span>
             <span>${esc(a.fileName || '')}</span>
           </footer>
         </article>
@@ -371,8 +379,9 @@ function syncSettingsUI(s) {
   if (!s) return;
   els.optAlwaysOnTop.checked = Boolean(s.alwaysOnTop);
   els.optAllWorkspaces.checked = Boolean(s.allWorkspaces);
+  els.optShowIdle.checked = Boolean(s.showIdleTranscripts);
   els.optLoopThreshold.value = String(s.loopThreshold || 3);
-  els.optPollMs.value = String(s.pollIntervalMs || 800);
+  els.optPollMs.value = String(s.pollIntervalMs || 1000);
 }
 
 function renderAll() {
@@ -458,6 +467,9 @@ els.optAlwaysOnTop.addEventListener('change', () =>
 );
 els.optAllWorkspaces.addEventListener('change', () =>
   savePatch({ allWorkspaces: els.optAllWorkspaces.checked })
+);
+els.optShowIdle.addEventListener('change', () =>
+  savePatch({ showIdleTranscripts: els.optShowIdle.checked })
 );
 els.optLoopThreshold.addEventListener('change', () =>
   savePatch({ loopThreshold: Number(els.optLoopThreshold.value) })

@@ -10,7 +10,8 @@ const SETTINGS_PATH = path.join(SETTINGS_DIR, 'hud-settings.json');
 const DEFAULT_SETTINGS = {
   alwaysOnTop: false,
   allWorkspaces: false,
-  pollIntervalMs: 800,
+  showIdleTranscripts: false,
+  pollIntervalMs: 1000,
   loopThreshold: 3,
   scorerEngine: 'heuristic-v0',
 };
@@ -52,7 +53,7 @@ function applyWindowSettings() {
   });
 }
 
-function getCurrentPayload() {
+async function getCurrentPayload() {
   if (mode === 'DEMO') {
     const agents = DEMO_AGENTS_TIMELINE[demoIndex % DEMO_AGENTS_TIMELINE.length];
     return {
@@ -64,9 +65,10 @@ function getCurrentPayload() {
       updatedAt: new Date().toISOString(),
     };
   }
-  const result = discoverAgents({
+  const result = await discoverAgents({
     loopThreshold: settings.loopThreshold,
     pinnedFiles,
+    showIdleTranscripts: settings.showIdleTranscripts,
   });
   return {
     ok: true,
@@ -78,9 +80,18 @@ function getCurrentPayload() {
   };
 }
 
-function pushLiveState() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.send('hud:state', getCurrentPayload());
+let pushing = false;
+async function pushLiveState() {
+  if (!mainWindow || mainWindow.isDestroyed() || pushing) return;
+  pushing = true;
+  try {
+    const payload = await getCurrentPayload();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('hud:state', payload);
+    }
+  } finally {
+    pushing = false;
+  }
 }
 
 function restartPollTimer() {
@@ -131,27 +142,29 @@ function createWindow() {
   });
 }
 
-ipcMain.handle('hud:get-state', () => getCurrentPayload());
+ipcMain.handle('hud:get-state', async () => getCurrentPayload());
 ipcMain.handle('hud:get-settings', () => settings);
 
-ipcMain.handle('hud:update-settings', (_event, patch) => {
+ipcMain.handle('hud:update-settings', async (_event, patch) => {
   settings = { ...settings, ...(patch || {}) };
   saveSettings(settings);
   applyWindowSettings();
   restartPollTimer();
-  pushLiveState();
+  await pushLiveState();
   return settings;
 });
 
-ipcMain.handle('hud:toggle-mode', () => {
+ipcMain.handle('hud:toggle-mode', async () => {
   if (mode === 'AUTO') {
     mode = 'DEMO';
     demoIndex = 0;
   } else {
     mode = 'AUTO';
   }
-  const payload = getCurrentPayload();
-  pushLiveState();
+  const payload = await getCurrentPayload();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('hud:state', payload);
+  }
   return payload;
 });
 
@@ -166,7 +179,7 @@ ipcMain.handle('hud:pick-transcript', async () => {
     const fp = res.filePaths[0];
     if (!pinnedFiles.includes(fp)) pinnedFiles.push(fp);
     mode = 'AUTO';
-    pushLiveState();
+    await pushLiveState();
   }
   return getCurrentPayload();
 });

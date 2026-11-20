@@ -1,8 +1,8 @@
-const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { findAgents } = require('./findAgents');
 
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
 const CLAUDE_DIR = path.join(os.homedir(), '.claude', 'projects');
@@ -125,74 +125,6 @@ function scorePromptS1A(promptText) {
 
   const prob = clamp(1 / (1 + Math.exp(-logit)), 0.12, 0.94);
   return { prob, logit: Number(logit.toFixed(2)), reasons };
-}
-
-function detectLiveProcesses() {
-  let out = '';
-  try {
-    out = execFileSync('ps', ['-eo', 'pid=,comm=,args='], {
-      encoding: 'utf8',
-      timeout: 1200,
-    });
-  } catch {
-    return [];
-  }
-
-  const procs = [];
-  for (const line of out.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const m = trimmed.match(/^(\d+)\s+(\S+)\s+(.*)$/);
-    if (!m) continue;
-    const pid = Number(m[1]);
-    const comm = path.basename(m[2]);
-    const args = m[3] || '';
-    const commLower = comm.toLowerCase();
-    const argsLower = args.toLowerCase();
-
-    // Match real interactive coding-agent CLI processes
-    let kind = null;
-    if (commLower === 'agy' || /^(\S*\/)?agy(\s|$)/.test(argsLower)) {
-      if (!argsLower.includes('remote-control') && !argsLower.includes('mic-serve')) {
-        kind = 'AGY';
-      }
-    } else if (commLower === 'claude' || /^(\S*\/)?claude(\s|$)/.test(argsLower)) {
-      if (!argsLower.includes('claude.app')) kind = 'Claude';
-    } else if (commLower === 'codex' || /^(\S*\/)?codex(\s|$)/.test(argsLower)) {
-      kind = 'Codex';
-    } else if (commLower === 'aider' || /\baider\b/.test(argsLower)) {
-      kind = 'Aider';
-    }
-
-    if (!kind) continue;
-    procs.push({ pid, comm, args, kind, cwd: null, repoFromCwd: null });
-  }
-
-  if (procs.length === 0) return [];
-
-  // Resolve exact live CWDs via lsof in a single fast call
-  try {
-    const pidArg = procs.map((p) => p.pid).join(',');
-    const lsofOut = execFileSync('lsof', ['-a', '-p', pidArg, '-d', 'cwd', '-Fn'], {
-      encoding: 'utf8',
-      timeout: 1200,
-    });
-    const cwdMap = new Map();
-    let curPid = null;
-    for (const l of lsofOut.split('\n')) {
-      if (l.startsWith('p')) curPid = Number(l.slice(1));
-      else if (l.startsWith('n') && curPid !== null) cwdMap.set(curPid, l.slice(1));
-    }
-    for (const p of procs) {
-      const cwd = cwdMap.get(p.pid) || null;
-      p.cwd = cwd;
-      p.repoFromCwd = cwd ? path.basename(cwd) : null;
-    }
-  } catch {
-    // lsof optional
-  }
-
-  return procs.sort((a, b) => b.pid - a.pid);
 }
 
 function discoverAllTranscripts() {
@@ -570,14 +502,113 @@ function scoreTranscriptFile(filePath, options = {}) {
   };
 }
 
-function discoverAgents(options = {}) {
+function scoreLocalModelProcess(proc) {
+  const modelLabel = proc.modelName || proc.kind || 'local-model';
+  const rssGb = (proc.rssMb / 1024).toFixed(1);
+  const cpuStr = `${proc.cpuPct.toFixed(1)}% CPU`;
+  const memStr = `${rssGb} GB RAM (${proc.memPct.toFixed(0)}%)`;
+
+  // Local model operational health / headroom heuristic
+  let score = 0.86;
+  const reasons = [];
+  if (proc.cpuPct >= 10) {
+    reasons.push({ label: `active compute (${cpuStr})`, delta: +0.05 });
+    score += 0.05;
+  } else {
+    reasons.push({ label: `idle / waiting (${cpuStr})`, delta: 0 });
+  }
+
+  const adjustments = [];
+  if (proc.memPct >= 75) {
+    adjustments.push({ label: `high RAM pressure (${proc.memPct.toFixed(0)}%)`, delta: -0.35 });
+    score -= 0.35;
+  } else if (proc.memPct >= 50) {
+    adjustments.push({ label: `heavy RAM load (${rssGb} GB)`, delta: -0.14 });
+    score -= 0.14;
+  } else {
+    adjustments.push({ label: `comfortable RAM (${rssGb} GB)`, delta: +0.04 });
+    score += 0.04;
+  }
+
+  if (proc.cliPrompt) {
+    const promptS1A = scorePromptS1A(proc.cliPrompt);
+    reasons.push(...promptS1A.reasons);
+    score = score * 0.55 + promptS1A.prob * 0.45;
+  }
+
+  score = clamp(score, 0.12, 0.96);
+  const pPercent = Math.round(score * 100);
+
+  let callout = 'godspeed o7';
+  let tone = 'good';
+  if (proc.memPct >= 75 || pPercent < 45) {
+    callout = 'ram tight!';
+    tone = 'bad';
+  } else if (pPercent < 65) {
+    callout = 'warm load';
+    tone = 'warn';
+  }
+
+  const endpoint = proc.port ? `127.0.0.1:${proc.port}` : 'local runtime';
+  const ctxInfo = proc.ctxSize ? ` · ctx ${proc.ctxSize}` : '';
+  const cmdDisplay = proc.clientCommand
+    ? `"${truncate(proc.clientCommand, 34)}"`
+    : `"${proc.bin}${proc.ctxSize ? ` -c ${proc.ctxSize}` : ''}"`;
+
+  return {
+    ok: true,
+    id: `pid:${proc.pid}`,
+    pid: proc.pid,
+    isLive: true,
+    category: 'local_model',
+    kind: proc.kind,
+    filePath: proc.modelPath || null,
+    fileName: `${proc.kind.toLowerCase()} · ${memStr}`,
+    repo: modelLabel,
+    header: `${proc.kind} - ${modelLabel} - PS ${proc.pid}`,
+    sidebarLabel: `${proc.kind} · PS ${proc.pid}`,
+    summary: `${cpuStr} · ${memStr}${proc.quantization ? ` · ${proc.quantization}` : ''}`,
+    pwd: `${endpoint}${ctxInfo}`,
+    cwdFull: proc.cwd || proc.modelPath || null,
+    currentCmd: cmdDisplay,
+    impliedObjective: truncate(proc.cliPrompt || `serving ${modelLabel} locally`, 44),
+    role: 'local model',
+    pOneShot: Number(score.toFixed(3)),
+    pPercent,
+    scoreBreakdown: {
+      engine: 'ps-aux-local-v0',
+      baseProb: Number(score.toFixed(3)),
+      baseLogit: 0,
+      promptSignals: reasons,
+      trajectoryAdjustments: adjustments,
+    },
+    s1bState: proc.cpuPct >= 5 ? 'generating' : 'idle',
+    callout,
+    tone,
+    metrics: {
+      steps: 0,
+      toolCalls: 0,
+      errors: 0,
+      repeatedCmds: 0,
+      cacheHitPct: null,
+      totalTokens: 0,
+      cpuPct: proc.cpuPct,
+      memPct: proc.memPct,
+      rssMb: proc.rssMb,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function discoverAgents(options = {}) {
   const loopThreshold = Number(options.loopThreshold) || 3;
   const pinnedFiles = Array.isArray(options.pinnedFiles) ? options.pinnedFiles : [];
+  const showIdleTranscripts = Boolean(options.showIdleTranscripts);
 
-  const liveProcs = detectLiveProcesses();
+  const liveProcs = await findAgents();
   const transcripts = discoverAllTranscripts();
 
-  // Pre-score top transcripts once to inspect their repo for smart PID pairing
+  // Pre-score recent transcripts once to pair live CLI PIDs accurately
   const scoredTranscripts = transcripts.slice(0, 10).map((t) => ({
     meta: t,
     preview: scoreTranscriptFile(t.filePath, { loopThreshold, kind: t.kind }),
@@ -586,8 +617,13 @@ function discoverAgents(options = {}) {
 
   const agents = [];
 
-  // 1. Pair each live PID with its matching transcript (repo/cwd match first, then newest of same kind)
   for (const proc of liveProcs) {
+    if (proc.category === 'local_model') {
+      agents.push(scoreLocalModelProcess(proc));
+      continue;
+    }
+
+    // CLI agent: pair with matching transcript (repo/cwd match first, then newest of same kind)
     let match = scoredTranscripts.find(
       (st) => !st.claimed && st.meta.kind === proc.kind && proc.repoFromCwd && st.preview.repo === proc.repoFromCwd
     );
@@ -608,7 +644,7 @@ function discoverAgents(options = {}) {
     }
   }
 
-  // 2. Include manually pinned files not already shown
+  // Include manually pinned files not already shown
   const shownPaths = new Set(agents.map((a) => a.filePath).filter(Boolean));
   for (const fp of pinnedFiles) {
     if (!fp || shownPaths.has(fp) || !fs.existsSync(fp)) continue;
@@ -616,14 +652,16 @@ function discoverAgents(options = {}) {
     agents.push(scoreTranscriptFile(fp, { loopThreshold, kind: 'PIN' }));
   }
 
-  // 3. Include up to 2 recent idle transcripts so sidebar is never empty
-  let idleAdded = 0;
-  for (const st of scoredTranscripts) {
-    if (st.claimed || shownPaths.has(st.meta.filePath)) continue;
-    if (idleAdded >= 2 && agents.length >= 2) break;
-    shownPaths.add(st.meta.filePath);
-    agents.push(st.preview);
-    idleAdded += 1;
+  // Optionally include recent historical/idle transcripts (OFF by default so PS reflects only live processes)
+  if (showIdleTranscripts) {
+    let idleAdded = 0;
+    for (const st of scoredTranscripts) {
+      if (st.claimed || shownPaths.has(st.meta.filePath)) continue;
+      if (idleAdded >= 3) break;
+      shownPaths.add(st.meta.filePath);
+      agents.push(st.preview);
+      idleAdded += 1;
+    }
   }
 
   return {
@@ -774,7 +812,7 @@ const DEMO_AGENTS_TIMELINE = [
   ],
 ];
 
-function inspectLatestTranscript() {
+async function inspectLatestTranscript() {
   return discoverAgents();
 }
 
@@ -782,10 +820,11 @@ module.exports = {
   BRAIN_DIR,
   CLAUDE_DIR,
   DEMO_AGENTS_TIMELINE,
-  detectLiveProcesses,
+  findAgents,
   discoverAllTranscripts,
   discoverAgents,
   findLatestTranscript,
   scoreTranscriptFile,
+  scoreLocalModelProcess,
   inspectLatestTranscript,
 };
