@@ -72,6 +72,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Provide two dynamic preset views in the left `VIEWS` section (`All Agents` — default view — and `Local Only` filtering `category === 'local_model'`), plus a compact top-right filter input and sort selector (`Recent` by `lastActiveMs`, `Largest Context` by latest turn `contextTokens` / `totalTokens`).
 - **Why:** Lets operators monitor every active agent at a glance, isolate local model runners, or immediately bubble the heaviest/most expensive contexts to the top without extra chrome.
 
+### ADR-010: Inline A/B Meter Toggle (Bar ↔ Turn Probability Time Series)
+- **Decision:** Keep the meter slot simple (no split meter, no external charting libraries). Double-clicking or right-clicking the meter toggles A/B between the vertical `ONE-SHOT` bar and an inline SVG time series (`X = Turn #`, `Y = Probability 0–100%`) computed per assistant turn in `app/scorer.js`.
+- **Why:** Obeys Commandment 1 ([yo_commandments.MD](./yo_commandments.MD)) while letting operators inspect mid-run confidence drift over turns directly inside the existing gauge footprint.
+
 ---
 
 ## 4. Quick Verification Commands

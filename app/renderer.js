@@ -38,6 +38,7 @@ let filterText = '';
 let sortBy = 'recent'; // 'recent' | 'context'
 let draggedAgentId = null;
 let whyAgentId = null;
+const paneMeterView = new Map(); // agentId -> 'bar' | 'series'
 
 function esc(str) {
   return String(str ?? '')
@@ -295,6 +296,62 @@ function renderSidebar() {
   });
 }
 
+function renderTimeSeriesSvg(agent) {
+  const pts =
+    Array.isArray(agent.history) && agent.history.length > 0
+      ? agent.history
+      : [{ turn: 1, p: agent.pPercent || 50 }];
+  const W = 124;
+  const H = 128;
+  const padL = 22;
+  const padR = 7;
+  const padT = 16;
+  const padB = 16;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const strokeColor =
+    agent.tone === 'bad' ? '#ff5c5c' : agent.tone === 'warn' ? '#facc15' : '#22d648';
+  const fillColor =
+    agent.tone === 'bad'
+      ? 'rgba(255,92,92,0.22)'
+      : agent.tone === 'warn'
+        ? 'rgba(250,204,21,0.22)'
+        : 'rgba(34,214,72,0.22)';
+
+  const coords = pts.map((pt, i) => {
+    const x = pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW;
+    const y = padT + (1 - Math.max(0, Math.min(100, pt.p)) / 100) * plotH;
+    return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+  });
+
+  const linePoints = coords.map(([x, y]) => `${x},${y}`).join(' ');
+  const firstX = coords[0][0];
+  const lastX = coords[coords.length - 1][0];
+  const lastY = coords[coords.length - 1][1];
+  const baseY = padT + plotH;
+  const areaPoints = `${firstX},${baseY} ${linePoints} ${lastX},${baseY}`;
+  const midY = (padT + plotH / 2).toFixed(1);
+  const lastTurn = pts[pts.length - 1].turn;
+
+  return `
+    <svg class="ts-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="rgba(255,255,255,0.16)" stroke-dasharray="2,2" />
+      <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="rgba(255,255,255,0.22)" />
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${baseY}" stroke="rgba(255,255,255,0.22)" />
+      ${pts.length > 1 ? `<polygon points="${areaPoints}" fill="${fillColor}" />` : ''}
+      ${pts.length > 1 ? `<polyline points="${linePoints}" fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />` : ''}
+      <circle cx="${lastX}" cy="${lastY}" r="2.8" fill="${strokeColor}" />
+      <text x="3" y="${padT + 4}" fill="rgba(255,255,255,0.55)" font-size="7.5" font-family="SF Mono, monospace">100</text>
+      <text x="7" y="${Number(midY) + 3}" fill="rgba(255,255,255,0.45)" font-size="7.5" font-family="SF Mono, monospace">50</text>
+      <text x="11" y="${baseY}" fill="rgba(255,255,255,0.45)" font-size="7.5" font-family="SF Mono, monospace">0</text>
+      <text x="${padL}" y="${H - 4}" fill="rgba(255,255,255,0.5)" font-size="7.5" font-family="SF Mono, monospace">T1</text>
+      <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="rgba(255,255,255,0.5)" font-size="7.5" font-family="SF Mono, monospace">T${lastTurn}</text>
+      <text x="${W - padR}" y="11" text-anchor="end" fill="rgba(255,255,255,0.9)" font-size="9" font-weight="700" font-family="SF Mono, monospace">${agent.pPercent}%</text>
+    </svg>
+  `;
+}
+
 function renderStage() {
   const activeAgents = getActiveAgents();
   const isCustomSplit =
@@ -363,11 +420,27 @@ function renderStage() {
             </div>
 
             <aside class="right-col">
-              <div class="gauge-track">
-                <div class="gauge-fill tone-${esc(a.tone)}" style="height: ${pct}%"></div>
-                <span class="gauge-pct">${a.pPercent}%</span>
+              <div
+                class="meter-slot"
+                data-meter-agent="${esc(a.id)}"
+                title="Double-click or right-click to toggle Bar / Time Series"
+              >
+                ${
+                  paneMeterView.get(a.id) === 'series'
+                    ? renderTimeSeriesSvg(a)
+                    : `<div class="gauge-track">
+                        <div class="gauge-fill tone-${esc(a.tone)}" style="height: ${pct}%"></div>
+                        <span class="gauge-pct">${a.pPercent}%</span>
+                      </div>`
+                }
               </div>
-              <div class="gauge-label">${a.category === 'local_model' ? 'LOCAL S1' : 'ONE-SHOT'}</div>
+              <div class="gauge-label">${
+                paneMeterView.get(a.id) === 'series'
+                  ? 'P(TURN)'
+                  : a.category === 'local_model'
+                    ? 'LOCAL S1'
+                    : 'ONE-SHOT'
+              }</div>
               <div class="callout-pill tone-${esc(a.tone)}">${esc(a.callout)}</div>
               <button class="mode-pill ${modeLabel === 'DEMO' ? 'is-demo' : ''}" data-toggle-mode="1">
                 ${esc(modeLabel)}
@@ -383,6 +456,17 @@ function renderStage() {
       `;
     })
     .join('');
+
+  els.paneGrid.querySelectorAll('.meter-slot').forEach((slot) => {
+    const toggleView = (ev) => {
+      ev.preventDefault();
+      const id = slot.dataset.meterAgent;
+      paneMeterView.set(id, paneMeterView.get(id) === 'series' ? 'bar' : 'series');
+      renderStage();
+    };
+    slot.addEventListener('dblclick', toggleView);
+    slot.addEventListener('contextmenu', toggleView);
+  });
 
   els.paneGrid.querySelectorAll('.pane-why').forEach((btn) => {
     btn.addEventListener('click', () => {

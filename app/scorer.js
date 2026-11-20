@@ -293,6 +293,7 @@ function scoreTranscriptFile(filePath, options = {}) {
   let lastStepIndex = steps.length;
   let lastStepType = null;
   let claudeCwd = null;
+  const history = [];
 
   for (const step of steps) {
     if (typeof step.step_index === 'number') lastStepIndex = step.step_index;
@@ -411,6 +412,25 @@ function scoreTranscriptFile(filePath, options = {}) {
     if (tcs.length > 0 || editedThisStep) {
       turnsSinceEdit = editedThisStep ? 0 : turnsSinceEdit + 1;
     }
+
+    // Record per-turn probability point for time series (X = turn #, Y = probability)
+    if (step.type === 'PLANNER_RESPONSE' || step.type === 'assistant') {
+      const curPrompt = userPrompts[userPrompts.length - 1] || userPrompts[0] || '';
+      let pStep = scorePromptS1A(curPrompt).prob;
+      const winShell = shellCmdHistory.slice(-8);
+      const seen = new Map();
+      let rep = 0;
+      for (const c of winShell) {
+        const prev = seen.get(c) || 0;
+        if (prev >= 1) rep += 1;
+        seen.set(c, prev + 1);
+      }
+      pStep -= Math.min(0.28, rep * 0.09);
+      pStep -= Math.min(0.24, consecutiveErrors * 0.12);
+      if (lastCacheHitRate !== null && lastCacheHitRate >= 0.7) pStep += 0.06;
+      if (turnsSinceEdit === 0 && consecutiveErrors === 0) pStep += 0.05;
+      history.push({ turn: history.length + 1, p: Math.round(clamp(pStep, 0.08, 0.96) * 100) });
+    }
   }
 
   const recentCmds = cmdHistory.slice(-8);
@@ -496,6 +516,7 @@ function scoreTranscriptFile(filePath, options = {}) {
     role: inferRole(toolNames, cmdHistory),
     pOneShot: Number(pConfidence.toFixed(3)),
     pPercent: Math.round(pConfidence * 100),
+    history: history.length > 0 ? history : [{ turn: 1, p: Math.round(pConfidence * 100) }],
     scoreBreakdown: {
       engine: 'heuristic-v0',
       baseProb: Number(s1a.prob.toFixed(3)),
@@ -520,6 +541,8 @@ function scoreTranscriptFile(filePath, options = {}) {
     updatedAt: new Date().toISOString(),
   };
 }
+
+const localHistoryByPid = new Map();
 
 function scoreLocalModelProcess(proc) {
   const modelLabel = proc.modelName || proc.kind || 'local-model';
@@ -558,6 +581,11 @@ function scoreLocalModelProcess(proc) {
   score = clamp(score, 0.12, 0.96);
   const pPercent = Math.round(score * 100);
 
+  const hist = localHistoryByPid.get(proc.pid) || [];
+  hist.push({ turn: hist.length + 1, p: pPercent });
+  if (hist.length > 40) hist.shift();
+  localHistoryByPid.set(proc.pid, hist);
+
   let callout = 'godspeed o7';
   let tone = 'good';
   if (proc.memPct >= 75 || pPercent < 45) {
@@ -594,6 +622,7 @@ function scoreLocalModelProcess(proc) {
     role: 'local model',
     pOneShot: Number(score.toFixed(3)),
     pPercent,
+    history: hist.map((pt, i) => ({ turn: i + 1, p: pt.p })),
     scoreBreakdown: {
       engine: 'ps-aux-local-v0',
       baseProb: Number(score.toFixed(3)),
