@@ -529,33 +529,8 @@ func HotSwapModel(modelID string, fallbackSleepSec int) ModelMutationResult {
 	return ModelMutationResult{OK: true, SwapMode: swapMode, PID: srvRes.PID, Model: target, Registry: &snap}
 }
 
-func RunGoldenBenchmark(modelID string) GoldenSuiteRun {
-	reg := LoadRegistry()
-	var target *types.ModelEntry
-	if modelID != "" {
-		for i := range reg.Models {
-			if reg.Models[i].ID == modelID {
-				m := reg.Models[i]
-				target = &m
-				break
-			}
-		}
-	} else {
-		target = GetActiveModel()
-	}
-	if target == nil {
-		snap := GetRegistrySnapshot(nil, false)
-		return GoldenSuiteRun{OK: false, Error: "No S1 model selected.", Registry: &snap}
-	}
-	res := RunGoldenSuite(*target, GoldenSuiteOptions{Persist: true})
-	snap := GetRegistrySnapshot(nil, false)
-	res.Registry = &snap
-	return res
-}
-
 func GetRegistrySnapshot(runningProc *types.ProcessInfo, procProvided bool) types.RegistrySnapshot {
 	reg := LoadRegistry()
-	benchmarks := LoadBenchmarks()
 	proc := runningProc
 	if !procProvided {
 		proc = FindS1Process("", nil)
@@ -566,11 +541,6 @@ func GetRegistrySnapshot(runningProc *types.ProcessInfo, procProvided bool) type
 		bankLabel := m.ProbeBank
 		if b, ok := ProbeBanks[m.ProbeBank]; ok {
 			bankLabel = b.Label
-		}
-		var benchPtr *types.BenchmarkSummary
-		if b, ok := benchmarks[m.ID]; ok {
-			bCopy := b
-			benchPtr = &bCopy
 		}
 		exists := true
 		if m.Source == "local_gguf" {
@@ -586,7 +556,6 @@ func GetRegistrySnapshot(runningProc *types.ProcessInfo, procProvided bool) type
 			IsActive:       m.ID == reg.ActiveID,
 			SwapMode:       ClassifySwapMode(m, proc),
 			ProbeBankLabel: bankLabel,
-			Benchmark:      benchPtr,
 			ExistsOnDisk:   exists,
 		})
 	}
@@ -597,6 +566,5 @@ func GetRegistrySnapshot(runningProc *types.ProcessInfo, procProvided bool) type
 		ProbeBanks:   ListProbeBankSummaries(),
 		ModelsDir:    AppPaths.ModelsDir,
 		RegistryPath: AppPaths.RegistryPath,
-		Benchmarks:   benchmarks,
 	}
 }

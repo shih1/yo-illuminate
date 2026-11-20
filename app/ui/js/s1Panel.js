@@ -228,12 +228,7 @@
     if (!els.s1ModelList) return;
     const reg = state.s1ModelsState || state.latestPayload.s1Models;
     const models = Array.isArray(reg?.models) ? reg.models : [];
-    const busy = state.s1Busy || state.s1Benching;
-
-    if (els.s1BenchActiveBtn) {
-      els.s1BenchActiveBtn.disabled = busy || !reg?.activeId;
-      els.s1BenchActiveBtn.textContent = state.s1Benching ? '⏳ BENCHING…' : '⚡ BENCH ACTIVE';
-    }
+    const busy = state.s1Busy;
 
     if (models.length === 0) {
       els.s1ModelList.innerHTML =
@@ -260,29 +255,19 @@
                 : 'Restarts llama serve with new weights (~4-14s)'
             }">${m.swapMode === 'instant' ? '⚡ 0ms' : m.swapMode === 'start' ? '▶ start' : '↻ reload'}</span>`;
 
-        let benchTag = '';
-        if (m.benchmark) {
-          const b = m.benchmark;
-          const allOk = b.passed === b.total;
-          const avgS = b.avgLatencyMs ? `${(b.avgLatencyMs / 1000).toFixed(1)}s` : '—';
-          const pStr = b.meanGoldenP !== null && b.meanGoldenP !== undefined ? ` · P${b.meanGoldenP}%` : '';
-          benchTag = `<span class="s1-chip ${allOk ? 'bench-ok' : 'bench-warn'}" title="Golden suite (${b.passed}/${b.total})">${b.passed}/${b.total} · ${avgS}${pStr}</span>`;
-        }
-
         return `
           <div class="s1-model-card ${m.isActive ? 'is-active' : ''}" data-model-card="${esc(m.id)}">
             <div class="s1-model-main">
               <div class="s1-model-title-row">
                 <span class="s1-model-name">${esc(m.name)}</span>
                 ${swapTag}
-                ${benchTag}
               </div>
               <span class="s1-model-sub" title="${esc(targetStr + loraStr)}">${esc(m.probeBankLabel || m.probeBank)} · ${esc(targetStr + loraStr)}</span>
             </div>
             <div class="s1-model-actions">
               ${
                 m.isActive
-                  ? `<button class="micro-btn" type="button" data-bench-model="${esc(m.id)}" ${busy ? 'disabled' : ''}>BENCH</button>`
+                  ? ''
                   : `<button class="micro-btn s1-action-btn is-start" type="button" data-use-model="${esc(m.id)}" ${busy ? 'disabled' : ''}>USE</button>`
               }
               ${
@@ -299,9 +284,6 @@
     els.s1ModelList.querySelectorAll('[data-use-model]').forEach((btn) => {
       btn.addEventListener('click', () => handleHotSwapModel(btn.dataset.useModel));
     });
-    els.s1ModelList.querySelectorAll('[data-bench-model]').forEach((btn) => {
-      btn.addEventListener('click', () => handleRunBenchmark(btn.dataset.benchModel));
-    });
     els.s1ModelList.querySelectorAll('[data-del-model]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const res = await window.illuminate.removeS1Model(btn.dataset.delModel);
@@ -311,46 +293,6 @@
         renderS1ModelsPanel();
       });
     });
-
-    const active = models.find((m) => m.isActive);
-    if (active?.benchmark && Array.isArray(active.benchmark.cases)) {
-      const b = active.benchmark;
-      els.s1BenchSummary.classList.remove('hidden');
-      els.s1BenchSummary.innerHTML = `
-        <div class="s1-subhead">
-          <span>LAST GOLDEN BENCH · ${esc(b.modelName)}</span>
-          <span class="s1-submeta">${b.passed}/${b.total} passed · avg ${fmtSec(b.avgLatencyMs)}</span>
-        </div>
-        <table class="why-table">
-          <thead>
-            <tr>
-              <th>Case</th>
-              <th class="num">P%</th>
-              <th>Callout</th>
-              <th class="num">Lat</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${b.cases
-              .map(
-                (c) => `
-              <tr class="${c.passed ? '' : 'is-fault'}">
-                <td>${esc(c.id)}</td>
-                <td class="num">${c.pPercent}%</td>
-                <td>${esc(c.callout)}</td>
-                <td class="num">${fmtSec(c.latencyMs)}</td>
-                <td>${c.passed ? 'PASS' : esc(c.failures.join('; '))}</td>
-              </tr>
-            `
-              )
-              .join('')}
-          </tbody>
-        </table>
-      `;
-    } else {
-      els.s1BenchSummary.classList.add('hidden');
-    }
   }
 
   function setS1PanelTab(tab) {
@@ -429,25 +371,6 @@
       renderS1ModelSelect();
       renderS1Panel();
       renderS1ModelsPanel();
-    }
-  }
-
-  async function handleRunBenchmark(modelId = null) {
-    if (state.s1Benching || state.s1Busy) return;
-    state.s1Benching = true;
-    showS1Error('');
-    renderS1ModelsPanel();
-    try {
-      const res = await window.illuminate.runS1Benchmark(modelId);
-      if (res?.registry) state.s1ModelsState = res.registry;
-      if (res?.ok === false && res.error) showS1Error(res.error);
-    } catch (err) {
-      showS1Error(err.message || String(err));
-    } finally {
-      state.s1Benching = false;
-      renderS1ModelSelect();
-      renderS1ModelsPanel();
-      refreshS1Telemetry(true);
     }
   }
 
@@ -542,7 +465,6 @@
       renderS1ModelsPanel();
     });
 
-    els.s1BenchActiveBtn?.addEventListener('click', () => handleRunBenchmark(null));
     els.closeS1Btn.addEventListener('click', () => els.s1Panel.classList.add('hidden'));
     els.s1RefreshBtn.addEventListener('click', () => refreshS1Telemetry(true));
 

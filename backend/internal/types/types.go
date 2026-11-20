@@ -297,51 +297,22 @@ type ModelEntry struct {
 	Builtin          bool    `json:"builtin"`
 }
 
-// GoldenCaseResult stores one golden test case evaluation.
-type GoldenCaseResult struct {
-	ID          string         `json:"id"`
-	Bucket      string         `json:"bucket"`
-	Passed      bool           `json:"passed"`
-	Failures    []string       `json:"failures"`
-	PPercent    int            `json:"pPercent"`
-	Tone        string         `json:"tone"`
-	Callout     string         `json:"callout"`
-	LatencyMs   *int64         `json:"latencyMs"`
-	InputTokens *int           `json:"inputTokens"`
-	Result      *ImpulseResult `json:"result,omitempty"`
-}
-
-// BenchmarkSummary stores the persisted golden suite run for one model ID.
-type BenchmarkSummary struct {
-	ModelID      string             `json:"modelId"`
-	ModelName    string             `json:"modelName"`
-	ProbeBank    string             `json:"probeBank"`
-	RanAt        string             `json:"ranAt"`
-	Passed       int                `json:"passed"`
-	Total        int                `json:"total"`
-	AvgLatencyMs *int64             `json:"avgLatencyMs"`
-	MeanGoldenP  *int               `json:"meanGoldenP"`
-	Cases        []GoldenCaseResult `json:"cases"`
-}
-
-// ModelEntryView enriches ModelEntry with live swapMode and benchmark results.
+// ModelEntryView enriches ModelEntry with live swapMode and disk status.
 type ModelEntryView struct {
 	ModelEntry
-	IsActive       bool              `json:"isActive"`
-	SwapMode       string            `json:"swapMode"` // "instant" | "reload" | "start"
-	ProbeBankLabel string            `json:"probeBankLabel"`
-	Benchmark      *BenchmarkSummary `json:"benchmark"`
-	ExistsOnDisk   bool              `json:"existsOnDisk"`
+	IsActive       bool   `json:"isActive"`
+	SwapMode       string `json:"swapMode"` // "instant" | "reload" | "start"
+	ProbeBankLabel string `json:"probeBankLabel"`
+	ExistsOnDisk   bool   `json:"existsOnDisk"`
 }
 
-// RegistrySnapshot is the full model registry + benchmark state sent to the HUD.
+// RegistrySnapshot is the full model registry state sent to the HUD.
 type RegistrySnapshot struct {
-	ActiveID     string                      `json:"activeId"`
-	Models       []ModelEntryView            `json:"models"`
-	ProbeBanks   []ProbeBankSummary          `json:"probeBanks"`
-	ModelsDir    string                      `json:"modelsDir"`
-	RegistryPath string                      `json:"registryPath"`
-	Benchmarks   map[string]BenchmarkSummary `json:"benchmarks"`
+	ActiveID     string             `json:"activeId"`
+	Models       []ModelEntryView   `json:"models"`
+	ProbeBanks   []ProbeBankSummary `json:"probeBanks"`
+	ModelsDir    string             `json:"modelsDir"`
+	RegistryPath string             `json:"registryPath"`
 }
 
 // ProcessInfo represents a classified live OS process from `ps aux` + `lsof` + Ollama `/api/ps`.

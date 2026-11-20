@@ -53,7 +53,6 @@
     s1ModelsView: byId('s1ModelsView'),
     s1QuickGgufBtn: byId('s1QuickGgufBtn'),
     s1ToggleAddFormBtn: byId('s1ToggleAddFormBtn'),
-    s1BenchActiveBtn: byId('s1BenchActiveBtn'),
     s1AddModelForm: byId('s1AddModelForm'),
     s1NewName: byId('s1NewName'),
     s1NewSource: byId('s1NewSource'),
@@ -64,7 +63,6 @@
     s1BrowseLoraBtn: byId('s1BrowseLoraBtn'),
     s1CancelAddBtn: byId('s1CancelAddBtn'),
     s1ModelList: byId('s1ModelList'),
-    s1BenchSummary: byId('s1BenchSummary'),
   };
 
   const PRESET_VIEWS = [
@@ -84,7 +82,6 @@
     whyExplainByAgent: new Map(), // agentId -> { loading, ok, question, response, model, latencyMs, error, stateSig }
     paneMeterView: new Map(), // agentId -> 'impulse' | 'series'
     s1Busy: false,
-    s1Benching: false,
     s1PanelTab: 'telemetry', // 'telemetry' | 'models'
     s1Telemetry: null,
     s1ModelsState: null,

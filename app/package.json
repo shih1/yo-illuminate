@@ -14,7 +14,6 @@
     "s1:boot:off": "npm run --silent build:backend && ../backend/bin/illuminate s1 boot-off",
     "s1:models": "npm run --silent build:backend && ../backend/bin/illuminate models list",
     "s1:use": "npm run --silent build:backend && ../backend/bin/illuminate use",
-    "s1:bench": "npm run --silent build:backend && ../backend/bin/illuminate bench",
     "s1:why": "npm run --silent build:backend && ../backend/bin/illuminate why",
     "check": "go -C ../backend vet ./... && go -C ../backend test ./... && npm run --silent build:backend && for f in electron/*.js electron/ipc/*.js ui/js/*.js; do node --check \"$f\" || exit 1; done",
     "test:scorer": "npm run --silent build:backend && ../backend/bin/illuminate state"

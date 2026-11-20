@@ -223,14 +223,13 @@
           <pre id="s1LogTail" class="s1-log-box">No log output yet.</pre>
         </div>
 
-        <!-- Tab 2: Hot-Swap Models & Golden Benchmark -->
+        <!-- Tab 2: Hot-Swap Models -->
         <div id="s1ModelsView" class="s1-panel-body hidden">
           <div class="s1-models-toolbar">
             <span class="s1-submeta">Drop .gguf into ~/.illuminate/models or add below</span>
             <div class="s1-panel-actions">
               <button id="s1QuickGgufBtn" class="tiny-action" type="button">+ GGUF</button>
               <button id="s1ToggleAddFormBtn" class="tiny-action" type="button">+ CUSTOM</button>
-              <button id="s1BenchActiveBtn" class="tiny-action s1-bench-btn" type="button" title="Run 6 golden contexts against the active S1 model">⚡ BENCH ACTIVE</button>
             </div>
           </div>
 
@@ -272,8 +271,6 @@
           </form>
 
           <div id="s1ModelList" class="s1-model-list"></div>
-
-          <div id="s1BenchSummary" class="s1-bench-summary hidden"></div>
         </div>
       </section>
 

@@ -121,7 +121,7 @@ func buildExplainMessages(agent types.AgentCard) (string, string, string) {
 
 	var lines []string
 	lines = append(lines, "In software engineering, "+WhyQuestion)
-	lines = append(lines, fmt.Sprintf("Repo: %s | S1 Polygon Area Confidence: %s | %s", agent.Repo, pStr, probeSummary))
+	lines = append(lines, fmt.Sprintf("Repo: %s | S1 Geometric Mean Confidence: %s | %s", agent.Repo, pStr, probeSummary))
 	if agent.ImpliedObjective != "" {
 		lines = append(lines, fmt.Sprintf("Coding Prompt: %q", agent.ImpliedObjective))
 	}

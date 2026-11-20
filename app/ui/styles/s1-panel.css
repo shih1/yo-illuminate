@@ -53,8 +53,7 @@
 
 .s1-error.hidden,
 .s1-panel-body.hidden,
-.s1-add-form.hidden,
-.s1-bench-summary.hidden {
+.s1-add-form.hidden {
   display: none;
 }
 
@@ -223,15 +222,6 @@
   gap: 8px;
 }
 
-.s1-bench-btn {
-  background: rgba(99, 102, 241, 0.16);
-  color: #3730a3;
-}
-
-.s1-bench-btn:hover {
-  background: rgba(99, 102, 241, 0.28);
-}
-
 .s1-add-form {
   display: flex;
   flex-direction: column;
@@ -355,29 +345,9 @@
   color: #5c3d00;
 }
 
-.s1-chip.bench-ok {
-  background: rgba(99, 102, 241, 0.16);
-  color: #3730a3;
-}
-
-.s1-chip.bench-warn {
-  background: rgba(224, 62, 62, 0.18);
-  color: #9b1c1c;
-}
-
 .s1-model-actions {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-
-.s1-bench-summary {
-  border: 1px solid rgba(78, 66, 134, 0.16);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.5);
-  padding: 6px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
 }

@@ -74,12 +74,6 @@ function registerS1Ipc(ctx) {
     };
   });
 
-  ipcMain.handle('s1:run-benchmark', async (_event, modelId) => {
-    const res = await requestDaemon('POST', '/api/s1/benchmark', { modelId: modelId || '' }, 120000);
-    await ctx.pushLiveState();
-    return res;
-  });
-
   ipcMain.handle('s1:explain-why', async (_event, req = {}) => {
     return requestDaemon('POST', '/api/s1/explain-why', req || {}, 35000);
   });

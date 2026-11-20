@@ -78,12 +78,6 @@ func main() {
 			if !res.OK {
 				os.Exit(1)
 			}
-		case "bench":
-			res := s1.RunGoldenBenchmark(arg)
-			printJSON(res)
-			if !res.OK {
-				os.Exit(1)
-			}
 		default:
 			printJSON(s1.GetRegistrySnapshot(nil, false))
 		}
@@ -94,17 +88,6 @@ func main() {
 			os.Exit(1)
 		}
 		res := s1.HotSwapModel(args[1], s1.DefaultSleepIdleSec)
-		printJSON(res)
-		if !res.OK {
-			os.Exit(1)
-		}
-
-	case "bench":
-		var id string
-		if len(args) > 1 {
-			id = args[1]
-		}
-		res := s1.RunGoldenBenchmark(id)
 		printJSON(res)
 		if !res.OK {
 			os.Exit(1)

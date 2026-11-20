@@ -464,14 +464,6 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, s1.RemoveModel(body.ModelID))
 	})
 
-	mux.HandleFunc("/api/s1/benchmark", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			ModelID string `json:"modelId"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		writeJSON(w, http.StatusOK, s1.RunGoldenBenchmark(body.ModelID))
-	})
-
 	mux.HandleFunc("/api/s1/explain-why", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			AgentID string `json:"agentId"`

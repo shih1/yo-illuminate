@@ -23,13 +23,11 @@ type Paths struct {
 	ModelsDir          string
 	SettingsPath       string
 	RegistryPath       string
-	BenchmarksPath     string
 	LogPath            string
 	LaunchAgentsDir    string
 	PlistPath          string
 	HFHubDir           string
 	HFClefSnapshotsDir string
-	GoldenCasesPath    string
 	BrainDir           string
 	ClaudeDir          string
 }
@@ -42,28 +40,17 @@ func initPaths() Paths {
 	launchDir := filepath.Join(home, "Library", "LaunchAgents")
 	hfHub := filepath.Join(home, ".cache", "huggingface", "hub")
 
-	// Resolve repo root relative to executable or working directory
-	golden := filepath.Join(home, "yo-illuminate", "tests", "golden_contexts.json")
-	if exe, err := os.Executable(); err == nil {
-		cand := filepath.Clean(filepath.Join(filepath.Dir(exe), "..", "..", "tests", "golden_contexts.json"))
-		if _, err := os.Stat(cand); err == nil {
-			golden = cand
-		}
-	}
-
 	return Paths{
 		HomeDir:            home,
 		IlluminateDir:      illum,
 		ModelsDir:          filepath.Join(illum, "models"),
 		SettingsPath:       filepath.Join(illum, "hud-settings.json"),
 		RegistryPath:       filepath.Join(illum, "s1-models.json"),
-		BenchmarksPath:     filepath.Join(illum, "s1-benchmarks.json"),
 		LogPath:            filepath.Join(illum, "s1-server.log"),
 		LaunchAgentsDir:    launchDir,
 		PlistPath:          filepath.Join(launchDir, LaunchdLabel+".plist"),
 		HFHubDir:           hfHub,
 		HFClefSnapshotsDir: filepath.Join(hfHub, "models--ggml-org--Clef-Flash-GGUF", "snapshots"),
-		GoldenCasesPath:    golden,
 		BrainDir:           filepath.Join(home, ".gemini", "antigravity-cli", "brain"),
 		ClaudeDir:          filepath.Join(home, ".claude", "projects"),
 	}

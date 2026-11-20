@@ -32,7 +32,3 @@ Convergence is manual and async—never a rigid CI gate or auto-codegen loop:
 - [daemon-cli.md](./daemon-cli.md) — Local Go HTTP daemon (`127.0.0.1:17171`), `illuminate` CLI, and `~/.illuminate/` state.
 - [hud.md](./hud.md) — Electron window policy, multi-pane views, Confidence-vs-Context curve, 8 probe bars, and overlays.
 - [godspeed.md](./godspeed.md) — Autonomous execution handoff contract (`skills/godspeed/SKILL.md`).
-
-## Known Drift (Initial Audit)
-- `backend/internal/s1/explainer.go:124` still labels the score `"S1 Polygon Area Confidence"` (from ADR-015) instead of `"S1 Geometric Mean Confidence"` (ADR-016).
-- `backend/internal/s1/benchmark.go`, `backend/internal/s1/config.go` (`GoldenCasesPath`), and `illuminate bench` still reference retired `tests/golden_contexts.json`.
