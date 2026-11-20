@@ -18,7 +18,14 @@
           <span id="pulseDot" class="pulse-dot"></span>
           <span class="brand">ILLUMINATE // S1</span>
           <span id="agentCountBadge" class="count-badge">0 live</span>
-          <span id="s1StatusBadge" class="s1-badge" title="Local System One (Clef-Flash) server status">S1</span>
+          <button
+            id="s1StatusBadge"
+            class="s1-badge"
+            type="button"
+            title="Click to control local System One (Clef-Flash) server & view telemetry"
+          >
+            S1
+          </button>
         </div>
         <div class="topbar-actions">
           <input
@@ -122,7 +129,64 @@
           />
         </div>
 
+        <div class="setting-row">
+          <label for="optS1SleepSec">S1 idle RAM sleep unload</label>
+          <select id="optS1SleepSec">
+            <option value="60">60 sec (recommended)</option>
+            <option value="180">3 min</option>
+            <option value="300">5 min</option>
+            <option value="0">Never unload</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label for="optS1LaunchAtBoot">Launch S1 server at boot (macOS)</label>
+          <input id="optS1LaunchAtBoot" type="checkbox" />
+        </div>
+
         <div class="setting-hint">Saved to ~/.illuminate/hud-settings.json</div>
+      </section>
+
+      <!-- S1 Server Control & Telemetry Overlay -->
+      <section id="s1Panel" class="overlay-panel hidden" aria-label="S1 Server Control and Telemetry">
+        <div class="overlay-head">
+          <div class="s1-panel-head-left">
+            <span class="overlay-title">S1 SERVER // CLEF-FLASH</span>
+            <span id="s1PanelStatus" class="s1-badge offline">offline</span>
+          </div>
+          <div class="s1-panel-actions">
+            <button id="s1StartStopBtn" class="micro-btn s1-action-btn" type="button">START</button>
+            <button id="s1RestartBtn" class="micro-btn" type="button" title="Restart S1 server">RESTART</button>
+            <button id="s1PingBtn" class="micro-btn" type="button" title="Run a live 8-probe sanity check">PING</button>
+            <button id="closeS1Btn" class="micro-btn" type="button">DONE</button>
+          </div>
+        </div>
+
+        <div class="s1-panel-body">
+          <div id="s1ErrorBanner" class="s1-error hidden"></div>
+
+          <div class="s1-boot-row">
+            <label class="s1-boot-toggle" for="optS1BootPanel">
+              <input id="optS1BootPanel" type="checkbox" />
+              <span>Launch at boot</span>
+            </label>
+            <span id="s1BootStatusText" class="s1-boot-meta">LaunchAgent not installed</span>
+          </div>
+
+          <div id="s1TelemetryGrid" class="s1-kpi-grid"></div>
+
+          <div class="s1-subhead">
+            <span>RECENT PROBES</span>
+            <span id="s1EndpointMeta" class="s1-submeta"></span>
+          </div>
+          <div id="s1RecentProbes" class="s1-probes-wrap"></div>
+
+          <div class="s1-subhead">
+            <span>SERVER LOG (~/.illuminate/s1-server.log)</span>
+            <button id="s1RefreshBtn" class="tiny-action" type="button">↻ refresh</button>
+          </div>
+          <pre id="s1LogTail" class="s1-log-box">No log output yet.</pre>
+        </div>
       </section>
 
       <!-- Live Score Breakdown Overlay -->

@@ -5,6 +5,12 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "s1:start": "node s1ServerManager.js start",
+    "s1:stop": "node s1ServerManager.js stop",
+    "s1:restart": "node s1ServerManager.js restart",
+    "s1:status": "node s1ServerManager.js status",
+    "s1:boot:on": "node s1ServerManager.js boot-on",
+    "s1:boot:off": "node s1ServerManager.js boot-off",
     "test:scorer": "node -e \"const s = require('./scorer'); console.log(JSON.stringify(s.inspectLatestTranscript(), null, 2));\""
   },
   "dependencies": {},

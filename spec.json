@@ -395,7 +395,15 @@
       "fallback_policy": "none_explicit_offline_state",
       "signal_probes": ["clear_goal", "clear_plan", "clear_verification", "enough_context"],
       "entropy_probes": ["ambiguity", "missing_info", "contradiction", "guessing_risk"],
-      "composite_formula": "mean(signal_probes + [1 - p for p in entropy_probes])"
+      "composite_formula": "mean(signal_probes + [1 - p for p in entropy_probes])",
+      "server_lifecycle": {
+        "manager_module": "app/s1ServerManager.js",
+        "metrics_endpoint": "/metrics",
+        "health_endpoint": "/health",
+        "sleep_idle_seconds_default": 60,
+        "macos_launch_agent_label": "com.illuminate.s1-server",
+        "macos_launch_agent_policy": "RunAtLoad=true, KeepAlive=false"
+      }
     },
     "post_gate_architecture": {
       "backbone": "Qwen/Qwen2.5-Coder-1.5B-Instruct",

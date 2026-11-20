@@ -8,5 +8,11 @@ contextBridge.exposeInMainWorld('illuminate', {
   toggleMode: () => ipcRenderer.invoke('hud:toggle-mode'),
   pickTranscript: () => ipcRenderer.invoke('hud:pick-transcript'),
   ensureWidth: (w) => ipcRenderer.invoke('hud:ensure-width', w),
+  getS1Telemetry: () => ipcRenderer.invoke('s1:get-telemetry'),
+  startS1Server: () => ipcRenderer.invoke('s1:start'),
+  stopS1Server: () => ipcRenderer.invoke('s1:stop'),
+  restartS1Server: () => ipcRenderer.invoke('s1:restart'),
+  setS1LaunchAtBoot: (enabled) => ipcRenderer.invoke('s1:set-boot', enabled),
+  pingS1Server: () => ipcRenderer.invoke('s1:ping-probe'),
   closeApp: () => ipcRenderer.send('hud:close'),
 });

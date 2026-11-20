@@ -80,6 +80,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Replace `heuristic-v0` in `app/scorer.js` outright with a dedicated local System One engine (`app/systemOne.js`) calling Cloudflare `Clef-Flash` (`ggml-org/Clef-Flash-GGUF:Q4_K_M` via local `llama serve --port 8080 -b 8192 -ub 8192`, endpoint `POST http://127.0.0.1:8080/v1/systemone`). Fire the 8-probe orthogonal `noul` impulse bank (4 Signal ↑: `clear_goal`, `clear_plan`, `clear_verification`, `enough_context`; 4 Entropy ↓: `ambiguity`, `missing_info`, `contradiction`, `guessing_risk`) in a single non-autoregressive forward pass (`output_tokens: 0`). Compute composite $P(\text{confidence} \mid \text{context}) = \frac{1}{8}\sum c_i$ with individual probe fault overrides (e.g. `contradiction >= 0.25` → `conflict!`). Execute evaluations via a non-blocking single-worker coalescing queue keyed by SHA-1 of bounded serialized context (`<= 2,200 chars`) plus `(filePath, mtimeMs, size)` JSONL parse caching.
 - **Why:** Obeys Commandment 1 (zero silent heuristic fallback when S1 is probing or offline—renders honest `probing…` / `s1 offline` / `no data`) while delivering real calibrated neural probability impulses at `$0` local cost and exposing all 8 channels directly in the meter and `WHY?` table.
 
+### ADR-012: In-App S1 Server Lifecycle Manager, Telemetry Panel & macOS LaunchAgent (`com.illuminate.s1-server`)
+- **Decision:** Add `app/s1ServerManager.js` as the single source of truth for starting, stopping, restarting, boot-launching, and inspecting telemetry of the local `Clef-Flash` server (`llama serve -m <Clef-Flash-Q4_K_M.gguf> --no-mmproj --host 127.0.0.1 --port 8080 -b 8192 -ub 8192 --sleep-idle-seconds 60 --metrics`). Expose a clickable `S1` status pill in the HUD top bar opening the `S1 SERVER // CLEF-FLASH` overlay with `START`/`STOP`/`RESTART`/`PING` controls, live telemetry (PID, uptime, RSS GB / sleeping detection, CPU%, avg/p95/last latency, probe ok/err counts, Prometheus `/metrics` throughput & slots, recent probes table, and `~/.illuminate/s1-server.log` tail), and a `Launch at boot` toggle backed by `~/Library/LaunchAgents/com.illuminate.s1-server.plist` (`RunAtLoad: true`, `KeepAlive: false`).
+- **Why:** Operators should never have to drop into a terminal to start/stop Clef-Flash or inspect server health/latency, and `RunAtLoad: true` + `KeepAlive: false` guarantees boot-time availability without fighting manual stops from the HUD.
+
 ---
 
 ## 4. Quick Verification Commands
@@ -89,7 +93,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 python3 -m json.tool spec.json > /dev/null
 
 # Syntax-check Electron HUD
-node --check app/systemOne.js && node --check app/findAgents.js && node --check app/scorer.js && node --check app/main.js && node --check app/renderer.js && node --check app/preload.js
+node --check app/s1ServerManager.js && node --check app/systemOne.js && node --check app/findAgents.js && node --check app/scorer.js && node --check app/main.js && node --check app/renderer.js && node --check app/preload.js
 
 # Re-sign Electron binary on Apple Silicon (needed after fresh npm install)
 codesign --force --deep --sign - app/node_modules/electron/dist/Electron.app

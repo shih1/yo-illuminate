@@ -6,6 +6,8 @@ const DEFAULT_S1_URL = process.env.ILLUMINATE_S1_URL || 'http://127.0.0.1:8080/v
 const REQUEST_TIMEOUT_MS = 30000;
 const OFFLINE_BACKOFF_MS = 5000;
 const MAX_HISTORY_POINTS = 40;
+const MAX_LATENCY_SAMPLES = 50;
+const MAX_RECENT_PROBES = 12;
 
 /**
  * 8-Probe Impulse-Response Bank (4 Signal ↑ + 4 Entropy ↓)
@@ -239,26 +241,147 @@ const serverState = {
   offlineUntilMs: 0,
 };
 
+const probeTelemetry = {
+  totalRequests: 0,
+  successCount: 0,
+  errorCount: 0,
+  totalInputTokens: 0,
+  latenciesMs: [],
+  recentProbes: [],
+};
+
+function computePercentile(values, pct) {
+  if (!values || values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((pct / 100) * sorted.length) - 1));
+  return Math.round(sorted[idx]);
+}
+
+function recordProbeSuccess(agentId, result) {
+  probeTelemetry.totalRequests += 1;
+  probeTelemetry.successCount += 1;
+  if (Number.isFinite(result.inputTokens)) {
+    probeTelemetry.totalInputTokens += result.inputTokens;
+  }
+  if (Number.isFinite(result.latencyMs)) {
+    probeTelemetry.latenciesMs.push(result.latencyMs);
+    if (probeTelemetry.latenciesMs.length > MAX_LATENCY_SAMPLES) {
+      probeTelemetry.latenciesMs.shift();
+    }
+  }
+  probeTelemetry.recentProbes.unshift({
+    ts: result.evaluatedAt || new Date().toISOString(),
+    agentId,
+    ok: true,
+    pPercent: result.pPercent,
+    callout: result.callout,
+    tone: result.tone,
+    inputTokens: result.inputTokens ?? null,
+    latencyMs: result.latencyMs ?? null,
+    error: null,
+  });
+  if (probeTelemetry.recentProbes.length > MAX_RECENT_PROBES) {
+    probeTelemetry.recentProbes.pop();
+  }
+}
+
+function recordProbeFailure(agentId, errMsg) {
+  probeTelemetry.totalRequests += 1;
+  probeTelemetry.errorCount += 1;
+  probeTelemetry.recentProbes.unshift({
+    ts: new Date().toISOString(),
+    agentId,
+    ok: false,
+    pPercent: null,
+    callout: 'error',
+    tone: 'bad',
+    inputTokens: null,
+    latencyMs: null,
+    error: errMsg,
+  });
+  if (probeTelemetry.recentProbes.length > MAX_RECENT_PROBES) {
+    probeTelemetry.recentProbes.pop();
+  }
+}
+
+function getTelemetrySnapshot() {
+  const lats = probeTelemetry.latenciesMs;
+  const avgLatencyMs =
+    lats.length > 0 ? Math.round(lats.reduce((a, b) => a + b, 0) / lats.length) : null;
+  const p95LatencyMs = computePercentile(lats, 95);
+  return {
+    totalRequests: probeTelemetry.totalRequests,
+    successCount: probeTelemetry.successCount,
+    errorCount: probeTelemetry.errorCount,
+    totalInputTokens: probeTelemetry.totalInputTokens,
+    lastLatencyMs: serverState.lastLatencyMs,
+    avgLatencyMs,
+    p95LatencyMs,
+    queueDepth: pendingByAgent.size + (activeJob ? 1 : 0),
+    activeAgentId: activeJob ? activeJob.agentId : null,
+    recentProbes: probeTelemetry.recentProbes.slice(),
+  };
+}
+
 function setOnUpdate(cb) {
   onUpdateCb = typeof cb === 'function' ? cb : null;
+}
+
+function clearOfflineBackoff() {
+  serverState.offlineUntilMs = 0;
+  serverState.lastError = null;
+  if (serverState.status === 'offline') {
+    serverState.status = 'idle';
+  }
 }
 
 function resetCache() {
   cacheByAgent.clear();
   pendingByAgent.clear();
-  serverState.offlineUntilMs = 0;
-  serverState.lastError = null;
+  clearOfflineBackoff();
 }
 
 function getServerStatus() {
+  const snap = getTelemetrySnapshot();
   return {
     status: activeJob ? 'scoring' : serverState.status,
     endpoint: serverState.endpoint,
     model: serverState.model,
     lastLatencyMs: serverState.lastLatencyMs,
+    avgLatencyMs: snap.avgLatencyMs,
+    p95LatencyMs: snap.p95LatencyMs,
+    totalRequests: snap.totalRequests,
+    successCount: snap.successCount,
+    errorCount: snap.errorCount,
+    totalInputTokens: snap.totalInputTokens,
     lastError: serverState.lastError,
-    queueDepth: pendingByAgent.size + (activeJob ? 1 : 0),
+    queueDepth: snap.queueDepth,
   };
+}
+
+async function pingSystemOne(options = {}) {
+  const endpoint = (options.endpoint || serverState.endpoint || DEFAULT_S1_URL).trim() || DEFAULT_S1_URL;
+  serverState.endpoint = endpoint;
+  const sampleState =
+    'Goal: Run a quick S1 health probe.\nPlan: Send 8 impulse probes and verify JSON response.\nVerification: HTTP 200 with calibrated noul probabilities.';
+  try {
+    const result = await probeSystemOne(sampleState, { endpoint });
+    serverState.status = 'online';
+    serverState.model = result.model;
+    serverState.lastLatencyMs = result.latencyMs;
+    serverState.lastError = null;
+    serverState.offlineUntilMs = 0;
+    recordProbeSuccess('ping', result);
+    if (onUpdateCb) onUpdateCb();
+    return { ok: true, result };
+  } catch (err) {
+    const msg = err.message || String(err);
+    serverState.status = 'offline';
+    serverState.lastError = msg;
+    recordProbeFailure('ping', msg);
+    if (onUpdateCb) onUpdateCb();
+    return { ok: false, error: msg };
+  }
 }
 
 async function pumpQueue() {
@@ -280,6 +403,7 @@ async function pumpQueue() {
     serverState.lastLatencyMs = result.latencyMs;
     serverState.lastError = null;
     serverState.offlineUntilMs = 0;
+    recordProbeSuccess(job.agentId, result);
 
     const entry = cacheByAgent.get(job.agentId) || { lastHash: null, lastResult: null, history: [] };
     entry.lastHash = job.stateHash;
@@ -302,9 +426,11 @@ async function pumpQueue() {
     }
     cacheByAgent.set(job.agentId, entry);
   } catch (err) {
+    const errMsg = err.message || String(err);
     serverState.status = 'offline';
-    serverState.lastError = err.message || String(err);
+    serverState.lastError = errMsg;
     serverState.offlineUntilMs = Date.now() + OFFLINE_BACKOFF_MS;
+    recordProbeFailure(job.agentId, errMsg);
     pendingByAgent.clear(); // Drop queued work during backoff; next poll re-queues cleanly
   } finally {
     activeJob = null;
@@ -390,8 +516,11 @@ module.exports = {
   QUESTIONS_PAYLOAD,
   computeCompositeImpulse,
   probeSystemOne,
+  pingSystemOne,
   getCachedImpulse,
   getServerStatus,
+  getTelemetrySnapshot,
   setOnUpdate,
+  clearOfflineBackoff,
   resetCache,
 };

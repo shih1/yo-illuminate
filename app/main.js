@@ -3,7 +3,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { BRAIN_DIR, DEMO_AGENTS_TIMELINE, discoverAgents } = require('./scorer');
-const { DEFAULT_S1_URL, setOnUpdate, resetCache } = require('./systemOne');
+const {
+  DEFAULT_S1_URL,
+  setOnUpdate,
+  clearOfflineBackoff,
+  resetCache,
+  getTelemetrySnapshot,
+  pingSystemOne,
+} = require('./systemOne');
+const s1Manager = require('./s1ServerManager');
 
 const SETTINGS_DIR = path.join(os.homedir(), '.illuminate');
 const SETTINGS_PATH = path.join(SETTINGS_DIR, 'hud-settings.json');
@@ -14,6 +22,8 @@ const DEFAULT_SETTINGS = {
   pollIntervalMs: 1000,
   loopThreshold: 3,
   s1Endpoint: DEFAULT_S1_URL,
+  s1SleepIdleSec: s1Manager.DEFAULT_SLEEP_IDLE_SEC,
+  s1ModelPath: '',
 };
 
 function loadSettings() {
@@ -53,6 +63,56 @@ function applyWindowSettings() {
   });
 }
 
+function s1ManagerOptions() {
+  return {
+    endpoint: settings.s1Endpoint || DEFAULT_S1_URL,
+    sleepIdleSeconds:
+      settings.s1SleepIdleSec !== undefined ? Number(settings.s1SleepIdleSec) : s1Manager.DEFAULT_SLEEP_IDLE_SEC,
+    modelPath: settings.s1ModelPath || undefined,
+  };
+}
+
+function mergeS1Status(probeStatus, procTelemetry) {
+  let status = procTelemetry.status;
+  if (procTelemetry.transition) {
+    status = procTelemetry.transition;
+  } else if (probeStatus.status === 'scoring') {
+    status = 'scoring';
+  } else if (!procTelemetry.isLocal && probeStatus.status === 'online') {
+    status = 'online';
+  }
+  return {
+    ...probeStatus,
+    status,
+    running: procTelemetry.running || (!procTelemetry.isLocal && probeStatus.status === 'online'),
+    pid: procTelemetry.pid,
+    cpuPct: procTelemetry.cpuPct,
+    memPct: procTelemetry.memPct,
+    rssMb: procTelemetry.rssMb,
+    elapsed: procTelemetry.elapsed,
+    launchAtBoot: procTelemetry.launchAtBoot,
+    model: probeStatus.model || procTelemetry.config?.modelName || 'Clef-Flash',
+    lastError: procTelemetry.lastError || probeStatus.lastError || null,
+  };
+}
+
+async function getFullS1Telemetry() {
+  const [procTel] = await Promise.all([
+    s1Manager.getTelemetry({
+      ...s1ManagerOptions(),
+      checkHealth: true,
+      includeMetrics: true,
+      includeLogs: true,
+    }),
+  ]);
+  const probeSnap = getTelemetrySnapshot();
+  return {
+    ...procTel,
+    status: procTel.transition || (probeSnap.activeAgentId ? 'scoring' : procTel.status),
+    probes: probeSnap,
+  };
+}
+
 async function getCurrentPayload() {
   if (mode === 'DEMO') {
     const agents = DEMO_AGENTS_TIMELINE[demoIndex % DEMO_AGENTS_TIMELINE.length];
@@ -61,7 +121,15 @@ async function getCurrentPayload() {
       mode: 'DEMO',
       agents,
       liveCount: agents.length,
-      s1Server: { status: 'online', endpoint: settings.s1Endpoint, model: 'Clef-Flash (demo)', lastLatencyMs: 3620, queueDepth: 0 },
+      s1Server: {
+        status: 'online',
+        running: true,
+        endpoint: settings.s1Endpoint,
+        model: 'Clef-Flash (demo)',
+        lastLatencyMs: 3620,
+        queueDepth: 0,
+        launchAtBoot: s1Manager.getLaunchAtBootState(),
+      },
       settings,
       updatedAt: new Date().toISOString(),
     };
@@ -71,12 +139,16 @@ async function getCurrentPayload() {
     s1Endpoint: settings.s1Endpoint,
     pinnedFiles,
   });
+  const procTel = await s1Manager.getTelemetry({
+    ...s1ManagerOptions(),
+    s1Proc: result.s1Proc,
+  });
   return {
     ok: true,
     mode: 'AUTO',
     agents: result.agents,
     liveCount: result.liveCount,
-    s1Server: result.s1Server,
+    s1Server: mergeS1Status(result.s1Server, procTel),
     settings,
     updatedAt: result.updatedAt,
   };
@@ -196,6 +268,47 @@ ipcMain.handle('hud:ensure-width', (_event, minWidthNeeded) => {
   if (w < minWidthNeeded) {
     mainWindow.setSize(minWidthNeeded, Math.max(h, 360), true);
   }
+});
+
+ipcMain.handle('s1:get-telemetry', async () => getFullS1Telemetry());
+
+ipcMain.handle('s1:start', async () => {
+  const startPromise = s1Manager.startServer(s1ManagerOptions());
+  setImmediate(pushLiveState);
+  const res = await startPromise;
+  if (res.ok) clearOfflineBackoff();
+  await pushLiveState();
+  return { ...res, telemetry: await getFullS1Telemetry() };
+});
+
+ipcMain.handle('s1:stop', async () => {
+  const stopPromise = s1Manager.stopServer(s1ManagerOptions());
+  setImmediate(pushLiveState);
+  const res = await stopPromise;
+  await pushLiveState();
+  return { ...res, telemetry: await getFullS1Telemetry() };
+});
+
+ipcMain.handle('s1:restart', async () => {
+  const restartPromise = s1Manager.restartServer(s1ManagerOptions());
+  setImmediate(pushLiveState);
+  const res = await restartPromise;
+  if (res.ok) clearOfflineBackoff();
+  await pushLiveState();
+  return { ...res, telemetry: await getFullS1Telemetry() };
+});
+
+ipcMain.handle('s1:set-boot', async (_event, enabled) => {
+  const res = await s1Manager.setLaunchAtBoot(Boolean(enabled), s1ManagerOptions());
+  if (res.ok && enabled) clearOfflineBackoff();
+  await pushLiveState();
+  return { ...res, telemetry: await getFullS1Telemetry() };
+});
+
+ipcMain.handle('s1:ping-probe', async () => {
+  const res = await pingSystemOne({ endpoint: settings.s1Endpoint });
+  await pushLiveState();
+  return { ...res, telemetry: await getFullS1Telemetry() };
 });
 
 ipcMain.on('hud:close', () => {

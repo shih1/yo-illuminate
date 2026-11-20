@@ -25,6 +25,22 @@ const els = {
   optLoopThreshold: document.getElementById('optLoopThreshold'),
   optPollMs: document.getElementById('optPollMs'),
   optS1Endpoint: document.getElementById('optS1Endpoint'),
+  optS1SleepSec: document.getElementById('optS1SleepSec'),
+  optS1LaunchAtBoot: document.getElementById('optS1LaunchAtBoot'),
+  s1Panel: document.getElementById('s1Panel'),
+  s1PanelStatus: document.getElementById('s1PanelStatus'),
+  s1StartStopBtn: document.getElementById('s1StartStopBtn'),
+  s1RestartBtn: document.getElementById('s1RestartBtn'),
+  s1PingBtn: document.getElementById('s1PingBtn'),
+  closeS1Btn: document.getElementById('closeS1Btn'),
+  s1ErrorBanner: document.getElementById('s1ErrorBanner'),
+  optS1BootPanel: document.getElementById('optS1BootPanel'),
+  s1BootStatusText: document.getElementById('s1BootStatusText'),
+  s1TelemetryGrid: document.getElementById('s1TelemetryGrid'),
+  s1EndpointMeta: document.getElementById('s1EndpointMeta'),
+  s1RecentProbes: document.getElementById('s1RecentProbes'),
+  s1RefreshBtn: document.getElementById('s1RefreshBtn'),
+  s1LogTail: document.getElementById('s1LogTail'),
 };
 
 const PRESET_VIEWS = [
@@ -43,6 +59,9 @@ let whyAgentId = null;
 const paneMeterView = new Map(); // agentId -> 'impulse' | 'series'
 let lastSidebarSig = '';
 let lastStageSig = '';
+let s1Busy = false;
+let s1Telemetry = null;
+let lastS1PanelFetchMs = 0;
 
 function esc(str) {
   return String(str ?? '')
@@ -573,20 +592,32 @@ function renderStage(force = false) {
     .join('');
 
   els.paneGrid.querySelectorAll('.meter-slot').forEach((slot) => {
+    const id = slot.dataset.meterAgent;
     const toggleView = (ev) => {
       ev.preventDefault();
-      const id = slot.dataset.meterAgent;
       paneMeterView.set(id, paneMeterView.get(id) === 'series' ? 'impulse' : 'series');
       renderStage(true);
     };
     slot.addEventListener('dblclick', toggleView);
     slot.addEventListener('contextmenu', toggleView);
+    slot.addEventListener('click', () => {
+      const ag = getAgentById(id);
+      if (ag && (ag.s1Status === 'offline' || ag.s1Status === 's1_engine')) {
+        openS1Panel();
+      }
+    });
   });
 
   els.paneGrid.querySelectorAll('.pane-why').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const ag = getAgentById(btn.dataset.whyAgent);
+      if (ag && ag.s1Status === 's1_engine') {
+        openS1Panel();
+        return;
+      }
       whyAgentId = btn.dataset.whyAgent;
       els.settingsPanel.classList.add('hidden');
+      els.s1Panel.classList.add('hidden');
       els.whyPanel.classList.remove('hidden');
       renderBreakdown();
     });
@@ -672,26 +703,237 @@ function syncSettingsUI(s) {
   if (document.activeElement !== els.optS1Endpoint) {
     els.optS1Endpoint.value = s.s1Endpoint || 'http://127.0.0.1:8080/v1/systemone';
   }
+  if (els.optS1SleepSec) {
+    els.optS1SleepSec.value = String(s.s1SleepIdleSec ?? 60);
+  }
+  const bootEnabled = Boolean(latestPayload.s1Server?.launchAtBoot?.enabled);
+  if (els.optS1LaunchAtBoot) els.optS1LaunchAtBoot.checked = bootEnabled;
+  if (els.optS1BootPanel) els.optS1BootPanel.checked = bootEnabled;
 }
 
 function renderS1Badge() {
   const srv = latestPayload.s1Server;
   if (!els.s1StatusBadge || !srv) return;
-  const st = srv.status || 'idle';
+  const st = srv.status || 'offline';
   els.s1StatusBadge.className = `s1-badge ${st}`;
   if (st === 'scoring') {
     els.s1StatusBadge.textContent = `S1 · probing (${srv.queueDepth || 1})`;
+  } else if (st === 'starting' || st === 'loading') {
+    els.s1StatusBadge.textContent = 'S1 · starting…';
+  } else if (st === 'stopping') {
+    els.s1StatusBadge.textContent = 'S1 · stopping…';
+  } else if (st === 'restarting') {
+    els.s1StatusBadge.textContent = 'S1 · restarting…';
+  } else if (st === 'sleeping') {
+    els.s1StatusBadge.textContent = 'S1 · sleeping';
   } else if (st === 'online') {
     const ms = srv.lastLatencyMs ? ` ${(srv.lastLatencyMs / 1000).toFixed(1)}s` : '';
-    els.s1StatusBadge.textContent = `S1 · Clef${ms}`;
+    const gb = srv.rssMb ? ` ${(srv.rssMb / 1024).toFixed(1)}G` : '';
+    els.s1StatusBadge.textContent = `S1 · online${ms || gb}`;
   } else if (st === 'offline') {
     els.s1StatusBadge.textContent = 'S1 · offline';
   } else {
     els.s1StatusBadge.textContent = 'S1 · idle';
   }
+  const bootTxt = srv.launchAtBoot?.enabled ? ' · boot: ON' : ' · boot: OFF';
   els.s1StatusBadge.title = srv.lastError
-    ? `S1 Error: ${srv.lastError}`
-    : `Local System One: ${srv.endpoint || ''} (${srv.model || 'Clef-Flash'})`;
+    ? `Click to manage S1 · Error: ${srv.lastError}`
+    : `Click to start/stop & view telemetry · ${srv.endpoint || ''}${bootTxt}`;
+}
+
+function fmtSec(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '—';
+  return `${(ms / 1000).toFixed(2)}s`;
+}
+
+function fmtShortTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toTimeString().slice(0, 8);
+}
+
+function renderS1Panel() {
+  if (!els.s1Panel || els.s1Panel.classList.contains('hidden')) return;
+  const t = s1Telemetry;
+  if (!t) {
+    els.s1TelemetryGrid.innerHTML = '<div class="s1-empty">Loading S1 telemetry…</div>';
+    return;
+  }
+
+  const st = t.status || 'offline';
+  const isRunning = Boolean(t.running);
+  const busy = s1Busy || Boolean(t.transition);
+
+  els.s1PanelStatus.className = `s1-badge ${st}`;
+  els.s1PanelStatus.textContent = st;
+
+  els.s1StartStopBtn.disabled = busy || !t.isLocal;
+  els.s1StartStopBtn.textContent = busy
+    ? `${(t.transition || 'working').toUpperCase()}…`
+    : isRunning
+      ? 'STOP'
+      : 'START';
+  els.s1StartStopBtn.className = `micro-btn s1-action-btn ${isRunning ? 'is-stop' : 'is-start'}`;
+
+  els.s1RestartBtn.disabled = busy || !t.isLocal || !isRunning;
+  els.s1PingBtn.disabled = busy || !isRunning;
+
+  const boot = t.launchAtBoot || {};
+  els.optS1BootPanel.disabled = busy || !boot.supported;
+  els.optS1BootPanel.checked = Boolean(boot.enabled);
+  if (els.optS1LaunchAtBoot) els.optS1LaunchAtBoot.checked = Boolean(boot.enabled);
+  if (!boot.supported) {
+    els.s1BootStatusText.textContent = 'macOS LaunchAgent only';
+  } else if (boot.enabled) {
+    els.s1BootStatusText.textContent = `${boot.label} · ${boot.loaded ? 'loaded' : 'plist ready'}`;
+  } else {
+    els.s1BootStatusText.textContent = 'LaunchAgent not installed';
+  }
+
+  if (t.lastError) {
+    els.s1ErrorBanner.textContent = t.lastError;
+    els.s1ErrorBanner.classList.remove('hidden');
+  } else {
+    els.s1ErrorBanner.classList.add('hidden');
+    els.s1ErrorBanner.textContent = '';
+  }
+
+  const probes = t.probes || {};
+  const prom = t.metrics || null;
+
+  const pidVal = t.pid ? `PID ${t.pid}` : 'stopped';
+  const pidSub = t.elapsed
+    ? `uptime ${t.elapsed}${t.started ? ` · since ${t.started}` : ''}`
+    : t.config?.modelName || 'Clef-Flash Q4_K_M';
+
+  const rssVal = t.rssMb !== null && t.rssMb !== undefined ? `${(t.rssMb / 1024).toFixed(2)} GB` : '—';
+  const rssSub =
+    t.memPct !== null && t.memPct !== undefined
+      ? `${t.memPct.toFixed(1)}% host RAM · sleep ${t.config?.sleepIdleSeconds || 0}s`
+      : 'not loaded';
+
+  const cpuVal = t.cpuPct !== null && t.cpuPct !== undefined ? `${t.cpuPct.toFixed(1)}%` : '—';
+  const slotSub =
+    prom && prom.available
+      ? `active ${prom.requestsProcessing ?? 0} · deferred ${prom.requestsDeferred ?? 0}`
+      : t.health?.statusText || '—';
+
+  const latVal = probes.avgLatencyMs ? fmtSec(probes.avgLatencyMs) : fmtSec(probes.lastLatencyMs);
+  const latSub = `last ${fmtSec(probes.lastLatencyMs)} · p95 ${fmtSec(probes.p95LatencyMs)}`;
+
+  const probeVal = `${probes.successCount ?? 0} ok / ${probes.errorCount ?? 0} err`;
+  const probeSub = `queue ${probes.queueDepth ?? 0}${probes.activeAgentId ? ` · ${probes.activeAgentId}` : ''}`;
+
+  const totalTok =
+    prom && prom.available && Number.isFinite(prom.promptTokensTotal)
+      ? Math.max(prom.promptTokensTotal, probes.totalInputTokens || 0)
+      : probes.totalInputTokens || 0;
+  const tokVal = totalTok ? `${formatTokens(totalTok)} tok` : '—';
+  const tokPerSec =
+    prom && prom.available && Number.isFinite(prom.promptTokensPerSec) && prom.promptTokensPerSec > 0
+      ? `${Math.round(prom.promptTokensPerSec)} tok/s`
+      : prom && prom.available && Number.isFinite(prom.kvCacheUsageRatio)
+        ? `kv ${Math.round(prom.kvCacheUsageRatio * 100)}%`
+        : `port :${t.port}`;
+
+  els.s1TelemetryGrid.innerHTML = `
+    <div class="s1-kpi">
+      <span class="s1-kpi-label">Process</span>
+      <span class="s1-kpi-val">${esc(pidVal)}</span>
+      <span class="s1-kpi-sub" title="${esc(pidSub)}">${esc(pidSub)}</span>
+    </div>
+    <div class="s1-kpi">
+      <span class="s1-kpi-label">Memory (RSS)</span>
+      <span class="s1-kpi-val">${esc(rssVal)}</span>
+      <span class="s1-kpi-sub">${esc(rssSub)}</span>
+    </div>
+    <div class="s1-kpi">
+      <span class="s1-kpi-label">CPU / Slots</span>
+      <span class="s1-kpi-val">${esc(cpuVal)}</span>
+      <span class="s1-kpi-sub">${esc(slotSub)}</span>
+    </div>
+    <div class="s1-kpi">
+      <span class="s1-kpi-label">Avg Latency</span>
+      <span class="s1-kpi-val">${esc(latVal)}</span>
+      <span class="s1-kpi-sub">${esc(latSub)}</span>
+    </div>
+    <div class="s1-kpi">
+      <span class="s1-kpi-label">Probes</span>
+      <span class="s1-kpi-val">${esc(probeVal)}</span>
+      <span class="s1-kpi-sub">${esc(probeSub)}</span>
+    </div>
+    <div class="s1-kpi">
+      <span class="s1-kpi-label">Throughput</span>
+      <span class="s1-kpi-val">${esc(tokVal)}</span>
+      <span class="s1-kpi-sub">${esc(tokPerSec)}</span>
+    </div>
+  `;
+
+  els.s1EndpointMeta.textContent = t.endpoint || '';
+
+  const recent = Array.isArray(probes.recentProbes) ? probes.recentProbes : [];
+  if (recent.length === 0) {
+    els.s1RecentProbes.innerHTML = '<div class="s1-empty">No S1 probes recorded in this session yet. Click PING to test.</div>';
+  } else {
+    els.s1RecentProbes.innerHTML = `
+      <table class="why-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Target</th>
+            <th class="num">P%</th>
+            <th>Callout</th>
+            <th class="num">Tok</th>
+            <th class="num">Lat</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${recent
+            .map(
+              (r) => `
+            <tr class="${r.ok ? '' : 'is-fault'}">
+              <td>${esc(fmtShortTime(r.ts))}</td>
+              <td>${esc(r.agentId)}</td>
+              <td class="num">${r.ok && r.pPercent !== null ? `${r.pPercent}%` : '—'}</td>
+              <td>${esc(r.ok ? r.callout : r.error || 'error')}</td>
+              <td class="num">${r.inputTokens ?? '—'}</td>
+              <td class="num">${fmtSec(r.latencyMs)}</td>
+            </tr>
+          `
+            )
+            .join('')}
+        </tbody>
+      </table>
+    `;
+  }
+
+  const logs = Array.isArray(t.logTail) ? t.logTail : [];
+  els.s1LogTail.textContent = logs.length > 0 ? logs.join('\n') : 'No server log lines yet (~/.illuminate/s1-server.log).';
+  els.s1LogTail.scrollTop = els.s1LogTail.scrollHeight;
+}
+
+async function refreshS1Telemetry(force = false) {
+  const now = Date.now();
+  if (!force && now - lastS1PanelFetchMs < 1400) return;
+  lastS1PanelFetchMs = now;
+  try {
+    s1Telemetry = await window.illuminate.getS1Telemetry();
+    renderS1Panel();
+  } catch (err) {
+    if (els.s1ErrorBanner) {
+      els.s1ErrorBanner.textContent = err.message || String(err);
+      els.s1ErrorBanner.classList.remove('hidden');
+    }
+  }
+}
+
+function openS1Panel() {
+  els.settingsPanel.classList.add('hidden');
+  els.whyPanel.classList.add('hidden');
+  els.s1Panel.classList.remove('hidden');
+  renderS1Panel();
+  refreshS1Telemetry(true);
 }
 
 let initialWidthAdjusted = false;
@@ -711,6 +953,7 @@ function renderAll(force = false) {
   renderSidebar(force);
   renderStage(force);
   if (!els.whyPanel.classList.contains('hidden')) renderBreakdown();
+  if (els.s1Panel && !els.s1Panel.classList.contains('hidden')) refreshS1Telemetry(false);
 }
 
 function handlePayload(payload) {
@@ -772,8 +1015,72 @@ els.pickFileBtn.addEventListener('click', async () => {
 
 els.settingsBtn.addEventListener('click', () => {
   els.whyPanel.classList.add('hidden');
+  els.s1Panel.classList.add('hidden');
   els.settingsPanel.classList.toggle('hidden');
 });
+
+els.s1StatusBadge.addEventListener('click', () => {
+  if (els.s1Panel.classList.contains('hidden')) {
+    openS1Panel();
+  } else {
+    els.s1Panel.classList.add('hidden');
+  }
+});
+
+els.closeS1Btn.addEventListener('click', () => {
+  els.s1Panel.classList.add('hidden');
+});
+
+els.s1RefreshBtn.addEventListener('click', () => {
+  refreshS1Telemetry(true);
+});
+
+async function runS1Action(fn) {
+  if (s1Busy) return;
+  s1Busy = true;
+  renderS1Panel();
+  try {
+    const res = await fn();
+    if (res && res.telemetry) {
+      s1Telemetry = res.telemetry;
+      if (res.ok === false && res.error) {
+        s1Telemetry.lastError = res.error;
+      }
+    }
+  } catch (err) {
+    if (s1Telemetry) s1Telemetry.lastError = err.message || String(err);
+  } finally {
+    s1Busy = false;
+    renderS1Panel();
+    const state = await window.illuminate.requestState();
+    handlePayload(state);
+  }
+}
+
+els.s1StartStopBtn.addEventListener('click', () => {
+  const isRunning = Boolean(s1Telemetry?.running);
+  runS1Action(() => (isRunning ? window.illuminate.stopS1Server() : window.illuminate.startS1Server()));
+});
+
+els.s1RestartBtn.addEventListener('click', () => {
+  runS1Action(() => window.illuminate.restartS1Server());
+});
+
+els.s1PingBtn.addEventListener('click', () => {
+  runS1Action(() => window.illuminate.pingS1Server());
+});
+
+els.optS1BootPanel.addEventListener('change', () => {
+  const want = els.optS1BootPanel.checked;
+  runS1Action(() => window.illuminate.setS1LaunchAtBoot(want));
+});
+
+if (els.optS1LaunchAtBoot) {
+  els.optS1LaunchAtBoot.addEventListener('change', () => {
+    const want = els.optS1LaunchAtBoot.checked;
+    runS1Action(() => window.illuminate.setS1LaunchAtBoot(want));
+  });
+}
 
 els.closeSettingsBtn.addEventListener('click', () => {
   els.settingsPanel.classList.add('hidden');
@@ -804,6 +1111,11 @@ els.optS1Endpoint.addEventListener('change', () => {
   const v = els.optS1Endpoint.value.trim();
   if (v) savePatch({ s1Endpoint: v });
 });
+if (els.optS1SleepSec) {
+  els.optS1SleepSec.addEventListener('change', () => {
+    savePatch({ s1SleepIdleSec: Number(els.optS1SleepSec.value) });
+  });
+}
 
 els.closeBtn.addEventListener('click', () => {
   window.illuminate.closeApp();

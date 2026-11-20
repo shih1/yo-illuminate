@@ -787,9 +787,12 @@ async function discoverAgents(options = {}) {
     agents.push(scoreTranscriptFile(fp, { loopThreshold, s1Endpoint, kind: 'PIN' }));
   }
 
+  const s1Proc = liveProcs.find((p) => p.isS1Server) || null;
+
   return {
     agents,
     liveCount: liveProcs.length,
+    s1Proc,
     s1Server: getServerStatus(),
     updatedAt: new Date().toISOString(),
   };
