@@ -202,7 +202,7 @@ function renderSidebar() {
               </div>
               <span class="side-sub">${esc(a.repo)}${ctxChip}${inView ? ' · shown' : ''}</span>
             </div>
-            <span class="side-pct tone-${esc(a.tone)}">${a.pPercent}%</span>
+            <span class="side-pct tone-${esc(a.tone)}">${a.pPercent !== null && a.pPercent !== undefined ? `${a.pPercent}%` : '—'}</span>
           </div>
         `;
       })
@@ -297,12 +297,16 @@ function renderSidebar() {
 }
 
 function renderTimeSeriesSvg(agent) {
-  const pts =
-    Array.isArray(agent.history) && agent.history.length > 0
-      ? agent.history
-      : [{ turn: 1, p: agent.pPercent || 50 }];
   const W = 124;
   const H = 128;
+  const pts = Array.isArray(agent.history) ? agent.history : [];
+  if (pts.length === 0 || agent.pPercent === null || agent.pPercent === undefined) {
+    return `
+      <svg class="ts-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="9.5" font-family="SF Mono, monospace">no data</text>
+      </svg>
+    `;
+  }
   const padL = 22;
   const padR = 7;
   const padT = 16;
@@ -381,7 +385,9 @@ function renderStage() {
 
   els.paneGrid.innerHTML = activeAgents
     .map((a) => {
-      const pct = Math.max(4, Math.min(100, a.pPercent || 0));
+      const hasScore = a.pPercent !== null && a.pPercent !== undefined;
+      const pct = hasScore ? Math.max(4, Math.min(100, a.pPercent)) : 0;
+      const pctLabel = hasScore ? `${a.pPercent}%` : '—';
       const m = a.metrics || {};
       let footerLeft;
       if (a.category === 'local_model') {
@@ -430,7 +436,7 @@ function renderStage() {
                     ? renderTimeSeriesSvg(a)
                     : `<div class="gauge-track">
                         <div class="gauge-fill tone-${esc(a.tone)}" style="height: ${pct}%"></div>
-                        <span class="gauge-pct">${a.pPercent}%</span>
+                        <span class="gauge-pct">${pctLabel}</span>
                       </div>`
                 }
               </div>
@@ -496,7 +502,9 @@ function renderBreakdown() {
   const b = agent.scoreBreakdown;
   if (!b) {
     els.whyBody.textContent =
-      'DEMO mode replays a scripted multi-agent trajectory arc. Switch DEMO -> AUTO for live breakdowns.';
+      latestPayload.mode === 'DEMO'
+        ? 'DEMO mode replays a scripted multi-agent trajectory arc. Switch DEMO -> AUTO for live breakdowns.'
+        : 'No transcript or prompt observed yet for this process — score is intentionally blank (no fabricated default).';
     return;
   }
 

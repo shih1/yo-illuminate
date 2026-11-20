@@ -237,18 +237,13 @@ function scoreTranscriptFile(filePath, options = {}) {
       currentCmd: '"starting session…"',
       impliedObjective: 'waiting for first prompt',
       role: 'booting',
-      pOneShot: 0.65,
-      pPercent: 65,
-      scoreBreakdown: {
-        engine: 'heuristic-v0',
-        baseProb: 0.65,
-        baseLogit: 0.62,
-        promptSignals: [{ label: 'live process ready', delta: 0 }],
-        trajectoryAdjustments: [],
-      },
-      s1bState: 'not_done',
-      callout: 'godspeed o7',
-      tone: 'good',
+      pOneShot: null,
+      pPercent: null,
+      history: [],
+      scoreBreakdown: null,
+      s1bState: 'blind',
+      callout: 'no data',
+      tone: 'none',
       lastActiveMs: Date.now(),
       contextTokens: 0,
       metrics: { steps: 0, toolCalls: 0, errors: 0, repeatedCmds: 0, cacheHitPct: null, totalTokens: 0, contextTokens: 0 },
@@ -445,49 +440,60 @@ function scoreTranscriptFile(filePath, options = {}) {
 
   const latestPrompt = userPrompts[userPrompts.length - 1] || '';
   const rootPrompt = userPrompts[0] || '';
-  const s1a = scorePromptS1A(latestPrompt || rootPrompt);
+  const hasPrompt = Boolean((latestPrompt || rootPrompt).trim());
 
-  let pConfidence = s1a.prob;
+  let pConfidence = null;
+  let pPercent = null;
+  let s1a = null;
   const adjustments = [];
-  const loopPenalty = Math.min(0.28, repeatedCmds * 0.09);
-  if (loopPenalty > 0) {
-    pConfidence -= loopPenalty;
-    adjustments.push({ label: `${repeatedCmds}x repeat cmd`, delta: -Number(loopPenalty.toFixed(2)) });
-  }
-  const errPenalty = Math.min(0.24, consecutiveErrors * 0.12);
-  if (errPenalty > 0) {
-    pConfidence -= errPenalty;
-    adjustments.push({ label: `${consecutiveErrors}x error streak`, delta: -Number(errPenalty.toFixed(2)) });
-  }
-  if (lastCacheHitRate !== null && lastCacheHitRate >= 0.7) {
-    pConfidence += 0.06;
-    adjustments.push({ label: `warm cache (${Math.round(lastCacheHitRate * 100)}%)`, delta: +0.06 });
-  }
-  if (turnsSinceEdit === 0 && consecutiveErrors === 0) {
-    pConfidence += 0.05;
-    adjustments.push({ label: 'fresh file edit', delta: +0.05 });
-  }
-  pConfidence = clamp(pConfidence, 0.08, 0.96);
+  let s1bState = 'blind';
+  let callout = 'no data';
+  let tone = 'none';
 
-  let s1bState = 'not_done';
-  if (lastStepType === 'PLANNER_RESPONSE' && consecutiveErrors === 0 && recentCmds.length > 0) {
-    s1bState = pConfidence >= 0.65 ? 'done_correct' : 'not_done';
-  }
-  if (consecutiveErrors >= 2 || repeatedCmds >= loopThreshold) {
-    s1bState = 'done_wrong';
-  }
+  if (hasPrompt) {
+    s1a = scorePromptS1A(latestPrompt || rootPrompt);
+    pConfidence = s1a.prob;
+    const loopPenalty = Math.min(0.28, repeatedCmds * 0.09);
+    if (loopPenalty > 0) {
+      pConfidence -= loopPenalty;
+      adjustments.push({ label: `${repeatedCmds}x repeat cmd`, delta: -Number(loopPenalty.toFixed(2)) });
+    }
+    const errPenalty = Math.min(0.24, consecutiveErrors * 0.12);
+    if (errPenalty > 0) {
+      pConfidence -= errPenalty;
+      adjustments.push({ label: `${consecutiveErrors}x error streak`, delta: -Number(errPenalty.toFixed(2)) });
+    }
+    if (lastCacheHitRate !== null && lastCacheHitRate >= 0.7) {
+      pConfidence += 0.06;
+      adjustments.push({ label: `warm cache (${Math.round(lastCacheHitRate * 100)}%)`, delta: +0.06 });
+    }
+    if (turnsSinceEdit === 0 && consecutiveErrors === 0) {
+      pConfidence += 0.05;
+      adjustments.push({ label: 'fresh file edit', delta: +0.05 });
+    }
+    pConfidence = clamp(pConfidence, 0.08, 0.96);
+    pPercent = Math.round(pConfidence * 100);
 
-  let callout = 'godspeed o7';
-  let tone = 'good';
-  if (repeatedCmds >= loopThreshold || consecutiveErrors >= 2) {
-    callout = 'loop alert!';
-    tone = 'bad';
-  } else if (pConfidence < 0.45) {
-    callout = 'hold up';
-    tone = 'bad';
-  } else if (pConfidence < 0.65) {
-    callout = 'watch drift';
-    tone = 'warn';
+    s1bState = 'not_done';
+    if (lastStepType === 'PLANNER_RESPONSE' && consecutiveErrors === 0 && recentCmds.length > 0) {
+      s1bState = pConfidence >= 0.65 ? 'done_correct' : 'not_done';
+    }
+    if (consecutiveErrors >= 2 || repeatedCmds >= loopThreshold) {
+      s1bState = 'done_wrong';
+    }
+
+    callout = 'godspeed o7';
+    tone = 'good';
+    if (repeatedCmds >= loopThreshold || consecutiveErrors >= 2) {
+      callout = 'loop alert!';
+      tone = 'bad';
+    } else if (pConfidence < 0.45) {
+      callout = 'hold up';
+      tone = 'bad';
+    } else if (pConfidence < 0.65) {
+      callout = 'watch drift';
+      tone = 'warn';
+    }
   }
 
   const repoFromFile = extractRepoFromPaths(seenPaths) || (claudeCwd ? path.basename(claudeCwd) : null);
@@ -514,16 +520,18 @@ function scoreTranscriptFile(filePath, options = {}) {
     currentCmd: latestCmd || '"waiting for tool…"',
     impliedObjective: truncate(latestPrompt || rootPrompt || 'listening to prompt stream', 44),
     role: inferRole(toolNames, cmdHistory),
-    pOneShot: Number(pConfidence.toFixed(3)),
-    pPercent: Math.round(pConfidence * 100),
-    history: history.length > 0 ? history : [{ turn: 1, p: Math.round(pConfidence * 100) }],
-    scoreBreakdown: {
-      engine: 'heuristic-v0',
-      baseProb: Number(s1a.prob.toFixed(3)),
-      baseLogit: s1a.logit,
-      promptSignals: s1a.reasons,
-      trajectoryAdjustments: adjustments,
-    },
+    pOneShot: pConfidence !== null ? Number(pConfidence.toFixed(3)) : null,
+    pPercent,
+    history: hasPrompt ? (history.length > 0 ? history : [{ turn: 1, p: pPercent }]) : [],
+    scoreBreakdown: hasPrompt
+      ? {
+          engine: 'heuristic-v0',
+          baseProb: Number(s1a.prob.toFixed(3)),
+          baseLogit: s1a.logit,
+          promptSignals: s1a.reasons,
+          trajectoryAdjustments: adjustments,
+        }
+      : null,
     s1bState,
     callout,
     tone,

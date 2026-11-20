@@ -328,6 +328,11 @@ body {
   color: #9b1c1c;
 }
 
+.side-pct.tone-none {
+  background: rgba(78, 66, 134, 0.12);
+  color: var(--ink-muted);
+}
+
 .view-close {
   border: none;
   background: transparent;
@@ -582,6 +587,12 @@ body {
 .callout-pill.tone-bad {
   background: var(--pill-bad);
   color: #ffffff;
+}
+
+.callout-pill.tone-none {
+  background: rgba(78, 66, 134, 0.16);
+  color: var(--ink-muted);
+  box-shadow: none;
 }
 
 .mode-pill {
