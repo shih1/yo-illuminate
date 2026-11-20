@@ -105,24 +105,8 @@ func buildExplainMessages(agent types.AgentCard) (string, string, string) {
 		channels = agent.Impulse.Channels
 	}
 
-	if stateText == "" {
-		var fallbackParts []string
-		if agent.Header != "" {
-			fallbackParts = append(fallbackParts, "Agent: "+agent.Header)
-		}
-		if agent.ImpliedObjective != "" {
-			fallbackParts = append(fallbackParts, "Implied Objective: "+agent.ImpliedObjective)
-		}
-		if agent.CurrentCmd != "" {
-			fallbackParts = append(fallbackParts, "Current CMD: "+agent.CurrentCmd)
-		}
-		if agent.Summary != "" {
-			fallbackParts = append(fallbackParts, "Summary: "+agent.Summary)
-		}
-		stateText = strings.Join(fallbackParts, "\n")
-	}
-	if len(stateText) > 1600 {
-		stateText = stateText[:1600]
+	if len(stateText) > 520 {
+		stateText = stateText[:220] + " … " + stateText[len(stateText)-280:]
 	}
 
 	probeSummary := summarizeProbes(channels)
@@ -131,23 +115,20 @@ func buildExplainMessages(agent types.AgentCard) (string, string, string) {
 		pStr = fmt.Sprintf("%d%%", *agent.PPercent)
 	}
 
-	systemPrompt := "You are a senior software engineering assistant reviewing a coding agent prompt and trajectory context. " +
-		`Answer the question "why is this context incomplete for a one shot execution?" directly in 3 concise bullet points (max 75 words total). ` +
-		"Cite the specific missing software engineering details in the prompt (such as missing target files/folder taxonomy, undefined scope boundaries, unstated constraints, or missing verification tests/commands) that explain the low System-1 probe scores."
+	systemPrompt := "You are a senior software engineering assistant reviewing a coding prompt for a software codebase. " +
+		`Answer "why is this context incomplete for a one shot execution?" in 3 short, distinct bullet points (1 sentence per bullet, max 65 words total). ` +
+		"Focus on concrete missing engineering specs: (1) target files or folder structure, (2) scope & architectural constraints, and (3) verification or test criteria."
 
 	var lines []string
 	lines = append(lines, "In software engineering, "+WhyQuestion)
-	lines = append(lines, "")
-	lines = append(lines, fmt.Sprintf("System-1 Composite Confidence: %s (%s)", pStr, agent.Callout))
-	lines = append(lines, "System-1 Probe Diagnostics: "+probeSummary)
+	lines = append(lines, fmt.Sprintf("Repo: %s | S1 Confidence: %s | %s", agent.Repo, pStr, probeSummary))
 	if agent.ImpliedObjective != "" {
-		lines = append(lines, fmt.Sprintf("Active User Objective: %q", agent.ImpliedObjective))
+		lines = append(lines, fmt.Sprintf("Coding Prompt: %q", agent.ImpliedObjective))
 	}
-	lines = append(lines, "")
-	lines = append(lines, "Serialized Agent Context:")
-	lines = append(lines, stateText)
-	lines = append(lines, "")
-	lines = append(lines, "List 3 specific software engineering reasons why this context is incomplete for a one-shot execution:")
+	if stateText != "" {
+		lines = append(lines, "Context Excerpt: "+ strings.ReplaceAll(stateText, "\n", " "))
+	}
+	lines = append(lines, "Give 3 short 1-sentence bullet points explaining what is missing from this coding prompt for a one-shot execution (1. Target structure/files, 2. Scope/constraints, 3. Verification steps):")
 
 	return systemPrompt, strings.Join(lines, "\n"), probeSummary
 }
@@ -202,9 +183,10 @@ func callLLMOnce(endpoint, model, systemPrompt, userPrompt string) (string, stri
 			"stream":     false,
 			"keep_alive": "10m",
 			"options": map[string]any{
-				"num_ctx":     1536,
-				"temperature": 0.2,
-				"num_predict": 160,
+				"num_ctx":        1024,
+				"temperature":    0.2,
+				"repeat_penalty": 1.18,
+				"num_predict":    180,
 			},
 			"system": systemPrompt,
 			"prompt": userPrompt,
@@ -215,9 +197,10 @@ func callLLMOnce(endpoint, model, systemPrompt, userPrompt string) (string, stri
 			"stream":     false,
 			"keep_alive": "10m",
 			"options": map[string]any{
-				"num_ctx":     1536,
-				"temperature": 0.2,
-				"num_predict": 160,
+				"num_ctx":        1024,
+				"temperature":    0.2,
+				"repeat_penalty": 1.18,
+				"num_predict":    180,
 			},
 			"messages": []map[string]string{
 				{"role": "system", "content": systemPrompt},
@@ -282,6 +265,16 @@ func ExplainWhyIncomplete(agent types.AgentCard, opts ExplainOptions) types.WhyE
 		requestedModel = EffectiveDefaultLLMModel()
 	}
 
+	if strings.TrimSpace(agent.StateText) == "" && (agent.ScoreBreakdown == nil || strings.TrimSpace(agent.ScoreBreakdown.StateText) == "") {
+		return types.WhyExplanationResult{
+			OK:       false,
+			Question: WhyQuestion,
+			Model:    requestedModel,
+			Endpoint: endpoint,
+			Error:    "No transcript or prompt context observed yet.",
+		}
+	}
+
 	systemPrompt, userPrompt, probeSummary := buildExplainMessages(agent)
 	h := sha1.Sum([]byte(endpoint + "\n" + requestedModel + "\n" + userPrompt))
 	cacheKey := hex.EncodeToString(h[:])
@@ -297,16 +290,6 @@ func ExplainWhyIncomplete(agent types.AgentCard, opts ExplainOptions) types.WhyE
 	}
 
 	txt, usedModel, latencyMs, err := callLLMOnce(endpoint, requestedModel, systemPrompt, userPrompt)
-	if err != nil && strings.Contains(endpoint, "11434") && requestedModel != "deepseek-coder:latest" {
-		// Retry with compact local model if larger local model hit Metal VRAM limits alongside Clef-Flash
-		if fallbackTxt, fallbackModel, fallbackLat, fallbackErr := callLLMOnce(endpoint, "deepseek-coder:latest", systemPrompt, userPrompt); fallbackErr == nil {
-			txt = fallbackTxt
-			usedModel = fallbackModel
-			latencyMs = fallbackLat
-			err = nil
-		}
-	}
-
 	if err != nil {
 		return types.WhyExplanationResult{
 			OK:           false,

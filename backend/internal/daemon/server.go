@@ -280,6 +280,8 @@ func (s *Server) Handler() http.Handler {
 		_ = json.NewDecoder(r.Body).Decode(&patch)
 		s.mu.Lock()
 		prevEp := s.settings.S1Endpoint
+		prevLLMEp := s.settings.LLMEndpoint
+		prevLLMModel := s.settings.LLMModel
 		if v, ok := patch["alwaysOnTop"].(bool); ok {
 			s.settings.AlwaysOnTop = v
 		}
@@ -312,6 +314,9 @@ func (s *Server) Handler() http.Handler {
 
 		if next.S1Endpoint != prevEp {
 			s1.ResetCache()
+		}
+		if next.LLMEndpoint != prevLLMEp || next.LLMModel != prevLLMModel {
+			s1.ClearExplanationCache()
 		}
 		SaveSettings(next)
 		writeJSON(w, http.StatusOK, next)

@@ -106,6 +106,13 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - `tests/` — golden S1 contexts (`golden_contexts.json`) and runner (`run_golden_s1.js`)
 - **Why:** Go provides compile-time type safety across every payload boundary, true goroutine concurrency for `ps`/`lsof`/JSONL tailing/`/v1/systemone` probing, zero external dependencies, and a single native arm64 binary (`illuminate`) that simultaneously powers the Electron HUD and the CLI sidecar.
 
+### ADR-015: System-1 vs. System-2 Split — On-Demand LLM `WHY?` Explainer (`backend/internal/s1/explainer.go`) & Head+Tail Prompt Serialization
+- **Decision:**
+  - Keep **System 1** (`Clef-Flash` `/v1/systemone`, `output_modalities: ["decisions"]`, `output_tokens: 0`) strictly responsible for continuous scalar/vector impulse probabilities (`pPercent` + 8 orthogonal `noul` channels).
+  - Add an on-demand **System 2 LLM Explainer** (`backend/internal/s1/explainer.go`, daemon endpoint `POST /api/s1/explain-why`, IPC `s1:explain-why`, CLI `illuminate why` / `npm run s1:why`) triggered when the operator opens the `WHY?` overlay (`#whyPanel`) or clicks `↻ RE-ASK`. It conditions a generative LLM (defaulting to local Ollama `http://127.0.0.1:11434/api/chat` with `deepseek-coder:latest`, configurable in `SET` to any Ollama or OpenAI-compatible `/v1/chat/completions` endpoint/model) on the serialized agent state + weakest S1 probe channels and returns a concise `str` response answering **`"why is this context incomplete for a one shot execution?"`**.
+  - Upgrade prompt serialization in `backend/internal/agents/transcripts.go` (`TruncateHeadTail` + `ExtractImpliedObjective`) and `backend/internal/agents/scorer.go` so long prompts containing pasted terminal logs or dividers (`────`) preserve both opening context (head) and the trailing user instruction at the bottom (tail).
+- **Why:** Decision-only System 1 models cannot emit text (`HTTP 501` on `/v1/chat/completions`), whereas running a generative LLM on every 1s poll would waste compute/VRAM. Pairing always-on 0-output-token System 1 scoring with an on-demand System 2 `str` diagnosis inside `WHY?` gives instant continuous telemetry plus human-readable gap analysis with zero fabricated heuristic prose.
+
 ---
 
 ## 4. Quick Verification Commands
