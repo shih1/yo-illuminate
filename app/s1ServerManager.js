@@ -118,38 +118,56 @@ function resolveModelPath(customPath) {
 
 function buildServeArgs(options = {}) {
   const ep = parseEndpoint(options.endpoint || DEFAULT_S1_URL);
-  const modelPath = resolveModelPath(options.modelPath);
-  if (!modelPath) {
-    throw new Error(
-      `Clef-Flash GGUF model not found in ${HF_CLEF_SNAPSHOTS_DIR}. Download ggml-org/Clef-Flash-GGUF:Q4_K_M or set s1ModelPath.`
-    );
-  }
+  const source = options.source || (options.hfRepo ? 'hf_repo' : 'local_gguf');
   const sleepSec =
     options.sleepIdleSeconds !== undefined && options.sleepIdleSeconds !== null
       ? Number(options.sleepIdleSeconds)
       : DEFAULT_SLEEP_IDLE_SEC;
+  const batchSize = Number(options.batchSize) || 8192;
 
-  const args = [
-    'serve',
-    '-m',
-    modelPath,
+  const args = ['serve'];
+  let modelPath = null;
+  let hfRepo = null;
+
+  if (source === 'hf_repo' && options.hfRepo) {
+    hfRepo = String(options.hfRepo).trim();
+    args.push('-hf', hfRepo);
+  } else {
+    modelPath = resolveModelPath(options.modelPath);
+    if (!modelPath) {
+      throw new Error(
+        `Clef-Flash GGUF model not found in ${HF_CLEF_SNAPSHOTS_DIR}. Download ggml-org/Clef-Flash-GGUF:Q4_K_M or add a local GGUF model.`
+      );
+    }
+    args.push('-m', modelPath);
+  }
+
+  if (options.loraPath && String(options.loraPath).trim()) {
+    const lora = String(options.loraPath).trim();
+    if (!fs.existsSync(lora)) {
+      throw new Error(`LoRA adapter not found: ${lora}`);
+    }
+    args.push('--lora', lora);
+  }
+
+  args.push(
     '--no-mmproj',
     '--host',
     ep.host,
     '--port',
     String(ep.port),
     '-b',
-    '8192',
+    String(batchSize),
     '-ub',
-    '8192',
-    '--metrics',
-  ];
+    String(batchSize),
+    '--metrics'
+  );
 
   if (Number.isFinite(sleepSec) && sleepSec > 0) {
     args.push('--sleep-idle-seconds', String(Math.round(sleepSec)));
   }
 
-  return { args, modelPath, ep };
+  return { args, modelPath, hfRepo, loraPath: options.loraPath || null, source, ep };
 }
 
 function buildLaunchdPlistXml(options = {}) {

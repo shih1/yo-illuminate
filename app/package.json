@@ -11,6 +11,9 @@
     "s1:status": "node s1ServerManager.js status",
     "s1:boot:on": "node s1ServerManager.js boot-on",
     "s1:boot:off": "node s1ServerManager.js boot-off",
+    "s1:models": "node s1ModelRegistry.js list",
+    "s1:use": "node s1ModelRegistry.js use",
+    "s1:bench": "node s1ModelRegistry.js bench",
     "test:scorer": "node -e \"const s = require('./scorer'); console.log(JSON.stringify(s.inspectLatestTranscript(), null, 2));\""
   },
   "dependencies": {},

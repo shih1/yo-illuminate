@@ -26,6 +26,12 @@
           >
             S1
           </button>
+          <select
+            id="s1ModelSelect"
+            class="s1-model-select"
+            aria-label="Hot-swap S1 model"
+            title="Hot-swap active System One model / probe bank"
+          ></select>
         </div>
         <div class="topbar-actions">
           <input
@@ -147,24 +153,29 @@
         <div class="setting-hint">Saved to ~/.illuminate/hud-settings.json</div>
       </section>
 
-      <!-- S1 Server Control & Telemetry Overlay -->
+      <!-- S1 Server Control, Telemetry & Hot-Swap Models Overlay -->
       <section id="s1Panel" class="overlay-panel hidden" aria-label="S1 Server Control and Telemetry">
         <div class="overlay-head">
           <div class="s1-panel-head-left">
-            <span class="overlay-title">S1 SERVER // CLEF-FLASH</span>
+            <span class="overlay-title">S1 SERVER</span>
             <span id="s1PanelStatus" class="s1-badge offline">offline</span>
+            <div class="s1-tabs" role="tablist">
+              <button id="s1TabTelemetry" class="s1-tab active" type="button" data-s1-tab="telemetry">TELEMETRY</button>
+              <button id="s1TabModels" class="s1-tab" type="button" data-s1-tab="models">MODELS</button>
+            </div>
           </div>
           <div class="s1-panel-actions">
             <button id="s1StartStopBtn" class="micro-btn s1-action-btn" type="button">START</button>
             <button id="s1RestartBtn" class="micro-btn" type="button" title="Restart S1 server">RESTART</button>
-            <button id="s1PingBtn" class="micro-btn" type="button" title="Run a live 8-probe sanity check">PING</button>
+            <button id="s1PingBtn" class="micro-btn" type="button" title="Run a live probe sanity check">PING</button>
             <button id="closeS1Btn" class="micro-btn" type="button">DONE</button>
           </div>
         </div>
 
-        <div class="s1-panel-body">
-          <div id="s1ErrorBanner" class="s1-error hidden"></div>
+        <div id="s1ErrorBanner" class="s1-error hidden"></div>
 
+        <!-- Tab 1: Telemetry -->
+        <div id="s1TelemetryView" class="s1-panel-body">
           <div class="s1-boot-row">
             <label class="s1-boot-toggle" for="optS1BootPanel">
               <input id="optS1BootPanel" type="checkbox" />
@@ -186,6 +197,59 @@
             <button id="s1RefreshBtn" class="tiny-action" type="button">↻ refresh</button>
           </div>
           <pre id="s1LogTail" class="s1-log-box">No log output yet.</pre>
+        </div>
+
+        <!-- Tab 2: Hot-Swap Models & Golden Benchmark -->
+        <div id="s1ModelsView" class="s1-panel-body hidden">
+          <div class="s1-models-toolbar">
+            <span class="s1-submeta">Drop .gguf into ~/.illuminate/models or add below</span>
+            <div class="s1-panel-actions">
+              <button id="s1QuickGgufBtn" class="tiny-action" type="button">+ GGUF</button>
+              <button id="s1ToggleAddFormBtn" class="tiny-action" type="button">+ CUSTOM</button>
+              <button id="s1BenchActiveBtn" class="tiny-action s1-bench-btn" type="button" title="Run 6 golden contexts against the active S1 model">⚡ BENCH ACTIVE</button>
+            </div>
+          </div>
+
+          <form id="s1AddModelForm" class="s1-add-form hidden">
+            <div class="s1-form-row">
+              <input id="s1NewName" class="s1-form-input" type="text" placeholder="Model name (e.g. OpenJev Q4 / My LoRA)" required />
+              <select id="s1NewSource" class="s1-form-select">
+                <option value="local_gguf">Local GGUF</option>
+                <option value="hf_repo">HuggingFace (-hf)</option>
+                <option value="external_http">HTTP Endpoint</option>
+              </select>
+              <select id="s1NewBank" class="s1-form-select">
+                <option value="impulse_8">8-probe Impulse</option>
+                <option value="fast_5">5-probe Fast</option>
+                <option value="coding_8">8-probe Coding Gate</option>
+              </select>
+            </div>
+            <div class="s1-form-row">
+              <input
+                id="s1NewTarget"
+                class="s1-form-input"
+                type="text"
+                placeholder="/path/to/model.gguf"
+                required
+              />
+              <button id="s1BrowseTargetBtn" class="tiny-action" type="button">Browse…</button>
+              <input
+                id="s1NewLora"
+                class="s1-form-input s1-form-lora"
+                type="text"
+                placeholder="Optional LoRA .gguf"
+              />
+              <button id="s1BrowseLoraBtn" class="tiny-action" type="button">LoRA…</button>
+            </div>
+            <div class="s1-form-actions">
+              <button id="s1CancelAddBtn" class="tiny-action" type="button">Cancel</button>
+              <button type="submit" class="micro-btn s1-action-btn is-start">ADD MODEL</button>
+            </div>
+          </form>
+
+          <div id="s1ModelList" class="s1-model-list"></div>
+
+          <div id="s1BenchSummary" class="s1-bench-summary hidden"></div>
         </div>
       </section>
 

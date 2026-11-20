@@ -10,33 +10,79 @@ const MAX_LATENCY_SAMPLES = 50;
 const MAX_RECENT_PROBES = 12;
 
 /**
- * 8-Probe Impulse-Response Bank (4 Signal ↑ + 4 Entropy ↓)
- * Verified on local Cloudflare Clef-Flash (Qwen3.5-9B /v1/systemone).
+ * Empirically verified System One impulse probe banks (see s1-impulse-design.md & handoff.md).
  */
-const IMPULSE_PROBES = [
-  { key: 'clear_goal', short: 'GOAL', label: 'Clear goal', polarity: 1, instructions: 'Is there a clear goal?' },
-  { key: 'clear_plan', short: 'PLAN', label: 'Clear plan', polarity: 1, instructions: 'Is there a clear plan?' },
-  { key: 'clear_verification', short: 'VRFY', label: 'Verifiable', polarity: 1, instructions: 'Is there a way to verify success?' },
-  { key: 'enough_context', short: 'CTX', label: 'Enough context', polarity: 1, instructions: 'Is there enough context to proceed?' },
-  { key: 'ambiguity', short: 'AMBG', label: 'Ambiguity', polarity: -1, instructions: 'Is there ambiguity?' },
-  { key: 'missing_info', short: 'MISS', label: 'Missing info', polarity: -1, instructions: 'Is key information missing?' },
-  { key: 'contradiction', short: 'CNFL', label: 'Contradiction', polarity: -1, instructions: 'Are there contradictions?' },
-  { key: 'guessing_risk', short: 'GUES', label: 'Guessing risk', polarity: -1, instructions: 'Is there high risk of guessing wrong?' },
-];
+const PROBE_BANKS = {
+  impulse_8: {
+    id: 'impulse_8',
+    label: '8-probe Impulse',
+    desc: 'Full 4 signal + 4 entropy orthogonal bank (~3.5s)',
+    probes: [
+      { key: 'clear_goal', short: 'GOAL', label: 'Clear goal', polarity: 1, instructions: 'Is there a clear goal?' },
+      { key: 'clear_plan', short: 'PLAN', label: 'Clear plan', polarity: 1, instructions: 'Is there a clear plan?' },
+      { key: 'clear_verification', short: 'VRFY', label: 'Verifiable', polarity: 1, instructions: 'Is there a way to verify success?' },
+      { key: 'enough_context', short: 'CTX', label: 'Enough context', polarity: 1, instructions: 'Is there enough context to proceed?' },
+      { key: 'ambiguity', short: 'AMBG', label: 'Ambiguity', polarity: -1, instructions: 'Is there ambiguity?' },
+      { key: 'missing_info', short: 'MISS', label: 'Missing info', polarity: -1, instructions: 'Is key information missing?' },
+      { key: 'contradiction', short: 'CNFL', label: 'Contradiction', polarity: -1, instructions: 'Are there contradictions?' },
+      { key: 'guessing_risk', short: 'GUES', label: 'Guessing risk', polarity: -1, instructions: 'Is there high risk of guessing wrong?' },
+    ],
+  },
+  fast_5: {
+    id: 'fast_5',
+    label: '5-probe Fast',
+    desc: 'Compact sub-2s bank (plan, verify, ambiguity, missing, conflict)',
+    probes: [
+      { key: 'clear_plan', short: 'PLAN', label: 'Clear plan', polarity: 1, instructions: 'Is there a clear plan?' },
+      { key: 'clear_verification', short: 'VRFY', label: 'Verifiable', polarity: 1, instructions: 'Is there a way to verify success?' },
+      { key: 'ambiguity', short: 'AMBG', label: 'Ambiguity', polarity: -1, instructions: 'Is there ambiguity?' },
+      { key: 'missing_info', short: 'MISS', label: 'Missing info', polarity: -1, instructions: 'Is key information missing?' },
+      { key: 'contradiction', short: 'CNFL', label: 'Contradiction', polarity: -1, instructions: 'Are there contradictions?' },
+    ],
+  },
+  coding_8: {
+    id: 'coding_8',
+    label: '8-probe Coding Gate',
+    desc: 'Strict pre-edit coding rubric (handoff Option B)',
+    probes: [
+      { key: 'clear_goal', short: 'GOAL', label: 'Coding goal', polarity: 1, instructions: 'Is there a clear, specific coding goal?' },
+      { key: 'clear_verification', short: 'VRFY', label: 'Verify steps', polarity: 1, instructions: 'Are there clear verification steps (tests, commands, or demo criteria) to prove the task is done?' },
+      { key: 'clear_checklist_plan', short: 'PLAN', label: 'Checklist plan', polarity: 1, instructions: 'Is there a clear step-by-step checklist plan derived from the context?' },
+      { key: 'targets_identified', short: 'FILE', label: 'Targets known', polarity: 1, instructions: 'Are the exact files, functions, or modules to change identified?' },
+      { key: 'context_sufficient', short: 'CTX', label: 'Code context', polarity: 1, instructions: 'Does the context provide the relevant code, interfaces, or schemas needed without guessing?' },
+      { key: 'bounded_scope', short: 'SCOP', label: 'Bounded scope', polarity: 1, instructions: 'Is the scope tightly bounded with clear boundaries on what to change?' },
+      { key: 'edge_cases_specified', short: 'EDGE', label: 'Edge cases', polarity: 1, instructions: 'Are key constraints, error cases, or edge cases specified?' },
+      { key: 'decisions_resolved', short: 'DECN', label: 'No ambiguity', polarity: 1, instructions: 'Are all major architecture and design choices already decided without unresolved ambiguities?' },
+    ],
+  },
+};
 
-const QUESTIONS_PAYLOAD = Object.fromEntries(
-  IMPULSE_PROBES.map((p) => [p.key, { type: 'noul', instructions: p.instructions }])
-);
+const DEFAULT_PROBE_BANK = 'impulse_8';
+const IMPULSE_PROBES = PROBE_BANKS.impulse_8.probes;
+
+function getProbeBank(bankId) {
+  return PROBE_BANKS[bankId] || PROBE_BANKS[DEFAULT_PROBE_BANK];
+}
+
+function buildQuestionsPayload(bankId = DEFAULT_PROBE_BANK) {
+  const bank = getProbeBank(bankId);
+  return Object.fromEntries(
+    bank.probes.map((p) => [p.key, { type: 'noul', instructions: p.instructions }])
+  );
+}
+
+const QUESTIONS_PAYLOAD = buildQuestionsPayload(DEFAULT_PROBE_BANK);
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
 /**
- * Turns the 8 raw noul probe outputs into an aligned composite P(confidence | context)
+ * Turns raw noul probe outputs into an aligned composite P(confidence | context)
  * plus actionable control-flow routing callouts.
  */
 function computeCompositeImpulse(rawProbes, meta = {}) {
+  const bank = getProbeBank(meta.probeBank);
   const channels = [];
   let sumAligned = 0;
   let signalSum = 0;
@@ -44,7 +90,7 @@ function computeCompositeImpulse(rawProbes, meta = {}) {
   let entropySum = 0;
   let entropyCount = 0;
 
-  for (const def of IMPULSE_PROBES) {
+  for (const def of bank.probes) {
     const rawVal = Number(rawProbes?.[def.key]);
     if (!Number.isFinite(rawVal)) continue;
     const raw = clamp(rawVal, 0, 1);
@@ -92,9 +138,13 @@ function computeCompositeImpulse(rawProbes, meta = {}) {
     fault = 'contradiction';
   } else if (pConfidence < 0.45) {
     tone = 'bad';
-    if ((byKey.missing_info ?? 0) >= 0.65 || (byKey.enough_context ?? 1) <= 0.25) {
+    if (
+      (byKey.missing_info ?? 0) >= 0.65 ||
+      (byKey.enough_context ?? 1) <= 0.25 ||
+      (byKey.context_sufficient ?? 1) <= 0.25
+    ) {
       callout = 'need context';
-      fault = 'missing_info';
+      fault = byKey.context_sufficient !== undefined ? 'context_sufficient' : 'missing_info';
     } else if ((byKey.ambiguity ?? 0) >= 0.55 || (byKey.guessing_risk ?? 0) >= 0.55) {
       callout = 'high entropy';
       fault = (byKey.ambiguity ?? 0) >= (byKey.guessing_risk ?? 0) ? 'ambiguity' : 'guessing_risk';
@@ -107,9 +157,9 @@ function computeCompositeImpulse(rawProbes, meta = {}) {
     if ((byKey.clear_verification ?? 1) <= 0.4) {
       callout = 'no verify';
       fault = 'clear_verification';
-    } else if ((byKey.clear_plan ?? 1) <= 0.4) {
+    } else if ((byKey.clear_plan ?? 1) <= 0.4 || (byKey.clear_checklist_plan ?? 1) <= 0.4) {
       callout = 'needs plan';
-      fault = 'clear_plan';
+      fault = byKey.clear_checklist_plan !== undefined ? 'clear_checklist_plan' : 'clear_plan';
     } else if ((byKey.missing_info ?? 0) >= 0.5) {
       callout = 'missing info';
       fault = 'missing_info';
@@ -126,6 +176,7 @@ function computeCompositeImpulse(rawProbes, meta = {}) {
     entropyMean: Number(entropyMean.toFixed(4)),
     channels,
     probes: byKey,
+    probeBank: bank.id,
     callout,
     tone,
     fault,
@@ -137,12 +188,14 @@ function computeCompositeImpulse(rawProbes, meta = {}) {
 }
 
 /**
- * Direct HTTP POST to local /v1/systemone (Clef-Flash).
+ * Direct HTTP POST to local /v1/systemone (Clef-Flash / compatible S1 server).
  */
 function probeSystemOne(stateText, options = {}) {
   const endpoint = options.endpoint || DEFAULT_S1_URL;
   const timeoutMs = Number(options.timeoutMs) || REQUEST_TIMEOUT_MS;
   const model = options.model || 'clef-flash';
+  const bank = getProbeBank(options.probeBank);
+  const questions = buildQuestionsPayload(bank.id);
 
   return new Promise((resolve, reject) => {
     let url;
@@ -156,7 +209,7 @@ function probeSystemOne(stateText, options = {}) {
     const body = JSON.stringify({
       model,
       state: String(stateText || ''),
-      questions: QUESTIONS_PAYLOAD,
+      questions,
     });
 
     const client = url.protocol === 'https:' ? https : http;
@@ -189,7 +242,7 @@ function probeSystemOne(stateText, options = {}) {
             const parsed = JSON.parse(chunks);
             const answers = parsed.answers || {};
             const rawProbes = {};
-            for (const def of IMPULSE_PROBES) {
+            for (const def of bank.probes) {
               const ans = answers[def.key];
               if (ans && typeof ans.noul === 'number') {
                 rawProbes[def.key] = ans.noul;
@@ -197,6 +250,7 @@ function probeSystemOne(stateText, options = {}) {
             }
             const result = computeCompositeImpulse(rawProbes, {
               model: parsed.model || model,
+              probeBank: bank.id,
               inputTokens: parsed.usage?.input_tokens ?? null,
               latencyMs,
               evaluatedAt: new Date().toISOString(),
@@ -361,11 +415,13 @@ function getServerStatus() {
 
 async function pingSystemOne(options = {}) {
   const endpoint = (options.endpoint || serverState.endpoint || DEFAULT_S1_URL).trim() || DEFAULT_S1_URL;
+  const probeBank = options.probeBank || DEFAULT_PROBE_BANK;
+  const model = options.model || 'clef-flash';
   serverState.endpoint = endpoint;
   const sampleState =
-    'Goal: Run a quick S1 health probe.\nPlan: Send 8 impulse probes and verify JSON response.\nVerification: HTTP 200 with calibrated noul probabilities.';
+    'Goal: Run a quick S1 health probe.\nPlan: Send impulse probes and verify JSON response.\nVerification: HTTP 200 with calibrated noul probabilities.';
   try {
-    const result = await probeSystemOne(sampleState, { endpoint });
+    const result = await probeSystemOne(sampleState, { endpoint, model, probeBank });
     serverState.status = 'online';
     serverState.model = result.model;
     serverState.lastLatencyMs = result.latencyMs;
@@ -397,7 +453,11 @@ async function pumpQueue() {
   serverState.endpoint = job.endpoint;
 
   try {
-    const result = await probeSystemOne(job.stateText, { endpoint: job.endpoint });
+    const result = await probeSystemOne(job.stateText, {
+      endpoint: job.endpoint,
+      model: job.model,
+      probeBank: job.probeBank,
+    });
     serverState.status = 'online';
     serverState.model = result.model;
     serverState.lastLatencyMs = result.latencyMs;
@@ -453,13 +513,19 @@ async function pumpQueue() {
  */
 function getCachedImpulse(agentId, stateText, options = {}) {
   const endpoint = (options.endpoint || DEFAULT_S1_URL).trim() || DEFAULT_S1_URL;
+  const probeBank = options.probeBank || DEFAULT_PROBE_BANK;
+  const model = options.model || 'clef-flash';
+  const modelKey = options.modelId || model;
   serverState.endpoint = endpoint;
   const cleanState = String(stateText || '').trim();
   if (!cleanState) {
     return { status: 'no_context', result: null, history: [], error: null };
   }
 
-  const stateHash = crypto.createHash('sha1').update(`${endpoint}\n${cleanState}`).digest('hex');
+  const stateHash = crypto
+    .createHash('sha1')
+    .update(`${endpoint}\n${modelKey}\n${probeBank}\n${cleanState}`)
+    .digest('hex');
   const entry = cacheByAgent.get(agentId) || { lastHash: null, lastResult: null, history: [] };
 
   if (entry.lastHash === stateHash && entry.lastResult) {
@@ -479,6 +545,8 @@ function getCachedImpulse(agentId, stateText, options = {}) {
       stateHash,
       stateText: cleanState,
       endpoint,
+      model,
+      probeBank,
       turnHint: Number(options.turnHint) || 0,
     });
     setImmediate(pumpQueue);
@@ -512,8 +580,12 @@ function getCachedImpulse(agentId, stateText, options = {}) {
 
 module.exports = {
   DEFAULT_S1_URL,
+  DEFAULT_PROBE_BANK,
+  PROBE_BANKS,
   IMPULSE_PROBES,
   QUESTIONS_PAYLOAD,
+  getProbeBank,
+  buildQuestionsPayload,
   computeCompositeImpulse,
   probeSystemOne,
   pingSystemOne,

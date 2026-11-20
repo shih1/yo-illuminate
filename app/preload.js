@@ -14,5 +14,11 @@ contextBridge.exposeInMainWorld('illuminate', {
   restartS1Server: () => ipcRenderer.invoke('s1:restart'),
   setS1LaunchAtBoot: (enabled) => ipcRenderer.invoke('s1:set-boot', enabled),
   pingS1Server: () => ipcRenderer.invoke('s1:ping-probe'),
+  getS1Models: () => ipcRenderer.invoke('s1:get-models'),
+  hotSwapS1Model: (modelId) => ipcRenderer.invoke('s1:hot-swap', modelId),
+  addS1Model: (input) => ipcRenderer.invoke('s1:add-model', input),
+  removeS1Model: (modelId) => ipcRenderer.invoke('s1:remove-model', modelId),
+  pickS1Gguf: (opts) => ipcRenderer.invoke('s1:pick-gguf', opts),
+  runS1Benchmark: (modelId) => ipcRenderer.invoke('s1:run-benchmark', modelId),
   closeApp: () => ipcRenderer.send('hud:close'),
 });

@@ -429,6 +429,9 @@ function buildSystemOneState({ agentLabel, repo, parsed }) {
 function scoreTranscriptFile(filePath, options = {}) {
   const loopThreshold = Number(options.loopThreshold) || 3;
   const s1Endpoint = options.s1Endpoint || DEFAULT_S1_URL;
+  const s1Model = options.s1Model || 'clef-flash';
+  const s1ModelId = options.s1ModelId || s1Model;
+  const s1ProbeBank = options.s1ProbeBank || undefined;
   const skipS1 = Boolean(options.skipS1);
   const proc = options.proc || null;
   const kind = options.kind || (proc ? proc.kind : 'AGY');
@@ -491,6 +494,9 @@ function scoreTranscriptFile(filePath, options = {}) {
   if (hasContext && !skipS1) {
     s1Lookup = getCachedImpulse(id, stateText, {
       endpoint: s1Endpoint,
+      model: s1Model,
+      modelId: s1ModelId,
+      probeBank: s1ProbeBank,
       turnHint: parsed.assistantTurns || 1,
     });
   }
@@ -658,6 +664,9 @@ function scoreLocalModelProcess(proc, options = {}) {
   if (proc.cliPrompt && proc.cliPrompt.trim()) {
     s1Lookup = getCachedImpulse(id, `Local Model: ${modelLabel}\nPrompt:\n${proc.cliPrompt.trim()}`, {
       endpoint: s1Endpoint,
+      model: options.s1Model || 'clef-flash',
+      modelId: options.s1ModelId || options.s1Model || 'clef-flash',
+      probeBank: options.s1ProbeBank,
       turnHint: 1,
     });
   }
@@ -737,6 +746,9 @@ function scoreLocalModelProcess(proc, options = {}) {
 async function discoverAgents(options = {}) {
   const loopThreshold = Number(options.loopThreshold) || 3;
   const s1Endpoint = options.s1Endpoint || DEFAULT_S1_URL;
+  const s1Model = options.s1Model || 'clef-flash';
+  const s1ModelId = options.s1ModelId || s1Model;
+  const s1ProbeBank = options.s1ProbeBank || undefined;
   const pinnedFiles = Array.isArray(options.pinnedFiles) ? options.pinnedFiles : [];
 
   const liveProcs = await findAgents();
@@ -753,7 +765,7 @@ async function discoverAgents(options = {}) {
 
   for (const proc of liveProcs) {
     if (proc.category === 'local_model') {
-      agents.push(scoreLocalModelProcess(proc, { s1Endpoint }));
+      agents.push(scoreLocalModelProcess(proc, { s1Endpoint, s1Model, s1ModelId, s1ProbeBank }));
       continue;
     }
 
@@ -770,12 +782,15 @@ async function discoverAgents(options = {}) {
         scoreTranscriptFile(match.meta.filePath, {
           loopThreshold,
           s1Endpoint,
+          s1Model,
+          s1ModelId,
+          s1ProbeBank,
           proc,
           kind: proc.kind,
         })
       );
     } else {
-      agents.push(scoreTranscriptFile(null, { loopThreshold, s1Endpoint, proc, kind: proc.kind }));
+      agents.push(scoreTranscriptFile(null, { loopThreshold, s1Endpoint, s1Model, s1ModelId, s1ProbeBank, proc, kind: proc.kind }));
     }
   }
 
@@ -784,7 +799,7 @@ async function discoverAgents(options = {}) {
   for (const fp of pinnedFiles) {
     if (!fp || shownPaths.has(fp) || !fs.existsSync(fp)) continue;
     shownPaths.add(fp);
-    agents.push(scoreTranscriptFile(fp, { loopThreshold, s1Endpoint, kind: 'PIN' }));
+    agents.push(scoreTranscriptFile(fp, { loopThreshold, s1Endpoint, s1Model, s1ModelId, s1ProbeBank, kind: 'PIN' }));
   }
 
   const s1Proc = liveProcs.find((p) => p.isS1Server) || null;

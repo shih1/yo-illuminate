@@ -171,7 +171,15 @@ function classifyProcess(row) {
     const resolvedName =
       (hfModel ? hfModel.split('/').pop() : null) ||
       (modelPath && !modelPath.includes('sha256-') ? path.basename(modelPath) : null);
-    const isS1Server = cmdLower.includes('clef-flash') || cmdLower.includes('clef_flash');
+    const isS1Server =
+      !isOllamaBackend &&
+      (cmdLower.includes('clef-flash') ||
+        cmdLower.includes('clef_flash') ||
+        cmdLower.includes('openjev') ||
+        cmdLower.includes('systemone') ||
+        (cmdLower.includes('serve') &&
+          cmdLower.includes('--metrics') &&
+          cmdLower.includes('-ub 8192')));
     return {
       category: 'local_model_server',
       kind: isOllamaBackend ? 'Ollama' : isS1Server ? 'SystemOne' : 'llama.cpp',
