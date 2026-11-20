@@ -101,6 +101,41 @@ body {
   -webkit-app-region: no-drag;
 }
 
+.top-filter {
+  width: 108px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(78, 66, 134, 0.22);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink-strong);
+  font-size: 10.5px;
+  outline: none;
+  user-select: text;
+}
+
+.top-filter::placeholder {
+  color: var(--ink-muted);
+}
+
+.top-filter:focus {
+  border-color: #4e4286;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.top-sort {
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(78, 66, 134, 0.22);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink-strong);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
 .micro-btn {
   border: none;
   background: rgba(78, 66, 134, 0.11);
@@ -346,7 +381,8 @@ body {
 
 .pane-grid.split-quad {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(210px, 1fr);
+  overflow-y: auto;
 }
 
 /* Individual Figma HUD Pane */

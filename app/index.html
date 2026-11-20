@@ -20,6 +20,17 @@
           <span id="agentCountBadge" class="count-badge">0 live</span>
         </div>
         <div class="topbar-actions">
+          <input
+            id="filterInput"
+            class="top-filter"
+            type="text"
+            placeholder="filter…"
+            aria-label="Filter agents"
+          />
+          <select id="sortSelect" class="top-sort" aria-label="Sort agents">
+            <option value="recent">Recent</option>
+            <option value="context">Largest Context</option>
+          </select>
           <button id="modeTopBtn" class="micro-btn" title="Toggle AUTO (live) / DEMO (video playback)">AUTO</button>
           <button id="pickFileBtn" class="micro-btn" title="Add transcript .jsonl">+ FILE</button>
           <button id="settingsBtn" class="micro-btn" title="HUD Settings">SET</button>
@@ -40,12 +51,10 @@
 
           <div class="side-section views-section">
             <div class="side-heading">
-              <span>CUSTOM VIEWS</span>
+              <span>VIEWS</span>
               <button id="quickSplitBtn" class="tiny-action" title="Split first two detected agents">⊞ split</button>
             </div>
-            <div id="viewList" class="side-list">
-              <div class="empty-views">Drag an agent onto the stage to create a split view tab</div>
-            </div>
+            <div id="viewList" class="side-list"></div>
           </div>
         </aside>
 

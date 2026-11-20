@@ -68,6 +68,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Isolate process discovery in `app/findAgents.js` as a clean wrapper over `ps aux`, `lsof -d cwd`, and Ollama's local `/api/ps` endpoint. Detect both live CLI agents (`agy`, `claude`, `codex`, `aider`, `openhands`) and active local model runners (`ollama run` paired with its backing `llama-server`, standalone `llama.cpp`, `mlx_lm`, `vllm`) while filtering out idle background daemons (`ollama serve`, `Ollama hidden`).
 - **Why:** Per Commandment 1 ([yo_commandments.MD](./yo_commandments.MD)), there is zero fallback to historical/closed transcripts on disk. `AGENTS (PS)` shows only genuinely running processes.
 
+### ADR-009: Preset Views (`All Agents`, `Local Only`) + Filter & Sort (`Recent` / `Largest Context`)
+- **Decision:** Provide two dynamic preset views in the left `VIEWS` section (`All Agents` — default view — and `Local Only` filtering `category === 'local_model'`), plus a compact top-right filter input and sort selector (`Recent` by `lastActiveMs`, `Largest Context` by latest turn `contextTokens` / `totalTokens`).
+- **Why:** Lets operators monitor every active agent at a glance, isolate local model runners, or immediately bubble the heaviest/most expensive contexts to the top without extra chrome.
+
 ---
 
 ## 4. Quick Verification Commands

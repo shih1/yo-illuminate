@@ -249,9 +249,18 @@ function scoreTranscriptFile(filePath, options = {}) {
       s1bState: 'not_done',
       callout: 'godspeed o7',
       tone: 'good',
-      metrics: { steps: 0, toolCalls: 0, errors: 0, repeatedCmds: 0, cacheHitPct: null, totalTokens: 0 },
+      lastActiveMs: Date.now(),
+      contextTokens: 0,
+      metrics: { steps: 0, toolCalls: 0, errors: 0, repeatedCmds: 0, cacheHitPct: null, totalTokens: 0, contextTokens: 0 },
       updatedAt: new Date().toISOString(),
     };
+  }
+
+  let fileMtimeMs = Date.now();
+  try {
+    fileMtimeMs = fs.statSync(filePath).mtimeMs;
+  } catch {
+    // keep now
   }
 
   const raw = fs.readFileSync(filePath, 'utf8');
@@ -278,6 +287,7 @@ function scoreTranscriptFile(filePath, options = {}) {
   let totalInput = 0;
   let totalCacheRead = 0;
   let totalOutput = 0;
+  let lastTurnContextTokens = 0;
   let lastCacheHitRate = null;
   let turnsSinceEdit = 0;
   let lastStepIndex = steps.length;
@@ -308,7 +318,10 @@ function scoreTranscriptFile(filePath, options = {}) {
       totalCacheRead += cache;
       totalOutput += out;
       const denom = inp + cache;
-      if (denom > 0) lastCacheHitRate = cache / denom;
+      if (denom > 0) {
+        lastCacheHitRate = cache / denom;
+        lastTurnContextTokens = denom;
+      }
     }
 
     // Claude Code usage fields
@@ -321,7 +334,10 @@ function scoreTranscriptFile(filePath, options = {}) {
       totalCacheRead += cache;
       totalOutput += out;
       const denom = inp + cache;
-      if (denom > 0) lastCacheHitRate = cache / denom;
+      if (denom > 0) {
+        lastCacheHitRate = cache / denom;
+        lastTurnContextTokens = denom;
+      }
     }
 
     // Antigravity USER_INPUT
@@ -490,12 +506,15 @@ function scoreTranscriptFile(filePath, options = {}) {
     s1bState,
     callout,
     tone,
+    lastActiveMs: fileMtimeMs,
+    contextTokens: lastTurnContextTokens,
     metrics: {
       steps: steps.length,
       toolCalls: toolNames.length,
       errors: errorCount,
       repeatedCmds,
       cacheHitPct: lastCacheHitRate !== null ? Math.round(lastCacheHitRate * 100) : null,
+      contextTokens: lastTurnContextTokens,
       totalTokens: totalInput + totalCacheRead + totalOutput,
     },
     updatedAt: new Date().toISOString(),
@@ -585,12 +604,15 @@ function scoreLocalModelProcess(proc) {
     s1bState: proc.cpuPct >= 5 ? 'generating' : 'idle',
     callout,
     tone,
+    lastActiveMs: proc.cpuPct >= 5 ? Date.now() : Date.now() - 5000,
+    contextTokens: proc.ctxSize || 0,
     metrics: {
       steps: 0,
       toolCalls: 0,
       errors: 0,
       repeatedCmds: 0,
       cacheHitPct: null,
+      contextTokens: proc.ctxSize || 0,
       totalTokens: 0,
       cpuPct: proc.cpuPct,
       memPct: proc.memPct,
