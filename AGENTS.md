@@ -26,7 +26,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 | `backend/` | Typed Go 1.25 backend daemon & `illuminate` CLI (`cmd/illuminate/`, `internal/{types,s1,agents,daemon}`) — single source of truth for OS process discovery, transcript parsing, `/v1/systemone` impulse probing, server lifecycle, model hot-swapper, and golden benchmarking |
 | `app/` | Thin multi-agent Electron HUD (`electron/` window & IPC bridge to Go daemon + `ui/{index.html,styles/,js/}`) |
 | `ml/` | Offline Python ML training, `CHECK:` data audit, `G1–G4` task-bootstrap gates, isotonic calibration & LoRA export |
-| `implementonium/` | Repo-local human-readable, editable counterpart to code (`README.md`, `scoring.md`, `hud.md`, `godspeed.md`) for async `doc <-> code` convergence |
+| `implementonium/` | Repo-local human-readable, editable behavioral mirror of live code (`README.md`, `discovery.md`, `scoring.md`, `s1-runtime.md`, `explainer.md`, `daemon-cli.md`, `hud.md`, `godspeed.md`) for async `doc <-> code` convergence |
 | `skills/` | Reusable agent skills (`godspeed/SKILL.md` autonomous handoff contract) |
 
 ---

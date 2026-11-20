@@ -1,13 +1,17 @@
-# HUD (`app/ui/js/meters.js`, `app/ui/js/stage.js`, `app/ui/styles/stage.css`)
+# HUD (`app/electron/`, `app/ui/`)
 
-## Continuous Confidence Spectrum
-- Composite confidence uses a smooth **HSL color ramp** directly from `P%` (`hue = P * 1.25`: `0% = red` → `50% = amber` → `100% = green`) — no discrete pass/fail gate or callout pill.
-- The `.callout-pill` is removed from agent panes for simplicity.
+## Behavior & Invariants
+- **Thin Electron shell:** `app/electron/` manages window lifecycle and IPC bridges to the Go daemon (`127.0.0.1:17171`); it owns no scoring or discovery logic.
+- **Window policy:** Defaults to `alwaysOnTop: false` and `allWorkspaces: false` (persisted in `~/.illuminate/hud-settings.json`, editable in `SET`).
+- **Sidebar & Views:**
+  - `VIEWS`: dynamic presets (`All Agents` default, `Local Only` filtering `category === 'local_model'`).
+  - `AGENTS (PS)`: live running processes only (empty when none are running), with top-right filter input and sort (`Recent` by `lastActiveMs`, `Largest Context` by latest turn tokens).
+  - `CUSTOM VIEWS`: dragging any agent onto the stage (`SPLIT LEFT` / `SPLIT RIGHT` / `SPLIT BELOW`) creates a multi-pane workspace tab (up to 4 panes) and smoothly widens the window.
+- **Continuous Confidence Spectrum (no callout pill):** Composite confidence uses a smooth HSL color ramp directly from `P%` (`hue = P * 1.25`: `0% = red` → `50% = amber` → `100% = green`). No discrete pass/fail gate or `.callout-pill` on agent panes.
+- **Confidence-vs-Context monitor + 8 components below:** Each live CLI agent pane renders an always-visible inline SVG curve (`Y = P%`, `X = context tokens` growth, with current `%`, delta, and token count), with all 8 probe components (`GOAL..GUES`) as compact bars directly below (flagging `CNFL >= 25%`).
+- **Topbar & overlays:** `AUTO`/`DEMO` mode toggle, clickable `S1` status pill (opens `S1 SERVER` telemetry + `MODELS` registry/hot-swapper), model quick-switcher dropdown, `SET` settings overlay, and per-pane `WHY?` overlay (shows live 8-channel breakdown + triggers on-demand System-2 LLM explanation).
 
-## Confidence-vs-Context Monitor + Components Below
-- Each live CLI agent pane shows an always-visible **Confidence vs. Context** inline SVG curve (`Y = P%`, `X = context tokens` growth, with current `%`, delta from previous point, and latest token count).
-- Directly below the composite curve, all **8 probe components** (`GOAL`, `PLAN`, `VRFY`, `CTX` ↑ and `AMBG`, `MISS`, `CNFL`, `GUES` ↓) are displayed as compact bars with their raw `%` values so you can see exactly which dimensions are pulling the geometric mean up or down.
-
-## 2-Pass PID-to-Transcript Matching (`backend/internal/agents/scorer.go`)
-- **Pass 1:** Match every live CLI process whose `RepoFromCWD` exactly matches an unclaimed transcript's `Repo`.
-- **Pass 2:** Assign remaining unclaimed transcripts to remaining processes (so an agent running in `~` never steals another agent's repo-matched transcript).
+## Knobs & Defaults
+- Poll interval: `1000ms`; loop warning threshold: `3`.
+- Max panes per custom split view: `4`.
+- Apple Silicon note: after fresh `npm install`, re-sign `app/node_modules/electron/dist/Electron.app` with `codesign --force --deep --sign -`.

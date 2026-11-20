@@ -1,18 +1,20 @@
-# Scoring (`backend/internal/s1/probes.go`, `backend/internal/agents/scorer.go`)
+# Scoring (`backend/internal/s1/probes.go`, `client.go`, `queue.go`, `backend/internal/agents/scorer.go`)
 
-## $N$-D Geometric Mean Composite
-- Each context maps to an $N$-dimensional point $\mathbf{r} \in [0, 1]^N$ (`impulse_8` → 8D).
-- **Signal channels** (`GOAL`, `PLAN`, `VRFY`, `CTX`): $r_i = \text{raw}_i$.
-- **Entropy channels** (`AMBG`, `MISS`, `CNFL`, `GUES`): inverted so low entropy = high readiness, $r_i = 1 - \text{raw}_i$.
-- Composite confidence is the order-invariant $N$-D **Geometric Mean** ($\text{Hypervolume}^{1/N}$):
-  $$P = \left(\prod_{i=1}^{N} r_i\right)^{1/N} = \exp\!\left(\frac{1}{N}\sum_{i=1}^{N}\ln r_i\right)$$
-  If any $r_i \le 0$, $P = 0$.
+## Behavior & Invariants
+- **Zero-output-token System-1 probing:** Sends bounded serialized context to local `POST /v1/systemone` (`output_tokens: 0`) in a single non-autoregressive forward pass.
+- **Honest states only (Commandment 1):** Never fall back to heuristic scores when S1 is probing, offline, or has no context—report `probing…`, `s1 offline`, or `no context` explicitly.
+- **$N$-D Geometric Mean composite:** Maps each probe bank (`impulse_8` → 8D) into $\mathbf{r} \in [0, 1]^N$:
+  - **Signal channels** (`+1`, e.g. `GOAL`, `PLAN`, `VRFY`, `CTX`): $r_i = \text{raw}_i$.
+  - **Entropy channels** (`-1`, e.g. `AMBG`, `MISS`, `CNFL`, `GUES`): inverted so low entropy = high readiness, $r_i = 1 - \text{raw}_i$.
+  - Order-invariant composite:
+    $$P = \left(\prod_{i=1}^{N} r_i\right)^{1/N} = \exp\!\left(\frac{1}{N}\sum_{i=1}^{N}\ln r_i\right)$$
+    Any $r_i \le 0 \Rightarrow P = 0$.
+- **Continuous spectrum (no hard gate):** No binary pass/fail gate for Godspeed—confidence rises continuously from `0%` to `100%`. The only explicit fault flag is `contradiction >= 0.25` (`CNFL`).
+- **S1 state framing:** `buildSystemOneState` separates **User Requirements & Decisions** (`U1..Uk`) from **Agent Activity** (whole-session files touched, turn-by-turn milestone spine, recent tool actions). Post-edit `Latest Agent Note` self-summaries are omitted once the agent has written files so premature prose cannot inflate S1.
+- **Coalescing single-worker queue:** Deduplicates evaluations by SHA-1 of serialized state; records `{turn, p, signal, entropy, contextTokens, stateChars}` into per-agent history whenever `stateHash` changes.
 
-## Continuous Spectrum (No Hard Gate)
-- There is **no binary pass/fail gate** for Godspeed — confidence improves continuously from `0%` to `100%`.
-- The only explicit fault flag is `contradiction >= 0.25` (`CNFL`), highlighted on the component row.
-
-## S1 State Framing
-- `buildSystemOneState` separates **User Requirements & Decisions** from **Agent Activity**.
-- Post-edit `Latest Agent Note` self-summaries are omitted when the agent has already written files, preventing confident agent prose after premature edits from inflating S1 confidence.
-- Each S1 evaluation records `{turn, p, signal, entropy, contextTokens, stateChars}` into per-agent history whenever `stateHash` changes.
+## Knobs & Defaults
+- Default probe bank: `impulse_8` (4 Signal + 4 Entropy). Alternates: `fast_5` (sub-2s), `coding_8` (pre-edit coding rubric).
+- `maxStateChars = 6400` runes (~1,600 tokens).
+- Queue limits: `offlineBackoffMs = 5000`, `maxHistoryPoints = 40`, `maxLatencySamples = 50`, `maxRecentProbes = 12`.
+- Contradiction fault threshold: `CNFL >= 0.25`.
