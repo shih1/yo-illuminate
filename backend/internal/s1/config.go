@@ -23,6 +23,7 @@ type Paths struct {
 	ModelsDir          string
 	SettingsPath       string
 	RegistryPath       string
+	CompletedTasksPath string
 	LogPath            string
 	LaunchAgentsDir    string
 	PlistPath          string
@@ -46,6 +47,7 @@ func initPaths() Paths {
 		ModelsDir:          filepath.Join(illum, "models"),
 		SettingsPath:       filepath.Join(illum, "hud-settings.json"),
 		RegistryPath:       filepath.Join(illum, "s1-models.json"),
+		CompletedTasksPath: filepath.Join(illum, "completed-tasks.jsonl"),
 		LogPath:            filepath.Join(illum, "s1-server.log"),
 		LaunchAgentsDir:    launchDir,
 		PlistPath:          filepath.Join(launchDir, LaunchdLabel+".plist"),

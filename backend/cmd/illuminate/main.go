@@ -2,17 +2,28 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"yo-illuminate/backend/internal/agents"
 	"yo-illuminate/backend/internal/daemon"
 	"yo-illuminate/backend/internal/s1"
+	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
 )
+
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ", ") }
+func (s *stringSliceFlag) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
 
 func printJSON(v any) {
 	b, _ := json.MarshalIndent(v, "", "  ")
@@ -61,6 +72,49 @@ func main() {
 
 	case "procs":
 		printJSON(agents.FindAgents())
+
+	case "complete":
+		fs := flag.NewFlagSet("complete", flag.ExitOnError)
+		title := fs.String("title", "", "Short title of the completed task (required)")
+		summary := fs.String("summary", "", "Summary of what was accomplished")
+		planPath := fs.String("plan", "", "Path to implementation_plan.md")
+		convID := fs.String("conversation", "", "Originating conversation ID")
+		transcript := fs.String("transcript", "", "Path to transcript_full.jsonl")
+		commit := fs.String("commit", "", "Git commit SHA or ref (defaults to HEAD)")
+		cwd := fs.String("cwd", "", "Repository working directory (defaults to current directory)")
+		repo := fs.String("repo", "", "Repository name override")
+		agentKind := fs.String("agent", "agy", "Agent kind (default: agy)")
+		status := fs.String("status", "completed", "Task status (default: completed)")
+		var verif stringSliceFlag
+		fs.Var(&verif, "verify", "Verification step/check (repeatable)")
+		_ = fs.Parse(args[1:])
+
+		rec, err := tasks.RecordCompleted(tasks.DefaultStorePath(), tasks.DefaultBrainDir(), tasks.RecordInput{
+			Title:          *title,
+			Summary:        *summary,
+			Status:         *status,
+			CWD:            *cwd,
+			Repo:           *repo,
+			PlanPath:       *planPath,
+			ConversationID: *convID,
+			TranscriptPath: *transcript,
+			AgentKind:      *agentKind,
+			Commit:         *commit,
+			Verification:   verif,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate complete error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(rec)
+
+	case "completed":
+		list, err := tasks.LoadCompleted(tasks.DefaultStorePath())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate completed error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(list)
 
 	case "models":
 		sub := "list"

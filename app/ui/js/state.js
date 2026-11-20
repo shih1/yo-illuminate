@@ -68,10 +68,11 @@
   const PRESET_VIEWS = [
     { id: 'preset:all', name: 'All Agents', sub: 'all live processes' },
     { id: 'preset:local', name: 'Local Only', sub: 'ollama / llama.cpp / s1' },
+    { id: 'preset:completed', name: 'Completed', sub: 'plan → session → commit' },
   ];
 
   const state = {
-    latestPayload: { mode: 'AUTO', agents: [], liveCount: 0, s1Server: null, settings: {} },
+    latestPayload: { mode: 'AUTO', agents: [], completedTasks: [], liveCount: 0, s1Server: null, settings: {} },
     selection: { type: 'view', id: 'preset:all' },
     customViews: [], // [{ id, name, layout: 'cols'|'rows', agentIds: [] }]
     nextViewCounter: 1,
@@ -80,6 +81,7 @@
     draggedAgentId: null,
     whyAgentId: null,
     whyExplainByAgent: new Map(), // agentId -> { loading, ok, question, response, model, latencyMs, error, stateSig }
+    expandedPlans: new Map(), // taskId -> { open, loading, ok, path, title, content, error }
     paneMeterView: new Map(), // agentId -> 'impulse' | 'series'
     s1Busy: false,
     s1PanelTab: 'telemetry', // 'telemetry' | 'models'

@@ -47,6 +47,11 @@ function registerHudIpc(ctx) {
     }
   });
 
+  ipcMain.handle('tasks:get-plan', async (_event, taskId) => {
+    const q = encodeURIComponent(String(taskId || ''));
+    return requestDaemon('GET', `/api/tasks/plan?id=${q}`);
+  });
+
   ipcMain.on('hud:close', () => {
     app.quit();
   });

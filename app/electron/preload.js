@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('illuminate', {
   removeS1Model: (modelId) => ipcRenderer.invoke('s1:remove-model', modelId),
   pickS1Gguf: (opts) => ipcRenderer.invoke('s1:pick-gguf', opts),
   explainWhy: (req) => ipcRenderer.invoke('s1:explain-why', req),
+  getTaskPlan: (taskId) => ipcRenderer.invoke('tasks:get-plan', taskId),
   closeApp: () => ipcRenderer.send('hud:close'),
 });

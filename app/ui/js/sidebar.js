@@ -8,9 +8,12 @@
     const agents = HUD.getFilteredSortedAgents();
     const activeIds = new Set(HUD.getActiveAgents().map((a) => a.id));
 
+    const completedCount = (state.latestPayload.completedTasks || []).length;
+
     const sig = JSON.stringify({
       sel: state.selection,
       f: state.filterText,
+      completedCount,
       views: state.customViews.map((v) => `${v.id}:${v.name}:${v.agentIds.join(',')}`),
       agents: agents.map((a) => [a.id, a.sidebarLabel, a.repo, a.contextTokens, a.pPercent, a.tone, a.s1Status]),
     });
@@ -80,12 +83,14 @@
 
     const presetHtml = PRESET_VIEWS.map((p) => {
       const isSelected = state.selection.type === 'view' && state.selection.id === p.id;
-      const count = p.id === 'preset:local' ? localCount : allCount;
+      const count =
+        p.id === 'preset:local' ? localCount : p.id === 'preset:completed' ? completedCount : allCount;
+      const icon = p.id === 'preset:completed' ? '✓' : '⊞';
       return `
         <div class="side-item ${isSelected ? 'active' : ''}" data-view-id="${esc(p.id)}">
           <div class="side-item-main">
             <div class="side-item-top">
-              <span class="side-title">⊞ ${esc(p.name)}</span>
+              <span class="side-title">${icon} ${esc(p.name)}</span>
             </div>
             <span class="side-sub">${esc(p.sub)}</span>
           </div>

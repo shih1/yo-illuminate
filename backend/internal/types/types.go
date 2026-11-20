@@ -348,14 +348,64 @@ type ProcessInfo struct {
 	RepoFromCWD     *string `json:"repoFromCwd,omitempty"`
 }
 
+// CompletedTaskAgent links a completed task to the originating agent session.
+type CompletedTaskAgent struct {
+	Kind           string `json:"kind"`
+	ConversationID string `json:"conversationId,omitempty"`
+	TranscriptPath string `json:"transcriptPath,omitempty"`
+}
+
+// CompletedTaskPlan links a completed task to its implementation plan markdown.
+type CompletedTaskPlan struct {
+	Path    string `json:"path,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Excerpt string `json:"excerpt,omitempty"`
+}
+
+// CompletedTaskGit captures the git commit and diff stats for a completed task.
+type CompletedTaskGit struct {
+	Branch       string `json:"branch,omitempty"`
+	Commit       string `json:"commit,omitempty"`
+	ShortSha     string `json:"shortSha,omitempty"`
+	FilesChanged int    `json:"filesChanged,omitempty"`
+	Insertions   int    `json:"insertions,omitempty"`
+	Deletions    int    `json:"deletions,omitempty"`
+}
+
+// CompletedTask is an append-only record stored in ~/.illuminate/completed-tasks.jsonl.
+type CompletedTask struct {
+	ID           string             `json:"id"`
+	CompletedAt  string             `json:"completedAt"`
+	Status       string             `json:"status"`
+	Repo         string             `json:"repo"`
+	CWD          string             `json:"cwd"`
+	Title        string             `json:"title"`
+	Summary      string             `json:"summary"`
+	Verification []string           `json:"verification"`
+	Agent        CompletedTaskAgent `json:"agent"`
+	Plan         CompletedTaskPlan  `json:"plan"`
+	Git          CompletedTaskGit   `json:"git"`
+}
+
+// CompletedTaskPlanResponse is returned by GET /api/tasks/plan?id=<taskId>.
+type CompletedTaskPlanResponse struct {
+	OK      bool   `json:"ok"`
+	TaskID  string `json:"taskId"`
+	Path    string `json:"path,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Content string `json:"content,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
 // HudStatePayload is the top-level state object pushed to the HUD on every poll.
 type HudStatePayload struct {
-	OK        bool                `json:"ok"`
-	Mode      string              `json:"mode"`
-	Agents    []AgentCard         `json:"agents"`
-	LiveCount int                 `json:"liveCount"`
-	S1Server  S1ServerBadgeStatus `json:"s1Server"`
-	S1Models  RegistrySnapshot    `json:"s1Models"`
-	Settings  Settings            `json:"settings"`
-	UpdatedAt string              `json:"updatedAt"`
+	OK             bool                `json:"ok"`
+	Mode           string              `json:"mode"`
+	Agents         []AgentCard         `json:"agents"`
+	CompletedTasks []CompletedTask     `json:"completedTasks"`
+	LiveCount      int                 `json:"liveCount"`
+	S1Server       S1ServerBadgeStatus `json:"s1Server"`
+	S1Models       RegistrySnapshot    `json:"s1Models"`
+	Settings       Settings            `json:"settings"`
+	UpdatedAt      string              `json:"updatedAt"`
 }

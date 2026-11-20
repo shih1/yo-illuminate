@@ -9,6 +9,7 @@ import (
 
 	"yo-illuminate/backend/internal/agents"
 	"yo-illuminate/backend/internal/s1"
+	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
 )
 
@@ -192,6 +193,11 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		activeEndpoint = s1.EffectiveDefaultS1URL()
 	}
 
+	completedTasks, _ := tasks.LoadCompleted(tasks.DefaultStorePath())
+	if completedTasks == nil {
+		completedTasks = []types.CompletedTask{}
+	}
+
 	if mode == "DEMO" {
 		demoAgents := agents.DemoAgentsTimeline[dIdx%len(agents.DemoAgentsTimeline)]
 		demoLat := int64(3620)
@@ -200,10 +206,11 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 			modelName = active.Name
 		}
 		return types.HudStatePayload{
-			OK:        true,
-			Mode:      "DEMO",
-			Agents:    demoAgents,
-			LiveCount: len(demoAgents),
+			OK:             true,
+			Mode:           "DEMO",
+			Agents:         demoAgents,
+			CompletedTasks: completedTasks,
+			LiveCount:      len(demoAgents),
 			S1Server: types.S1ServerBadgeStatus{
 				Status:          "online",
 				Running:         true,
@@ -240,14 +247,15 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	procTel := s1.GetTelemetry(mgrOpts)
 
 	return types.HudStatePayload{
-		OK:        true,
-		Mode:      "AUTO",
-		Agents:    disc.Agents,
-		LiveCount: disc.LiveCount,
-		S1Server:  mergeS1Status(disc.S1Server, procTel, active),
-		S1Models:  s1.GetRegistrySnapshot(disc.S1Proc, true),
-		Settings:  cfg,
-		UpdatedAt: disc.UpdatedAt,
+		OK:             true,
+		Mode:           "AUTO",
+		Agents:         disc.Agents,
+		CompletedTasks: completedTasks,
+		LiveCount:      disc.LiveCount,
+		S1Server:       mergeS1Status(disc.S1Server, procTel, active),
+		S1Models:       s1.GetRegistrySnapshot(disc.S1Proc, true),
+		Settings:       cfg,
+		UpdatedAt:      disc.UpdatedAt,
 	}
 }
 
@@ -496,6 +504,35 @@ func (s *Server) Handler() http.Handler {
 			Model:    payload.Settings.LLMModel,
 			Force:    body.Force,
 		}))
+	})
+
+	mux.HandleFunc("/api/tasks/completed", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var input tasks.RecordInput
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			rec, err := tasks.RecordCompleted(tasks.DefaultStorePath(), tasks.DefaultBrainDir(), input)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task": rec})
+			return
+		}
+		list, err := tasks.LoadCompleted(tasks.DefaultStorePath())
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tasks": list})
+	})
+
+	mux.HandleFunc("/api/tasks/plan", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		res := tasks.ReadTaskPlan(tasks.DefaultStorePath(), id)
+		writeJSON(w, http.StatusOK, res)
 	})
 
 	return mux

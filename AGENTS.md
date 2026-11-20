@@ -8,7 +8,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 
 0. **Obey [yo_commandments.MD](./yo_commandments.MD) first.** Simplicity is non-negotiable; never overengineer or add silent fallbacks.
 1. **Make decisive engineering & design choices autonomously.** Do not block on minor UX, naming, or implementation questions. Only escalate for irreversible external/commercial actions (billing launches, deleting repos, spending real money, rotating credentials).
-2. **Always commit & push clean backups.** After every working milestone (verified build/syntax/tests), commit to `main` and push to `origin` (`git@github.com:shih1/yo-illuminate.git`). Never leave large sets of unbacked-up code on disk. Never commit `node_modules/`, secrets, `.env`, or raw personal transcripts (`my_runs.jsonl`, `axes_cache.jsonl`).
+2. **Always commit & push clean backups, then log completion.** After every working milestone (verified build/syntax/tests), commit to `main`, push to `origin` (`git@github.com:shih1/yo-illuminate.git`), and record the completed task in Illuminate via `./backend/bin/illuminate complete --title "<title>" --summary "<summary>" [--plan "<path>"] [--conversation "<id>"] [--verify "<check>"]`. Never leave large sets of unbacked-up code on disk. Never commit `node_modules/`, secrets, `.env`, or raw personal transcripts (`my_runs.jsonl`, `axes_cache.jsonl`).
 3. **Keep specs synchronized.** Whenever a meaningful architecture, model, schema, or UX decision changes, record it in the **Design Decision Log** below and update [SPEC.md](./SPEC.md) + [spec.json](./spec.json) (validating `spec.json` with `python3 -m json.tool`).
 4. **Never fool ourselves on ML metrics.** Enforce strict `task_id` splitting (never row-level), zero post-run leakage in `S1-A`, and task-level bootstrap Gates (`G1–G4`) before LoRA fine-tuning. Calibration (**Brier score / ECE**) is the product claim, not raw AUROC.
 
@@ -23,7 +23,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 | `spec.json` | Machine-readable canonical twin of `SPEC.md` |
 | `VERIFICATION.md` | Phase 0–2 verification playbook & Go/No-Go sign-off checklist |
 | `AGENTS.md` | This file — autonomous rules & Architectural Decision Records (ADRs) |
-| `backend/` | Typed Go 1.25 backend daemon & `illuminate` CLI (`cmd/illuminate/`, `internal/{types,s1,agents,daemon}`) — single source of truth for OS process discovery, transcript parsing, `/v1/systemone` impulse probing, server lifecycle, model hot-swapper, and golden benchmarking |
+| `backend/` | Typed Go 1.25 backend daemon & `illuminate` CLI (`cmd/illuminate/`, `internal/{types,s1,agents,tasks,daemon}`) — single source of truth for OS process discovery, transcript parsing, `/v1/systemone` impulse probing, server lifecycle, model hot-swapper, and completed task traceability |
 | `app/` | Thin multi-agent Electron HUD (`electron/` window & IPC bridge to Go daemon + `ui/{index.html,styles/,js/}`) |
 | `ml/` | Offline Python ML training, `CHECK:` data audit, `G1–G4` task-bootstrap gates, isotonic calibration & LoRA export |
 | `implementonium/` | Repo-local human-readable, editable behavioral mirror of live code (`README.md`, `discovery.md`, `scoring.md`, `s1-runtime.md`, `explainer.md`, `daemon-cli.md`, `hud.md`, `godspeed.md`) for async `doc <-> code` convergence |
@@ -126,6 +126,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - **S1 State Framing & 2-Pass PID Matching (`backend/internal/agents/scorer.go`):** Separate `User Requirements` from `Agent Activity`, drop post-edit `Latest Agent Note` self-summaries so premature writes cannot inflate S1, and run 2-pass PID-to-transcript matching (exact `repo` matches first, unclaimed fallback second).
   - **Repo-Local `implementonium/` & `godspeed` Skill:** Create `implementonium/{README,scoring,hud,godspeed}.md` as the human-editable counterpart to code (async read-only convergence at human discretion), retire `tests/golden_contexts.json` + `tests/run_golden_s1.js`, and install `skills/godspeed/SKILL.md` (repo + global `~/.gemini/config/skills/` and `~/.claude/skills/`).
 - **Why:** Eliminates spoke-order dependence from 2D polygon projection, removes brittle pass/fail cliffs in favor of watching confidence rise continuously as context grows, and establishes human-editable prose (`implementonium/`) as the primary behavioral interface to code.
+
+### ADR-017: Completed Task Log & Plan-to-Commit Traceability (`backend/internal/tasks/`)
+- **Decision:** Store append-only completed task records in `~/.illuminate/completed-tasks.jsonl` capturing `id`, `completedAt`, `status`, `repo`, `cwd`, `title`, `summary`, `verification[]`, `agent{kind, conversationId, transcriptPath}`, `plan{path, title, excerpt}`, and `git{branch, commit, shortSha, filesChanged, insertions, deletions}`. Auto-capture git metadata from CWD and auto-detect `<brainDir>/<conversationId>/implementation_plan.md` + `transcript_full.jsonl` when not explicitly supplied. Expose via `illuminate complete` / `illuminate completed`, daemon `GET/POST /api/tasks/completed`, `GET /api/tasks/plan?id=<taskId>`, `completedTasks` in `/api/state`, and a `Completed` preset view in the HUD with inline `VIEW PLAN` rendering.
+- **Why:** Keeps `AGENTS (PS)` strictly live `ps aux` processes (Commandment 1) while giving operators a clean, traceable post-run log linking every completed commit back to its originating plan, session transcript, and verification checks.
 
 ---
 

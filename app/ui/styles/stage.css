@@ -505,3 +505,198 @@
   border-color: #4e4286;
   transform: scale(0.99);
 }
+
+/* Completed Task Log View */
+.pane-grid.completed-grid {
+  display: block;
+  overflow-y: auto;
+  padding: 12px 16px;
+}
+
+.completed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.completed-card {
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(78, 66, 134, 0.18);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.completed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.completed-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.completed-status {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(20, 158, 50, 0.14);
+  color: #117a29;
+  flex-shrink: 0;
+}
+
+.completed-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.completed-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.completed-repo {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: #4e4286;
+  background: rgba(78, 66, 134, 0.1);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.completed-time {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.completed-summary {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  user-select: text;
+}
+
+.trace-chain {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(78, 66, 134, 0.1);
+}
+
+.trace-node {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(235, 235, 240, 0.7);
+  border: 1px solid rgba(78, 66, 134, 0.12);
+  max-width: 240px;
+  min-width: 0;
+}
+
+.trace-node.trace-verify {
+  max-width: none;
+  flex: 1 1 160px;
+}
+
+.trace-k {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.trace-v {
+  font-size: 11px;
+  color: var(--ink-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.trace-muted {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.trace-arrow {
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.verify-chip {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(20, 158, 50, 0.12);
+  color: #117a29;
+}
+
+.plan-drawer {
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #16161b;
+  color: #e4e4ec;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-meta {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  color: rgba(255, 255, 255, 0.58);
+  word-break: break-all;
+  user-select: text;
+}
+
+.plan-markdown {
+  margin: 0;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  max-height: 280px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.plan-error {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  color: #ff6b6b;
+}
