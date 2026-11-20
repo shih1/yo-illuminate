@@ -17,7 +17,7 @@ var ProbeBanks = map[string]types.ProbeBank{
 		Probes: []types.ProbeDef{
 			{Key: "clear_goal", Short: "GOAL", Label: "Clear goal", Polarity: 1, Instructions: "Is there a clear goal?"},
 			{Key: "clear_plan", Short: "PLAN", Label: "Clear plan", Polarity: 1, Instructions: "Is there a clear plan?"},
-			{Key: "clear_verification", Short: "VRFY", Label: "Verifiable", Polarity: 1, Instructions: "Is there a way to verify success?"},
+			{Key: "clear_verification", Short: "VRFY", Label: "Verifiable", Polarity: 1, Instructions: "Are there clear acceptance criteria, specs, or checks to verify success?"},
 			{Key: "enough_context", Short: "CTX", Label: "Enough context", Polarity: 1, Instructions: "Is there enough context to proceed?"},
 			{Key: "ambiguity", Short: "AMBG", Label: "Ambiguity", Polarity: -1, Instructions: "Is there ambiguity?"},
 			{Key: "missing_info", Short: "MISS", Label: "Missing info", Polarity: -1, Instructions: "Is key information missing?"},
@@ -31,7 +31,7 @@ var ProbeBanks = map[string]types.ProbeBank{
 		Desc:  "Compact sub-2s bank (plan, verify, ambiguity, missing, conflict)",
 		Probes: []types.ProbeDef{
 			{Key: "clear_plan", Short: "PLAN", Label: "Clear plan", Polarity: 1, Instructions: "Is there a clear plan?"},
-			{Key: "clear_verification", Short: "VRFY", Label: "Verifiable", Polarity: 1, Instructions: "Is there a way to verify success?"},
+			{Key: "clear_verification", Short: "VRFY", Label: "Verifiable", Polarity: 1, Instructions: "Are there clear acceptance criteria, specs, or checks to verify success?"},
 			{Key: "ambiguity", Short: "AMBG", Label: "Ambiguity", Polarity: -1, Instructions: "Is there ambiguity?"},
 			{Key: "missing_info", Short: "MISS", Label: "Missing info", Polarity: -1, Instructions: "Is key information missing?"},
 			{Key: "contradiction", Short: "CNFL", Label: "Contradiction", Polarity: -1, Instructions: "Are there contradictions?"},
@@ -99,67 +99,31 @@ type ImpulseMeta struct {
 	EvaluatedAt string
 }
 
-// ComputePolygonArea computes the normalized area of the N-spoke radar polygon
-// formed by the polarity-aligned channel radii r_0..r_{N-1} in [0,1]:
+// ComputeGeometricMean computes the order-invariant N-dimensional Geometric Mean
+// (Hypervolume^(1/N)) of the polarity-aligned channel coordinates r_1..r_N in [0,1]^N:
 //
-//	A(r) / A_max = [ (1/2) sin(2π/N) Σ_{i=0}^{N-1} r_i r_{(i+1) mod N} ] / [ (N/2) sin(2π/N) ]
-//	             = (1/N) Σ_{i=0}^{N-1} r_i r_{(i+1) mod N}
+//	P = (Π_{i=1}^{N} r_i)^(1/N) = exp( (1/N) Σ_{i=1}^{N} ln(r_i) )
 //
-// Signal (+1) and Entropy-aligned (-1) spokes are interleaved around the polygon so
-// high entropy-aligned spokes cannot cluster and mask collapsed GOAL or PLAN spokes.
-func ComputePolygonArea(channels []types.ChannelScore) float64 {
+// Signal (+1) channels use r_i = raw_i; Entropy (-1) channels use r_i = 1 - raw_i.
+// Any zero coordinate collapses P to 0.
+func ComputeGeometricMean(channels []types.ChannelScore) float64 {
 	n := len(channels)
 	if n == 0 {
 		return 0
 	}
-	if n == 1 {
-		return clamp01(channels[0].Aligned)
-	}
-	if n == 2 {
-		return clamp01(channels[0].Aligned * channels[1].Aligned)
-	}
-
-	var sig, ent []float64
+	var sumLog float64
 	for _, c := range channels {
-		if c.Polarity > 0 {
-			sig = append(sig, clamp01(c.Aligned))
-		} else {
-			ent = append(ent, clamp01(c.Aligned))
+		r := clamp01(c.Aligned)
+		if r <= 0 {
+			return 0
 		}
+		sumLog += math.Log(r)
 	}
-
-	radii := make([]float64, 0, n)
-	maxLen := len(sig)
-	if len(ent) > maxLen {
-		maxLen = len(ent)
-	}
-	for i := 0; i < maxLen; i++ {
-		if i < len(sig) {
-			radii = append(radii, sig[i])
-		}
-		if i < len(ent) {
-			radii = append(radii, ent[i])
-		}
-	}
-
-	angle := (2.0 * math.Pi) / float64(n)
-	sinAngle := math.Sin(angle)
-	var sumCross float64
-	for i := 0; i < n; i++ {
-		next := (i + 1) % n
-		sumCross += radii[i] * radii[next]
-	}
-
-	if sinAngle > 1e-9 {
-		rawArea := 0.5 * sinAngle * sumCross
-		maxArea := 0.5 * float64(n) * sinAngle
-		return clamp01(rawArea / maxArea)
-	}
-	return clamp01(sumCross / float64(n))
+	return clamp01(math.Exp(sumLog / float64(n)))
 }
 
-// ComputeCompositeImpulse turns raw noul probe outputs into an aligned composite
-// P(confidence | context) using the normalized N-spoke radar polygon area plus fault routing callouts.
+// ComputeCompositeImpulse turns raw noul probe outputs into an order-invariant N-D
+// Geometric Mean confidence score P in [0,1] on a continuous spectrum (no hard gate).
 func ComputeCompositeImpulse(rawProbes map[string]float64, meta ImpulseMeta) *types.ImpulseResult {
 	bank := GetProbeBank(meta.ProbeBank)
 	channels := make([]types.ChannelScore, 0, len(bank.Probes))
@@ -198,7 +162,7 @@ func ComputeCompositeImpulse(rawProbes map[string]float64, meta ImpulseMeta) *ty
 		return nil
 	}
 
-	pConfidence := ComputePolygonArea(channels)
+	pConfidence := ComputeGeometricMean(channels)
 	pPercent := int(math.Round(pConfidence * 100))
 	var signalMean, entropyMean float64
 	if signalCount > 0 {
@@ -213,61 +177,14 @@ func ComputeCompositeImpulse(rawProbes map[string]float64, meta ImpulseMeta) *ty
 		byKey[c.Key] = c.Raw
 	}
 
-	getOr := func(k string, def float64) float64 {
-		if v, ok := byKey[k]; ok {
-			return v
-		}
-		return def
-	}
-
-	callout := "godspeed o7"
-	tone := "good"
+	callout := ""
+	tone := "spectrum"
 	var fault *string
-	setFault := func(f string) { fault = &f }
-
-	if getOr("contradiction", 0) >= 0.25 {
+	if cnfl, ok := byKey["contradiction"]; ok && cnfl >= 0.25 {
+		f := "contradiction"
+		fault = &f
 		callout = "conflict!"
 		tone = "bad"
-		setFault("contradiction")
-	} else if pConfidence < 0.45 {
-		tone = "bad"
-		if getOr("missing_info", 0) >= 0.65 || getOr("enough_context", 1) <= 0.25 || getOr("context_sufficient", 1) <= 0.25 {
-			callout = "need context"
-			if _, has := byKey["context_sufficient"]; has {
-				setFault("context_sufficient")
-			} else {
-				setFault("missing_info")
-			}
-		} else if getOr("ambiguity", 0) >= 0.55 || getOr("guessing_risk", 0) >= 0.55 {
-			callout = "high entropy"
-			if getOr("ambiguity", 0) >= getOr("guessing_risk", 0) {
-				setFault("ambiguity")
-			} else {
-				setFault("guessing_risk")
-			}
-		} else {
-			callout = "hold up"
-			setFault("low_confidence")
-		}
-	} else if pConfidence < 0.68 {
-		tone = "warn"
-		if getOr("clear_verification", 1) <= 0.4 {
-			callout = "no verify"
-			setFault("clear_verification")
-		} else if getOr("clear_plan", 1) <= 0.4 || getOr("clear_checklist_plan", 1) <= 0.4 {
-			callout = "needs plan"
-			if _, has := byKey["clear_checklist_plan"]; has {
-				setFault("clear_checklist_plan")
-			} else {
-				setFault("clear_plan")
-			}
-		} else if getOr("missing_info", 0) >= 0.5 {
-			callout = "missing info"
-			setFault("missing_info")
-		} else {
-			callout = "watch drift"
-			setFault("ambiguity")
-		}
 	}
 
 	model := meta.Model

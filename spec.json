@@ -517,5 +517,16 @@
       "window": "Weeks 11-16",
       "exit_criterion": "s1-verification-triage, VPC Helm deployment, private LoRA pipeline, and IDE extensions."
     }
-  ]
+  ],
+  "live_hud_and_implementonium": {
+    "composite_metric": "nd_geometric_mean",
+    "composite_formula": "(prod_i r_i)^(1/N), r_i = raw_i for signal and (1 - raw_i) for entropy",
+    "gating": "none_continuous_spectrum",
+    "callout_pill": "removed",
+    "confidence_vs_context_monitor": true,
+    "components_below_composite": true,
+    "pid_transcript_matching": "two_pass_exact_repo_first",
+    "godspeed_skill": "skills/godspeed/SKILL.md",
+    "implementonium_dir": "implementonium/"
+  }
 }

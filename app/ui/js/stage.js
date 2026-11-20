@@ -38,6 +38,8 @@
         a.metrics?.rssMb,
         a.impulse?.evaluatedAt,
         a.history?.length,
+        a.history?.length ? a.history[a.history.length - 1].p : null,
+        a.history?.length ? a.history[a.history.length - 1].contextTokens : null,
       ]),
     });
     if (!force && sig === lastStageSig) return;
@@ -107,6 +109,7 @@
                   <div class="meta-row"><dt>Implied Objective -</dt><dd title="${esc(a.impliedObjective)}">${esc(a.impliedObjective)}</dd></div>
                   <div class="meta-row"><dt>Role -</dt><dd>${esc(a.role)}</dd></div>
                 </dl>
+                ${a.category !== 'local_model' ? HUD.renderConfidenceContextMonitor(a) : ''}
               </div>
 
               <aside class="right-col">
@@ -118,7 +121,6 @@
                   ${isSeries ? HUD.renderTimeSeriesSvg(a) : HUD.renderCompositeImpulseMeter(a)}
                 </div>
                 <div class="gauge-label">${meterLabel}</div>
-                <div class="callout-pill tone-${esc(a.tone)}">${esc(a.callout)}</div>
                 <button class="mode-pill ${modeLabel === 'DEMO' ? 'is-demo' : ''}" data-toggle-mode="1">
                   ${esc(modeLabel)}
                 </button>

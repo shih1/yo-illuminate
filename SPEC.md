@@ -369,3 +369,11 @@ flowchart TD
 | **Phase 2: Unified S1 & Live Sidecar** | Weeks 4–6 | Train frozen-head -> LoRA `S1` (32-d projection); quantize for local execution; build first 2 live adapters (Claude Code + SWE-agent); launch `illuminate` CLI + `illuminate-mcp` + `my_runs.jsonl`. | `<150ms` local inference; 50+ dogfooded live runs logged. |
 | **Phase 3: Full S1 Family & Billing** | Weeks 7–10 | Ship free-label models (`s1-cache-hygiene`, `s1-loop-stall`, `s1-cost-forecaster`); launch hosted API, Stripe metered billing, Pro/Team tiers, and GitHub Action. | First paying Pro & Team customers; verified >80% gross margin. |
 | **Phase 4: Enterprise & Triage** | Weeks 11–16 | Launch `s1-verification-triage`, self-hosted VPC Helm chart, private LoRA training pipeline, IDE extensions. | Design-partner Enterprise deployments. |
+
+---
+
+## 7. Live Local HUD, `godspeed` Skill & `implementonium/`
+- **Composite Confidence:** Order-invariant $N$-D Geometric Mean ($\prod r_i^{1/N}$ over $[0,1]^N$, `aligned = 1 - raw` for entropy channels) displayed on a smooth HSL spectrum (`0% → 100%`, no hard pass/fail gate or callout pill).
+- **Confidence-vs-Context Monitor:** Always-visible inline SVG curve tracking composite confidence against context token growth, with all 8 probe components (`GOAL, PLAN, VRFY, CTX, AMBG, MISS, CNFL, GUES`) displayed directly below.
+- **`godspeed` Skill (`skills/godspeed/SKILL.md`):** Autonomous handoff trigger ("stop asking questions, make simplest sensible assumptions, execute end-to-end, report assumptions").
+- **`implementonium/`:** Repo-local human-readable, editable counterpart to code for async read-only convergence at human discretion (retiring `tests/golden_contexts.json`).

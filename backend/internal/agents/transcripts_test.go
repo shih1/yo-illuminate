@@ -53,14 +53,17 @@ func TestBuildSystemOneStateIncludesCompressedWholeContext(t *testing.T) {
 		"Second prompt: wire hot-swapper",
 		"Latest User Instruction (U3):",
 		"Third prompt: clean up code into folders",
-		"Session Files Touched: edited=[transcripts.go, explainer.go] | read=[probes.go, scorer.go]",
-		"Session Trajectory Digest:",
+		"Agent Activity — Files Touched: edited=[transcripts.go, explainer.go] | read=[probes.go, scorer.go]",
+		"Agent Activity — Trajectory Digest:",
 		"T1: [read probes.go]",
 		"T2: [edit transcripts.go]",
 	} {
 		if !strings.Contains(state, want) {
 			t.Fatalf("expected compressed full context to contain %q, got:\n%s", want, state)
 		}
+	}
+	if strings.Contains(state, "All checks passed.") {
+		t.Fatalf("expected post-edit LatestAssistantNote to be omitted, got:\n%s", state)
 	}
 }
 

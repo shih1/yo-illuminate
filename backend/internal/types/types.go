@@ -69,12 +69,14 @@ type ImpulseResult struct {
 	EvaluatedAt string             `json:"evaluatedAt"`
 }
 
-// HistoryPoint tracks turn-by-turn confidence for the A/B time-series SVG.
+// HistoryPoint tracks confidence as context grows for the Confidence-vs-Context monitor.
 type HistoryPoint struct {
-	Turn    int `json:"turn"`
-	P       int `json:"p"`
-	Signal  int `json:"signal"`
-	Entropy int `json:"entropy"`
+	Turn          int `json:"turn"`
+	P             int `json:"p"`
+	Signal        int `json:"signal"`
+	Entropy       int `json:"entropy"`
+	ContextTokens int `json:"contextTokens"`
+	StateChars    int `json:"stateChars"`
 }
 
 // ScoreBreakdown powers the WHY? overlay table.

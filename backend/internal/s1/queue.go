@@ -26,13 +26,14 @@ type cacheEntry struct {
 }
 
 type probeJob struct {
-	agentID   string
-	stateHash string
-	stateText string
-	endpoint  string
-	model     string
-	probeBank string
-	turnHint  int
+	agentID       string
+	stateHash     string
+	stateText     string
+	endpoint      string
+	model         string
+	probeBank     string
+	turnHint      int
+	contextTokens int
 }
 
 type LookupResult struct {
@@ -43,11 +44,12 @@ type LookupResult struct {
 }
 
 type LookupOptions struct {
-	Endpoint  string
-	Model     string
-	ModelID   string
-	ProbeBank string
-	TurnHint  int
+	Endpoint      string
+	Model         string
+	ModelID       string
+	ProbeBank     string
+	TurnHint      int
+	ContextTokens int
 }
 
 var (
@@ -345,18 +347,23 @@ func pumpQueue() {
 		}
 		sigPct := int(math.Round(res.SignalMean * 100))
 		entPct := int(math.Round(res.EntropyMean * 100))
+		stateChars := len([]rune(job.stateText))
 
-		if n := len(entry.history); n > 0 && entry.history[n-1].Turn == turnNum {
-			entry.history[n-1].P = res.PPercent
-			entry.history[n-1].Signal = sigPct
-			entry.history[n-1].Entropy = entPct
+		pt := types.HistoryPoint{
+			Turn:          turnNum,
+			P:             res.PPercent,
+			Signal:        sigPct,
+			Entropy:       entPct,
+			ContextTokens: job.contextTokens,
+			StateChars:    stateChars,
+		}
+		if n := len(entry.history); n > 0 &&
+			entry.history[n-1].Turn == turnNum &&
+			entry.history[n-1].ContextTokens == job.contextTokens &&
+			entry.history[n-1].StateChars == stateChars {
+			entry.history[n-1] = pt
 		} else {
-			entry.history = append(entry.history, types.HistoryPoint{
-				Turn:    turnNum,
-				P:       res.PPercent,
-				Signal:  sigPct,
-				Entropy: entPct,
-			})
+			entry.history = append(entry.history, pt)
 			if len(entry.history) > maxHistoryPoints {
 				entry.history = entry.history[1:]
 			}
@@ -425,13 +432,14 @@ func GetCachedImpulse(agentID, stateText string, opts LookupOptions) LookupResul
 			pendingOrder = append(pendingOrder, agentID)
 		}
 		pendingByAgent[agentID] = probeJob{
-			agentID:   agentID,
-			stateHash: stateHash,
-			stateText: cleanState,
-			endpoint:  endpoint,
-			model:     model,
-			probeBank: probeBank,
-			turnHint:  opts.TurnHint,
+			agentID:       agentID,
+			stateHash:     stateHash,
+			stateText:     cleanState,
+			endpoint:      endpoint,
+			model:         model,
+			probeBank:     probeBank,
+			turnHint:      opts.TurnHint,
+			contextTokens: opts.ContextTokens,
 		}
 		shouldPump = activeJob == nil
 	}

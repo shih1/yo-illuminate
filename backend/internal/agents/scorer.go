@@ -111,11 +111,14 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		return ""
 	}
 
-	parts := []string{fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo)}
+	parts := []string{
+		fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo),
+		"Evaluation Focus: Assess whether the user's requirements, plan, context, and acceptance criteria are complete enough for autonomous execution without further questions.",
+	}
 
-	// 1. Compressed Full Conversation Prompts (initial + intermediate history + latest instruction)
+	// 1. User Requirements & Decisions (initial + intermediate history + latest instruction)
 	if len(parsed.UserPrompts) == 1 {
-		parts = append(parts, "User Request (Compressed Full Context):\n"+CompressPrompt(rootPrompt, 1800))
+		parts = append(parts, "User Requirements & Decisions:\n"+CompressPrompt(rootPrompt, 1800))
 	} else {
 		parts = append(parts, "Initial User Request (U1):\n"+CompressPrompt(rootPrompt, 1100))
 		if len(parsed.UserPrompts) > 2 {
@@ -134,7 +137,7 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		parts = append(parts, fmt.Sprintf("Latest User Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 1400)))
 	}
 
-	// 2. Whole-Session File Footprint (all unique files edited & read across the run)
+	// 2. Agent Activity — Whole-Session File Footprint
 	if len(parsed.UniqueFilesWritten) > 0 || len(parsed.UniqueFilesRead) > 0 {
 		written := parsed.UniqueFilesWritten
 		if len(written) > 18 {
@@ -151,10 +154,10 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		if len(read) > 0 {
 			fpParts = append(fpParts, "read=["+strings.Join(read, ", ")+"]")
 		}
-		parts = append(parts, "Session Files Touched: "+strings.Join(fpParts, " | "))
+		parts = append(parts, "Agent Activity — Files Touched: "+strings.Join(fpParts, " | "))
 	}
 
-	// 3. Compressed Trajectory Spine across the whole session (Turn 1 .. Turn N)
+	// 3. Agent Activity — Compressed Trajectory Spine across the whole session (Turn 1 .. Turn N)
 	if len(parsed.TurnDigest) > 0 {
 		digest := parsed.TurnDigest
 		var shown []string
@@ -165,7 +168,7 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 			shown = append(shown, fmt.Sprintf("… (%d intermediate turns compressed) …", len(digest)-12))
 			shown = append(shown, digest[len(digest)-8:]...)
 		}
-		parts = append(parts, "Session Trajectory Digest:\n- "+strings.Join(shown, "\n- "))
+		parts = append(parts, "Agent Activity — Trajectory Digest:\n- "+strings.Join(shown, "\n- "))
 	}
 
 	// 4. Detailed Recent Actions
@@ -177,9 +180,9 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		parts = append(parts, "Recent Actions:\n- "+strings.Join(trace, "\n- "))
 	}
 
-	// 5. Latest Agent Note
-	if parsed.LatestAssistantNote != "" {
-		parts = append(parts, "Latest Agent Note:\n"+CompressPrompt(parsed.LatestAssistantNote, 600))
+	// 5. Latest Agent Note (only included pre-edit so confident post-edit self-summaries cannot inflate S1)
+	if parsed.LatestAssistantNote != "" && len(parsed.UniqueFilesWritten) == 0 {
+		parts = append(parts, "Latest Agent Plan/Note:\n"+CompressPrompt(parsed.LatestAssistantNote, 600))
 	}
 
 	cacheStr := "n/a"
@@ -367,11 +370,12 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 			turnHint = 1
 		}
 		lookup = s1.GetCachedImpulse(id, stateText, s1.LookupOptions{
-			Endpoint:  s1Endpoint,
-			Model:     s1Model,
-			ModelID:   s1ModelID,
-			ProbeBank: opts.S1ProbeBank,
-			TurnHint:  turnHint,
+			Endpoint:      s1Endpoint,
+			Model:         s1Model,
+			ModelID:       s1ModelID,
+			ProbeBank:     opts.S1ProbeBank,
+			TurnHint:      turnHint,
+			ContextTokens: parsed.LastTurnContextTokens,
 		})
 	}
 
@@ -700,39 +704,55 @@ func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
 		})
 	}
 
-	agents := make([]types.AgentCard, 0, len(liveProcs)+len(opts.PinnedFiles))
+	// 2-pass matching:
+	// Pass 1: exact RepoFromCWD == transcript.Repo matches first so a session in ~
+	// cannot steal a repo-matched process's transcript.
+	matchedTranscriptIdx := make([]int, len(liveProcs))
+	for i := range matchedTranscriptIdx {
+		matchedTranscriptIdx[i] = -1
+	}
+	for i := range liveProcs {
+		proc := liveProcs[i]
+		if proc.Category == "local_model" {
+			continue
+		}
+		if proc.RepoFromCWD != nil && *proc.RepoFromCWD != "" {
+			for idx := range previews {
+				if !previews[idx].claimed && previews[idx].meta.Kind == proc.Kind && previews[idx].preview.Repo == *proc.RepoFromCWD {
+					previews[idx].claimed = true
+					matchedTranscriptIdx[i] = idx
+					break
+				}
+			}
+		}
+	}
+	// Pass 2: assign remaining unclaimed transcripts to remaining CLI processes by kind.
+	for i := range liveProcs {
+		proc := liveProcs[i]
+		if proc.Category == "local_model" || matchedTranscriptIdx[i] != -1 {
+			continue
+		}
+		for idx := range previews {
+			if !previews[idx].claimed && previews[idx].meta.Kind == proc.Kind {
+				previews[idx].claimed = true
+				matchedTranscriptIdx[i] = idx
+				break
+			}
+		}
+	}
 
+	agents := make([]types.AgentCard, 0, len(liveProcs)+len(opts.PinnedFiles))
 	for i := range liveProcs {
 		proc := liveProcs[i]
 		if proc.Category == "local_model" {
 			agents = append(agents, ScoreLocalModelProcess(proc, opts))
 			continue
 		}
-
-		matchedIdx := -1
-		if proc.RepoFromCWD != nil && *proc.RepoFromCWD != "" {
-			for idx := range previews {
-				if !previews[idx].claimed && previews[idx].meta.Kind == proc.Kind && previews[idx].preview.Repo == *proc.RepoFromCWD {
-					matchedIdx = idx
-					break
-				}
-			}
-		}
-		if matchedIdx == -1 {
-			for idx := range previews {
-				if !previews[idx].claimed && previews[idx].meta.Kind == proc.Kind {
-					matchedIdx = idx
-					break
-				}
-			}
-		}
-
 		pOpts := opts
 		pOpts.Proc = &proc
 		pOpts.Kind = proc.Kind
-		if matchedIdx != -1 {
-			previews[matchedIdx].claimed = true
-			agents = append(agents, ScoreTranscriptFile(previews[matchedIdx].meta.FilePath, pOpts))
+		if idx := matchedTranscriptIdx[i]; idx != -1 {
+			agents = append(agents, ScoreTranscriptFile(previews[idx].meta.FilePath, pOpts))
 		} else {
 			agents = append(agents, ScoreTranscriptFile("", pOpts))
 		}

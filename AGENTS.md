@@ -26,7 +26,8 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 | `backend/` | Typed Go 1.25 backend daemon & `illuminate` CLI (`cmd/illuminate/`, `internal/{types,s1,agents,daemon}`) — single source of truth for OS process discovery, transcript parsing, `/v1/systemone` impulse probing, server lifecycle, model hot-swapper, and golden benchmarking |
 | `app/` | Thin multi-agent Electron HUD (`electron/` window & IPC bridge to Go daemon + `ui/{index.html,styles/,js/}`) |
 | `ml/` | Offline Python ML training, `CHECK:` data audit, `G1–G4` task-bootstrap gates, isotonic calibration & LoRA export |
-| `tests/` | Golden System One benchmark contexts (`golden_contexts.json`) & CLI runner (`run_golden_s1.js`) |
+| `implementonium/` | Repo-local human-readable, editable counterpart to code (`README.md`, `scoring.md`, `hud.md`, `godspeed.md`) for async `doc <-> code` convergence |
+| `skills/` | Reusable agent skills (`godspeed/SKILL.md` autonomous handoff contract) |
 
 ---
 
@@ -114,6 +115,17 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - **Compressed Full-Trajectory Context (`CompressPrompt` + `TurnDigest` in `backend/internal/agents/{transcripts,scorer}.go`):** Expand `maxStateChars` to `6,400` runes (~1,600 tokens, well inside Clef-Flash's `-ub 8192` window) and serialize the entire compressed session context: all user prompts (`U1..Uk` with CLI spinner/divider noise stripped and head+tail preservation), whole-session files read/edited, chronological turn-by-turn milestone spine (`T1..Tn`), detailed recent tool actions, and latest agent note.
   - **On-Demand System-2 LLM `WHY?` Explainer (`backend/internal/s1/explainer.go`, daemon `POST /api/s1/explain-why`, IPC `s1:explain-why`, CLI `illuminate why` / `npm run s1:why`):** Keep System 1 (`Clef-Flash` `/v1/systemone`, `output_tokens: 0`) strictly for continuous probability/vector scoring, and trigger an on-demand generative LLM call inside the `WHY?` overlay (defaulting to local Ollama `http://127.0.0.1:11434/api/chat` with `deepseek-coder:latest`) returning a `str` answer to **`"why is this context incomplete for a one shot execution?"`**.
 - **Why:** Prevents low-entropy probes from linearly masking missing goals/plans, gives both S1 and the LLM full-session visibility without blowing the token budget, and pairs 0-output-token System 1 scoring with human-readable System 2 gap diagnosis.
+
+### ADR-016: $N$-D Geometric Mean Continuous Spectrum, Confidence-vs-Context Monitor, `godspeed` Skill & `implementonium/`
+- **Decision:**
+  - **Order-Invariant $N$-D Geometric Mean (`ComputeGeometricMean` in `backend/internal/s1/probes.go`):** Replace 2D radar polygon area with the true $N$-dimensional Geometric Mean ($\text{Hypervolume}^{1/N}$) over $[0,1]^N$:
+    $$P = \left(\prod_{i=1}^{N} r_i\right)^{1/N} = \exp\!\left(\frac{1}{N}\sum_{i=1}^{N}\ln r_i\right)$$
+    where Signal channels (`GOAL, PLAN, VRFY, CTX`) use $r_i = \text{raw}_i$ and Entropy channels (`AMBG, MISS, CNFL, GUES`) use $r_i = 1 - \text{raw}_i$ (any $r_i \le 0 \Rightarrow P = 0$).
+  - **Continuous Spectrum, No Hard Gate & No Callout Pill:** Remove hard pass/fail gating and `.callout-pill` from agent panes; color the composite gauge and curve with a smooth HSL ramp (`0% red → 50% amber → 100% green`) and keep only `CNFL >= 25%` as an explicit fault highlight.
+  - **Always-Visible Confidence-vs-Context Monitor + 8 Components Below:** Extend `HistoryPoint` with `contextTokens` and `stateChars`, recording on every `stateHash` change. Render an inline `Confidence vs. Context` SVG curve with all 8 probe components (`GOAL..GUES`) directly below in `.left-col`.
+  - **S1 State Framing & 2-Pass PID Matching (`backend/internal/agents/scorer.go`):** Separate `User Requirements` from `Agent Activity`, drop post-edit `Latest Agent Note` self-summaries so premature writes cannot inflate S1, and run 2-pass PID-to-transcript matching (exact `repo` matches first, unclaimed fallback second).
+  - **Repo-Local `implementonium/` & `godspeed` Skill:** Create `implementonium/{README,scoring,hud,godspeed}.md` as the human-editable counterpart to code (async read-only convergence at human discretion), retire `tests/golden_contexts.json` + `tests/run_golden_s1.js`, and install `skills/godspeed/SKILL.md` (repo + global `~/.gemini/config/skills/` and `~/.claude/skills/`).
+- **Why:** Eliminates spoke-order dependence from 2D polygon projection, removes brittle pass/fail cliffs in favor of watching confidence rise continuously as context grows, and establishes human-editable prose (`implementonium/`) as the primary behavioral interface to code.
 
 ---
 
