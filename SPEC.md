@@ -308,12 +308,12 @@ class S1(nn.Module):
 
 ### 4.7 Live Runtime, Adapters & NFRs
 
-- **Live Local System One Impulse Engine (`app/systemOne.js` + `app/s1ServerManager.js`)**:
+- **Live Local System One Impulse Engine (`app/s1/`)**:
   - Uses local Cloudflare `Clef-Flash` (`ggml-org/Clef-Flash-GGUF:Q4_K_M`, Qwen3.5-9B Apache-2.0, `$0` local via `llama serve --port 8080 -b 8192 -ub 8192 --sleep-idle-seconds 60 --metrics`) on `POST /v1/systemone` (`output_tokens: 0`, single forward pass).
   - Fires an 8-probe orthogonal `noul` impulse bank (4 Signal ↑: `clear_goal`, `clear_plan`, `clear_verification`, `enough_context`; 4 Entropy ↓: `ambiguity`, `missing_info`, `contradiction`, `guessing_risk`) to compute composite $P(\text{confidence} \mid \text{context}) = \frac{1}{8}(\sum p_{\text{sig}} + \sum (1 - p_{\text{ent}}))$ plus per-channel fault routing (`conflict!`, `need context`, `high entropy`, `no verify`, `needs plan`).
   - Zero silent heuristic fallback: if local S1 is probing or offline, the HUD surfaces explicit `probing…` / `s1 offline` states.
-  - Managed directly inside the HUD (`S1` topbar pill → `START`/`STOP`/`RESTART`/`PING`, live process + `/metrics` + probe telemetry, log tail, and optional macOS LaunchAgent `com.illuminate.s1-server` for automatic launch at boot).
-  - Hot-swap S1 model workbench (`app/s1ModelRegistry.js`, `~/.illuminate/s1-models.json`): topbar quick-switcher and `MODELS` tab supporting 0ms instant hot-swap across probe banks (`impulse_8`, `fast_5`, `coding_8`) or external HTTP sidecars, managed `llama serve` reload for local `.gguf` / `--lora` / `-hf` checkpoints, auto-discovery from `~/.illuminate/models/`, and 1-click golden benchmark comparison (`~/.illuminate/s1-benchmarks.json`).
+  - Managed directly inside the HUD (`app/s1/server.js`, `S1` topbar pill → `START`/`STOP`/`RESTART`/`PING`, live process + `/metrics` + probe telemetry, log tail, and optional macOS LaunchAgent `com.illuminate.s1-server` for automatic launch at boot).
+  - Hot-swap S1 model workbench (`app/s1/models.js` + `app/s1/benchmark.js`, `~/.illuminate/s1-models.json`): topbar quick-switcher and `MODELS` tab supporting 0ms instant hot-swap across probe banks (`impulse_8`, `fast_5`, `coding_8`) or external HTTP sidecars, managed `llama serve` reload for local `.gguf` / `--lora` / `-hf` checkpoints, auto-discovery from `~/.illuminate/models/`, and 1-click golden benchmark comparison (`~/.illuminate/s1-benchmarks.json`).
 - **Adapter Layer ("The Real Work")**:
   - Live harnesses emit wildly different formats (JSONL session logs, OpenTelemetry traces, MCP tool logs, terminal PTY streams).
   - Each adapter implements a stateless parser `convert_to_schema(raw_transcript) -> NormalizedRun` plus incremental turn diffing so S1-B only encodes newly appended context.

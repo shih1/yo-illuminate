@@ -1,26 +1,21 @@
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
-const http = require('http');
-const https = require('https');
-const os = require('os');
 const path = require('path');
-const { runPsAux, classifyProcess } = require('./findAgents');
-const { DEFAULT_S1_URL } = require('./systemOne');
-
-const LAUNCHD_LABEL = 'com.illuminate.s1-server';
-const ILLUMINATE_DIR = path.join(os.homedir(), '.illuminate');
-const LOG_PATH = path.join(ILLUMINATE_DIR, 's1-server.log');
-const LAUNCH_AGENTS_DIR = path.join(os.homedir(), 'Library', 'LaunchAgents');
-const PLIST_PATH = path.join(LAUNCH_AGENTS_DIR, `${LAUNCHD_LABEL}.plist`);
-const HF_CLEF_SNAPSHOTS_DIR = path.join(
-  os.homedir(),
-  '.cache',
-  'huggingface',
-  'hub',
-  'models--ggml-org--Clef-Flash-GGUF',
-  'snapshots'
-);
-const DEFAULT_SLEEP_IDLE_SEC = 60;
+const { runPsAux, classifyProcess } = require('../agents/processes');
+const {
+  DEFAULT_S1_URL,
+  DEFAULT_SLEEP_IDLE_SEC,
+  LAUNCHD_LABEL,
+  ILLUMINATE_DIR,
+  LOG_PATH,
+  LAUNCH_AGENTS_DIR,
+  PLIST_PATH,
+  HF_CLEF_SNAPSHOTS_DIR,
+  parseEndpoint,
+  resolveLlamaBinary,
+  resolveModelPath,
+} = require('./config');
+const { checkHealth, fetchPrometheusMetrics } = require('./client');
 
 // In-memory lifecycle state for active Electron session
 const lifecycle = {
@@ -39,81 +34,18 @@ function xmlEsc(str) {
     .replace(/'/g, '&apos;');
 }
 
-function parseEndpoint(endpoint = DEFAULT_S1_URL) {
-  let url;
-  try {
-    url = new URL(endpoint || DEFAULT_S1_URL);
-  } catch {
-    url = new URL(DEFAULT_S1_URL);
-  }
-  const protocol = url.protocol === 'https:' ? 'https:' : 'http:';
-  const host = url.hostname || '127.0.0.1';
-  const port = Number(url.port) || (protocol === 'https:' ? 443 : 8080);
-  const baseUrl = `${protocol}//${host}:${port}`;
-  const isLocal = host === '127.0.0.1' || host === 'localhost' || host === '::1';
-  return { protocol, host, port, baseUrl, isLocal, endpoint: url.toString() };
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
-function resolveLlamaBinary(customPath) {
-  const candidates = [
-    customPath,
-    process.env.ILLUMINATE_LLAMA_BIN,
-    '/opt/homebrew/bin/llama',
-    '/usr/local/bin/llama',
-  ].filter(Boolean);
-
-  for (const p of candidates) {
-    try {
-      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
-    } catch {
-      // keep checking
-    }
-  }
-  return null;
-}
-
-function resolveModelPath(customPath) {
-  if (customPath) {
-    try {
-      if (fs.existsSync(customPath)) return customPath;
-    } catch {
-      // fall through
-    }
-  }
-  if (process.env.ILLUMINATE_S1_MODEL && fs.existsSync(process.env.ILLUMINATE_S1_MODEL)) {
-    return process.env.ILLUMINATE_S1_MODEL;
-  }
-  if (!fs.existsSync(HF_CLEF_SNAPSHOTS_DIR)) return null;
-
+function isPidAlive(pid) {
+  if (!pid || !Number.isFinite(pid)) return false;
   try {
-    const snapshots = fs
-      .readdirSync(HF_CLEF_SNAPSHOTS_DIR, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => {
-        const dir = path.join(HF_CLEF_SNAPSHOTS_DIR, d.name);
-        let mtimeMs = 0;
-        try {
-          mtimeMs = fs.statSync(dir).mtimeMs;
-        } catch {
-          // ignore
-        }
-        return { dir, mtimeMs };
-      })
-      .sort((a, b) => b.mtimeMs - a.mtimeMs);
-
-    for (const snap of snapshots) {
-      const preferred = path.join(snap.dir, 'Clef-Flash-Q4_K_M.gguf');
-      if (fs.existsSync(preferred)) return preferred;
-      const files = fs.readdirSync(snap.dir);
-      const anyGguf = files.find(
-        (f) => f.toLowerCase().endsWith('.gguf') && !f.toLowerCase().startsWith('mmproj-')
-      );
-      if (anyGguf) return path.join(snap.dir, anyGguf);
-    }
+    process.kill(pid, 0);
+    return true;
   } catch {
-    // ignore
+    return false;
   }
-  return null;
 }
 
 function buildServeArgs(options = {}) {
@@ -231,15 +163,13 @@ function runLaunchctl(args) {
 }
 
 function getLaunchAtBootState() {
-  const supported = process.platform === 'darwin';
-  if (!supported) {
+  if (process.platform !== 'darwin') {
     return { supported: false, enabled: false, loaded: false, launchdPid: null, plistPath: PLIST_PATH, label: LAUNCHD_LABEL };
   }
   const enabled = fs.existsSync(PLIST_PATH);
   let loaded = false;
   let launchdPid = null;
-  const serviceTarget = `${getGuiDomain()}/${LAUNCHD_LABEL}`;
-  const res = runLaunchctl(['print', serviceTarget]);
+  const res = runLaunchctl(['print', `${getGuiDomain()}/${LAUNCHD_LABEL}`]);
   if (res.ok) {
     loaded = true;
     const m = res.stdout.match(/\bpid\s*=\s*(\d+)/);
@@ -273,126 +203,6 @@ function findS1Process(endpoint = DEFAULT_S1_URL, preloadedRows = null) {
   return null;
 }
 
-function httpGetText(urlStr, timeoutMs = 800) {
-  return new Promise((resolve) => {
-    let url;
-    try {
-      url = new URL(urlStr);
-    } catch {
-      resolve({ ok: false, statusCode: 0, body: '', error: 'invalid url' });
-      return;
-    }
-    const client = url.protocol === 'https:' ? https : http;
-    const req = client.get(
-      {
-        hostname: url.hostname,
-        port: url.port || (url.protocol === 'https:' ? 443 : 80),
-        path: url.pathname + url.search,
-        timeout: timeoutMs,
-      },
-      (res) => {
-        let body = '';
-        res.on('data', (c) => {
-          body += c;
-        });
-        res.on('end', () => {
-          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, statusCode: res.statusCode, body, error: null });
-        });
-      }
-    );
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ ok: false, statusCode: 0, body: '', error: 'timeout' });
-    });
-    req.on('error', (err) => {
-      resolve({ ok: false, statusCode: 0, body: '', error: err.code || err.message || 'error' });
-    });
-  });
-}
-
-async function checkHealth(endpoint = DEFAULT_S1_URL, timeoutMs = 700) {
-  const ep = parseEndpoint(endpoint);
-  const res = await httpGetText(`${ep.baseUrl}/health`, timeoutMs);
-  if (res.statusCode === 200) {
-    let parsed = null;
-    try {
-      parsed = JSON.parse(res.body);
-    } catch {
-      // plain text ok
-    }
-    return {
-      reachable: true,
-      httpStatus: 200,
-      state: 'online',
-      statusText: parsed?.status || 'ok',
-      error: null,
-    };
-  }
-  if (res.statusCode === 503) {
-    let parsed = null;
-    try {
-      parsed = JSON.parse(res.body);
-    } catch {
-      // ignore
-    }
-    return {
-      reachable: true,
-      httpStatus: 503,
-      state: 'loading',
-      statusText: parsed?.error?.message || 'loading model',
-      error: null,
-    };
-  }
-  return {
-    reachable: false,
-    httpStatus: res.statusCode,
-    state: 'offline',
-    statusText: res.error || (res.statusCode ? `HTTP ${res.statusCode}` : 'unreachable'),
-    error: res.error || (res.statusCode ? `HTTP ${res.statusCode}` : 'unreachable'),
-  };
-}
-
-/**
- * Minimal zero-dependency Prometheus text parser for llama.cpp `/metrics`.
- */
-function parsePrometheusMetrics(text) {
-  const out = {};
-  if (!text) return out;
-  for (const rawLine of String(text).split('\n')) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    // metric_name{labels} value  OR  metric_name value
-    const m = line.match(/^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|NaN|[+-]?Inf)/);
-    if (!m) continue;
-    const key = m[1];
-    const val = Number(m[2]);
-    if (Number.isFinite(val)) {
-      out[key] = val;
-    }
-  }
-  return out;
-}
-
-async function fetchPrometheusMetrics(endpoint = DEFAULT_S1_URL, timeoutMs = 800) {
-  const ep = parseEndpoint(endpoint);
-  const res = await httpGetText(`${ep.baseUrl}/metrics`, timeoutMs);
-  if (!res.ok) {
-    return { available: false, reason: res.statusCode === 501 ? 'disabled (--metrics not set)' : res.error || `HTTP ${res.statusCode}` };
-  }
-  const raw = parsePrometheusMetrics(res.body);
-  return {
-    available: true,
-    promptTokensTotal: raw['llamacpp:prompt_tokens_total'] ?? null,
-    promptSecondsTotal: raw['llamacpp:prompt_seconds_total'] ?? null,
-    promptTokensPerSec: raw['llamacpp:prompt_tokens_seconds'] ?? null,
-    tokensPredictedTotal: raw['llamacpp:tokens_predicted_total'] ?? null,
-    requestsProcessing: raw['llamacpp:requests_processing'] ?? null,
-    requestsDeferred: raw['llamacpp:requests_deferred'] ?? null,
-    kvCacheUsageRatio: raw['llamacpp:kv_cache_usage_ratio'] ?? null,
-    kvCacheTokens: raw['llamacpp:kv_cache_tokens'] ?? null,
-  };
-}
-
 function readLogTail(maxLines = 24) {
   try {
     if (!fs.existsSync(LOG_PATH)) return [];
@@ -402,27 +212,13 @@ function readLogTail(maxLines = 24) {
     const buf = Buffer.alloc(bytesToRead);
     fs.readSync(fd, buf, 0, bytesToRead, Math.max(0, stat.size - bytesToRead));
     fs.closeSync(fd);
-    const lines = buf
+    return buf
       .toString('utf8')
       .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0);
-    return lines.slice(-maxLines);
+      .filter((l) => l.trim().length > 0)
+      .slice(-maxLines);
   } catch {
     return [];
-  }
-}
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-function isPidAlive(pid) {
-  if (!pid || !Number.isFinite(pid)) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -477,7 +273,6 @@ async function startServer(options = {}) {
     let watchedPid = null;
 
     if (bootState.supported && bootState.enabled) {
-      // Rewrite plist so any updated port / sleepIdleSeconds / modelPath are synced
       fs.mkdirSync(LAUNCH_AGENTS_DIR, { recursive: true });
       fs.writeFileSync(PLIST_PATH, buildLaunchdPlistXml(options), 'utf8');
       const domain = getGuiDomain();
@@ -485,13 +280,11 @@ async function startServer(options = {}) {
 
       runLaunchctl(['enable', target]);
       if (bootState.loaded) {
-        // Reload cleanly with synced plist
         runLaunchctl(['bootout', target]);
         await sleep(200);
       }
       const bootRes = runLaunchctl(['bootstrap', domain, PLIST_PATH]);
       if (!bootRes.ok) {
-        // Fallback to kickstart if already bootstrapped
         const kickRes = runLaunchctl(['kickstart', '-k', target]);
         if (!kickRes.ok) {
           throw new Error(`launchctl start failed: ${bootRes.stderr || kickRes.stderr}`);
@@ -500,8 +293,7 @@ async function startServer(options = {}) {
       lifecycle.startedAtMs = Date.now();
     } else {
       const logFd = fs.openSync(LOG_PATH, 'a');
-      const banner = `\n--- [Illuminate] Starting S1 server at ${new Date().toISOString()} ---\n`;
-      fs.writeSync(logFd, banner);
+      fs.writeSync(logFd, `\n--- [Illuminate] Starting S1 server at ${new Date().toISOString()} ---\n`);
       const child = spawn(llamaBin, args, {
         detached: true,
         stdio: ['ignore', logFd, logFd],
@@ -548,7 +340,6 @@ async function stopServer(options = {}) {
     if (lifecycle.managedPid && isPidAlive(lifecycle.managedPid)) pidsToStop.add(lifecycle.managedPid);
 
     if (bootState.supported && bootState.loaded && bootState.launchdPid) {
-      // SIGTERM via launchctl stops the process while preserving LaunchAgent for next boot (KeepAlive=false)
       runLaunchctl(['kill', 'SIGTERM', `${getGuiDomain()}/${LAUNCHD_LABEL}`]);
     }
 
@@ -560,15 +351,12 @@ async function stopServer(options = {}) {
       }
     }
 
-    // Wait up to 3.5s for clean shutdown
     const deadline = Date.now() + 3500;
     while (Date.now() < deadline) {
-      const stillAlive = [...pidsToStop].some(isPidAlive);
-      if (!stillAlive) break;
+      if (![...pidsToStop].some(isPidAlive)) break;
       await sleep(200);
     }
 
-    // Force kill any straggler
     for (const pid of pidsToStop) {
       if (isPidAlive(pid)) {
         try {
@@ -619,7 +407,6 @@ async function setLaunchAtBoot(enabled, options = {}) {
       fs.mkdirSync(LAUNCH_AGENTS_DIR, { recursive: true });
       const plistXml = buildLaunchdPlistXml(options);
 
-      // Hand over cleanly if an unmanaged server is already listening on the same port
       const existingProc = findS1Process(endpoint);
       const prevBoot = getLaunchAtBootState();
       if (prevBoot.loaded) {
@@ -637,18 +424,16 @@ async function setLaunchAtBoot(enabled, options = {}) {
       if (!bootRes.ok) {
         throw new Error(`launchctl bootstrap failed: ${bootRes.stderr}`);
       }
-      // Wait briefly for health so UI shows it coming online cleanly
       await waitForHealth(endpoint, 12000);
       return { ok: true, launchAtBoot: getLaunchAtBootState() };
-    } else {
-      // Unload and remove plist
-      runLaunchctl(['bootout', target]);
-      if (fs.existsSync(PLIST_PATH)) {
-        fs.unlinkSync(PLIST_PATH);
-      }
-      lifecycle.managedPid = null;
-      return { ok: true, launchAtBoot: getLaunchAtBootState() };
     }
+
+    runLaunchctl(['bootout', target]);
+    if (fs.existsSync(PLIST_PATH)) {
+      fs.unlinkSync(PLIST_PATH);
+    }
+    lifecycle.managedPid = null;
+    return { ok: true, launchAtBoot: getLaunchAtBootState() };
   } catch (err) {
     lifecycle.lastError = err.message || String(err);
     return { ok: false, error: lifecycle.lastError, launchAtBoot: getLaunchAtBootState() };
@@ -671,14 +456,12 @@ async function getTelemetry(options = {}) {
       ? Number(options.sleepIdleSeconds)
       : DEFAULT_SLEEP_IDLE_SEC;
 
-  // Only hit /health when process is running, transition is active, or explicitly requested
   const shouldCheckHealth =
     Boolean(proc) || Boolean(lifecycle.transition) || Boolean(options.checkHealth) || Boolean(options.includeMetrics);
   const health = shouldCheckHealth
     ? await checkHealth(endpoint, 600)
     : { reachable: false, httpStatus: 0, state: 'offline', statusText: 'stopped', error: null };
 
-  // Determine honest lifecycle state
   let serverStatus = 'offline';
   if (lifecycle.transition) {
     serverStatus = lifecycle.transition;
@@ -728,7 +511,7 @@ async function getTelemetry(options = {}) {
   };
 }
 
-// Allow direct CLI usage: `node app/s1ServerManager.js start|stop|restart|status|boot-on|boot-off`
+// CLI: `node s1/server.js start|stop|restart|status|boot-on|boot-off`
 if (require.main === module) {
   const cmd = process.argv[2] || 'status';
   (async () => {
@@ -749,20 +532,10 @@ if (require.main === module) {
 }
 
 module.exports = {
-  LAUNCHD_LABEL,
-  PLIST_PATH,
-  LOG_PATH,
-  DEFAULT_SLEEP_IDLE_SEC,
-  parseEndpoint,
-  resolveLlamaBinary,
-  resolveModelPath,
   buildServeArgs,
   buildLaunchdPlistXml,
   getLaunchAtBootState,
   findS1Process,
-  checkHealth,
-  parsePrometheusMetrics,
-  fetchPrometheusMetrics,
   readLogTail,
   startServer,
   stopServer,

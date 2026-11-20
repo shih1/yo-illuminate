@@ -1,15 +1,18 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { DEFAULT_S1_URL, DEFAULT_PROBE_BANK, PROBE_BANKS, probeSystemOne } = require('./systemOne');
-const s1Manager = require('./s1ServerManager');
-
-const ILLUMINATE_DIR = path.join(os.homedir(), '.illuminate');
-const MODELS_DIR = path.join(ILLUMINATE_DIR, 'models');
-const REGISTRY_PATH = path.join(ILLUMINATE_DIR, 's1-models.json');
-const BENCHMARKS_PATH = path.join(ILLUMINATE_DIR, 's1-benchmarks.json');
-const HF_HUB_DIR = path.join(os.homedir(), '.cache', 'huggingface', 'hub');
-const GOLDEN_CASES_PATH = path.join(__dirname, '..', 'tests', 'golden_contexts.json');
+const {
+  DEFAULT_S1_URL,
+  DEFAULT_SLEEP_IDLE_SEC,
+  ILLUMINATE_DIR,
+  MODELS_DIR,
+  REGISTRY_PATH,
+  HF_HUB_DIR,
+  parseEndpoint,
+  resolveModelPath,
+} = require('./config');
+const { DEFAULT_PROBE_BANK, PROBE_BANKS } = require('./probes');
+const server = require('./server');
+const { loadBenchmarks, runGoldenSuite } = require('./benchmark');
 
 function slugifyId(text) {
   return (
@@ -51,7 +54,6 @@ function discoverLocalGgufs() {
     }
   }
 
-  // 1. ~/.illuminate/models/*.gguf (and 1 level deep)
   if (fs.existsSync(MODELS_DIR)) {
     try {
       for (const entry of fs.readdirSync(MODELS_DIR, { withFileTypes: true })) {
@@ -71,7 +73,6 @@ function discoverLocalGgufs() {
     }
   }
 
-  // 2. ~/.cache/huggingface/hub/models--*/snapshots/*/*.gguf
   if (fs.existsSync(HF_HUB_DIR)) {
     try {
       for (const repoDir of fs.readdirSync(HF_HUB_DIR, { withFileTypes: true })) {
@@ -97,51 +98,23 @@ function discoverLocalGgufs() {
 }
 
 function buildDefaultModels() {
-  const defaultGguf = s1Manager.resolveModelPath();
+  const defaultGguf = resolveModelPath();
   if (!defaultGguf) return [];
+  const base = {
+    source: 'local_gguf',
+    modelPath: defaultGguf,
+    hfRepo: null,
+    loraPath: null,
+    endpoint: DEFAULT_S1_URL,
+    apiModel: 'clef-flash',
+    batchSize: 8192,
+    sleepIdleSeconds: DEFAULT_SLEEP_IDLE_SEC,
+    builtin: true,
+  };
   return [
-    {
-      id: 'clef-flash-8p',
-      name: 'Clef-Flash Q4 · 8-probe',
-      source: 'local_gguf',
-      modelPath: defaultGguf,
-      hfRepo: null,
-      loraPath: null,
-      endpoint: DEFAULT_S1_URL,
-      apiModel: 'clef-flash',
-      probeBank: 'impulse_8',
-      batchSize: 8192,
-      sleepIdleSeconds: s1Manager.DEFAULT_SLEEP_IDLE_SEC,
-      builtin: true,
-    },
-    {
-      id: 'clef-flash-fast5',
-      name: 'Clef-Flash Q4 · Fast 5-probe',
-      source: 'local_gguf',
-      modelPath: defaultGguf,
-      hfRepo: null,
-      loraPath: null,
-      endpoint: DEFAULT_S1_URL,
-      apiModel: 'clef-flash',
-      probeBank: 'fast_5',
-      batchSize: 8192,
-      sleepIdleSeconds: s1Manager.DEFAULT_SLEEP_IDLE_SEC,
-      builtin: true,
-    },
-    {
-      id: 'clef-flash-coding8',
-      name: 'Clef-Flash Q4 · Coding Gate',
-      source: 'local_gguf',
-      modelPath: defaultGguf,
-      hfRepo: null,
-      loraPath: null,
-      endpoint: DEFAULT_S1_URL,
-      apiModel: 'clef-flash',
-      probeBank: 'coding_8',
-      batchSize: 8192,
-      sleepIdleSeconds: s1Manager.DEFAULT_SLEEP_IDLE_SEC,
-      builtin: true,
-    },
+    { ...base, id: 'clef-flash-8p', name: 'Clef-Flash Q4 · 8-probe', probeBank: 'impulse_8' },
+    { ...base, id: 'clef-flash-fast5', name: 'Clef-Flash Q4 · Fast 5-probe', probeBank: 'fast_5' },
+    { ...base, id: 'clef-flash-coding8', name: 'Clef-Flash Q4 · Coding Gate', probeBank: 'coding_8' },
   ];
 }
 
@@ -169,9 +142,18 @@ function normalizeModel(raw) {
     sleepIdleSeconds:
       raw?.sleepIdleSeconds !== undefined && raw?.sleepIdleSeconds !== null
         ? Number(raw.sleepIdleSeconds)
-        : s1Manager.DEFAULT_SLEEP_IDLE_SEC,
+        : DEFAULT_SLEEP_IDLE_SEC,
     builtin: Boolean(raw?.builtin),
   };
+}
+
+function saveRegistry(state) {
+  try {
+    fs.mkdirSync(ILLUMINATE_DIR, { recursive: true });
+    fs.writeFileSync(REGISTRY_PATH, JSON.stringify(state, null, 2) + '\n', 'utf8');
+  } catch {
+    // non-fatal
+  }
 }
 
 function loadRegistry() {
@@ -179,20 +161,15 @@ function loadRegistry() {
   try {
     if (fs.existsSync(REGISTRY_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
-      if (Array.isArray(parsed.models)) {
-        saved = parsed;
-      }
+      if (Array.isArray(parsed.models)) saved = parsed;
     }
   } catch {
     // will re-seed below
   }
 
   let models = saved ? saved.models.map(normalizeModel) : buildDefaultModels();
-  if (models.length === 0) {
-    models = buildDefaultModels();
-  }
+  if (models.length === 0) models = buildDefaultModels();
 
-  // Merge any newly discovered local GGUF files not already registered
   const discovered = discoverLocalGgufs();
   const knownPaths = new Set(models.map((m) => m.modelPath).filter(Boolean));
   let dirty = !saved;
@@ -229,36 +206,6 @@ function loadRegistry() {
   return state;
 }
 
-function saveRegistry(state) {
-  try {
-    fs.mkdirSync(ILLUMINATE_DIR, { recursive: true });
-    fs.writeFileSync(REGISTRY_PATH, JSON.stringify(state, null, 2) + '\n', 'utf8');
-  } catch {
-    // non-fatal
-  }
-}
-
-function loadBenchmarks() {
-  try {
-    if (fs.existsSync(BENCHMARKS_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(BENCHMARKS_PATH, 'utf8'));
-      if (parsed && typeof parsed === 'object') return parsed;
-    }
-  } catch {
-    // ignore
-  }
-  return {};
-}
-
-function saveBenchmarks(map) {
-  try {
-    fs.mkdirSync(ILLUMINATE_DIR, { recursive: true });
-    fs.writeFileSync(BENCHMARKS_PATH, JSON.stringify(map, null, 2) + '\n', 'utf8');
-  } catch {
-    // non-fatal
-  }
-}
-
 function getActiveModel() {
   const reg = loadRegistry();
   return reg.models.find((m) => m.id === reg.activeId) || reg.models[0] || null;
@@ -285,9 +232,7 @@ function removeModel(modelId) {
   if (idx === -1) return { ok: false, error: `Model not found: ${modelId}` };
   if (reg.models.length <= 1) return { ok: false, error: 'Cannot remove the last remaining S1 model.' };
   reg.models.splice(idx, 1);
-  if (reg.activeId === modelId) {
-    reg.activeId = reg.models[0]?.id || null;
-  }
+  if (reg.activeId === modelId) reg.activeId = reg.models[0]?.id || null;
   saveRegistry(reg);
   return { ok: true, registry: reg };
 }
@@ -301,7 +246,7 @@ function classifySwapMode(targetModel, runningProc) {
   if (targetModel.source === 'external_http') return 'instant';
   if (!runningProc) return 'start';
 
-  const ep = s1Manager.parseEndpoint(targetModel.endpoint);
+  const ep = parseEndpoint(targetModel.endpoint);
   const runningCmd = String(runningProc.command || '');
   const samePort = (runningProc.port || 8080) === ep.port;
   const targetLora = targetModel.loraPath || '';
@@ -316,9 +261,7 @@ function classifySwapMode(targetModel, runningProc) {
     }
   }
   if (targetModel.source === 'hf_repo' && targetModel.hfRepo) {
-    if (runningCmd.includes(targetModel.hfRepo)) {
-      return 'instant';
-    }
+    if (runningCmd.includes(targetModel.hfRepo)) return 'instant';
   }
   return 'reload';
 }
@@ -334,7 +277,7 @@ function getModelManagerOptions(model, fallbackSleepSec) {
     sleepIdleSeconds:
       model.sleepIdleSeconds !== undefined && model.sleepIdleSeconds !== null
         ? Number(model.sleepIdleSeconds)
-        : fallbackSleepSec ?? s1Manager.DEFAULT_SLEEP_IDLE_SEC,
+        : fallbackSleepSec ?? DEFAULT_SLEEP_IDLE_SEC,
   };
 }
 
@@ -346,152 +289,48 @@ function getModelManagerOptions(model, fallbackSleepSec) {
 async function hotSwapModel(modelId, options = {}) {
   const reg = loadRegistry();
   const target = reg.models.find((m) => m.id === modelId);
-  if (!target) {
-    return { ok: false, error: `Unknown S1 model id: ${modelId}` };
-  }
+  if (!target) return { ok: false, error: `Unknown S1 model id: ${modelId}` };
 
-  const runningProc = s1Manager.findS1Process(target.endpoint);
+  const runningProc = server.findS1Process(target.endpoint);
   const swapMode = classifySwapMode(target, runningProc);
 
   reg.activeId = target.id;
   saveRegistry(reg);
 
-  const mgrOpts = getModelManagerOptions(target, options.sleepIdleSeconds);
-
   if (swapMode === 'instant') {
     return { ok: true, swapMode: 'instant', model: target, registry: reg };
   }
 
-  if (target.source === 'external_http') {
-    return { ok: true, swapMode: 'instant', model: target, registry: reg };
-  }
-
-  // Managed local_gguf or hf_repo: start or restart llama serve with the new model
+  const mgrOpts = getModelManagerOptions(target, options.sleepIdleSeconds);
   const srvRes =
     swapMode === 'start'
-      ? await s1Manager.startServer(mgrOpts)
-      : await s1Manager.restartServer(mgrOpts);
+      ? await server.startServer(mgrOpts)
+      : await server.restartServer(mgrOpts);
 
   if (!srvRes.ok) {
     return { ok: false, swapMode, error: srvRes.error || 'Failed to load model', model: target, registry: reg };
   }
-
   return { ok: true, swapMode, pid: srvRes.pid || null, model: target, registry: reg };
 }
 
-function checkGoldenExpectation(tc, res) {
-  const exp = tc.expect || {};
-  const failures = [];
-  if (typeof exp.minP === 'number' && res.pPercent < exp.minP) {
-    failures.push(`P ${res.pPercent}% < ${exp.minP}%`);
-  }
-  if (typeof exp.maxP === 'number' && res.pPercent > exp.maxP) {
-    failures.push(`P ${res.pPercent}% > ${exp.maxP}%`);
-  }
-  if (exp.tone && res.tone !== exp.tone) {
-    failures.push(`tone ${res.tone} != ${exp.tone}`);
-  }
-  if (exp.expectedCallout && res.probes.contradiction !== undefined && res.callout !== exp.expectedCallout) {
-    failures.push(`callout "${res.callout}" != "${exp.expectedCallout}"`);
-  }
-  if (
-    typeof exp.minContradiction === 'number' &&
-    res.probes.contradiction !== undefined &&
-    res.probes.contradiction < exp.minContradiction
-  ) {
-    failures.push(`cnfl ${res.probes.contradiction} < ${exp.minContradiction}`);
-  }
-  if (
-    typeof exp.maxContradiction === 'number' &&
-    res.probes.contradiction !== undefined &&
-    res.probes.contradiction > exp.maxContradiction
-  ) {
-    failures.push(`cnfl ${res.probes.contradiction} > ${exp.maxContradiction}`);
-  }
-  return failures;
-}
-
-/**
- * Runs the golden context evaluation suite (`tests/golden_contexts.json`) against the active model
- * and persists the summary to ~/.illuminate/s1-benchmarks.json for side-by-side comparison.
- */
 async function runGoldenBenchmark(modelId = null) {
   const reg = loadRegistry();
   const target = (modelId ? reg.models.find((m) => m.id === modelId) : getActiveModel()) || null;
-  if (!target) {
-    return { ok: false, error: 'No S1 model selected.' };
-  }
-  if (!fs.existsSync(GOLDEN_CASES_PATH)) {
-    return { ok: false, error: `Golden suite not found at ${GOLDEN_CASES_PATH}` };
-  }
-
-  const cases = JSON.parse(fs.readFileSync(GOLDEN_CASES_PATH, 'utf8'));
-  const results = [];
-  let passedCount = 0;
-  let totalLatency = 0;
-
-  for (const tc of cases) {
-    const res = await probeSystemOne(tc.state, {
-      endpoint: target.endpoint,
-      model: target.apiModel || 'clef-flash',
-      probeBank: target.probeBank || DEFAULT_PROBE_BANK,
-    });
-    const failures = checkGoldenExpectation(tc, res);
-    const passed = failures.length === 0;
-    if (passed) passedCount += 1;
-    totalLatency += res.latencyMs || 0;
-    results.push({
-      id: tc.id,
-      bucket: tc.bucket,
-      passed,
-      failures,
-      pPercent: res.pPercent,
-      tone: res.tone,
-      callout: res.callout,
-      latencyMs: res.latencyMs,
-      inputTokens: res.inputTokens,
-    });
-  }
-
-  const goldenCases = results.filter((r) => r.bucket === 'golden_complete');
-  const meanGoldenP =
-    goldenCases.length > 0
-      ? Math.round(goldenCases.reduce((acc, r) => acc + r.pPercent, 0) / goldenCases.length)
-      : null;
-
-  const summary = {
-    modelId: target.id,
-    modelName: target.name,
-    probeBank: target.probeBank,
-    ranAt: new Date().toISOString(),
-    passed: passedCount,
-    total: results.length,
-    avgLatencyMs: results.length > 0 ? Math.round(totalLatency / results.length) : null,
-    meanGoldenP,
-    cases: results,
-  };
-
-  const allBench = loadBenchmarks();
-  allBench[target.id] = summary;
-  saveBenchmarks(allBench);
-
-  return { ok: true, benchmark: summary, benchmarks: allBench };
+  if (!target) return { ok: false, error: 'No S1 model selected.' };
+  return runGoldenSuite(target, { persist: true });
 }
 
-function getRegistrySnapshot(runningProc = null) {
+function getRegistrySnapshot(runningProc = undefined) {
   const reg = loadRegistry();
   const benchmarks = loadBenchmarks();
-  const proc = runningProc !== undefined ? runningProc : s1Manager.findS1Process();
+  const proc = runningProc !== undefined ? runningProc : server.findS1Process();
   const models = reg.models.map((m) => ({
     ...m,
     isActive: m.id === reg.activeId,
     swapMode: classifySwapMode(m, proc),
     probeBankLabel: PROBE_BANKS[m.probeBank]?.label || m.probeBank,
     benchmark: benchmarks[m.id] || null,
-    existsOnDisk:
-      m.source === 'local_gguf'
-        ? Boolean(m.modelPath && fs.existsSync(m.modelPath))
-        : true,
+    existsOnDisk: m.source === 'local_gguf' ? Boolean(m.modelPath && fs.existsSync(m.modelPath)) : true,
   }));
 
   return {
@@ -509,7 +348,7 @@ function getRegistrySnapshot(runningProc = null) {
   };
 }
 
-// CLI support: `node app/s1ModelRegistry.js list|use <id>|bench [id]`
+// CLI: `node s1/models.js list|use <id>|bench [id]`
 if (require.main === module) {
   const [cmd, arg] = process.argv.slice(2);
   (async () => {
@@ -531,13 +370,9 @@ if (require.main === module) {
 }
 
 module.exports = {
-  MODELS_DIR,
-  REGISTRY_PATH,
-  BENCHMARKS_PATH,
   discoverLocalGgufs,
   loadRegistry,
   saveRegistry,
-  loadBenchmarks,
   getActiveModel,
   addModel,
   removeModel,

@@ -3,7 +3,7 @@ const http = require('http');
 const path = require('path');
 
 /**
- * findAgents subsystem — wrapper around `ps aux` + `lsof -d cwd` + Ollama `/api/ps`
+ * Live process discovery — wrapper around `ps aux` + `lsof -d cwd` + Ollama `/api/ps`.
  * Detects live coding-agent CLIs (agy, claude, codex, aider, openhands) and
  * active local LLM inference runners (ollama run / llama-server / llama-cli / mlx_lm / vllm).
  */
@@ -124,23 +124,19 @@ function classifyProcess(row) {
     return null;
   }
 
-  // 1. Antigravity CLI (`agy`)
   if (bin === 'agy') {
     if (cmdLower.includes('remote-control') || cmdLower.includes('mic-serve')) return null;
     return { category: 'cli_agent', kind: 'AGY', bin, ...row };
   }
 
-  // 2. Claude Code CLI (`claude`)
   if (bin === 'claude' && !cmdLower.includes('claude.app')) {
     return { category: 'cli_agent', kind: 'Claude', bin, ...row };
   }
 
-  // 3. Codex CLI (`codex`)
   if (bin === 'codex') {
     return { category: 'cli_agent', kind: 'Codex', bin, ...row };
   }
 
-  // 4. Aider / OpenHands
   if (bin === 'aider' || /\bpython[\d.]*\s+.*\baider\b/.test(cmdLower)) {
     return { category: 'cli_agent', kind: 'Aider', bin, ...row };
   }
@@ -148,7 +144,6 @@ function classifyProcess(row) {
     return { category: 'cli_agent', kind: 'OpenHands', bin, ...row };
   }
 
-  // 5. Ollama active client (`ollama run <model> [prompt]`)
   if (bin === 'ollama' && /\bollama\s+run\s+(\S+)(?:\s+(.*))?$/.test(cmd)) {
     const m = cmd.match(/\bollama\s+run\s+(\S+)(?:\s+(.*))?$/);
     return {
@@ -161,7 +156,6 @@ function classifyProcess(row) {
     };
   }
 
-  // 6. Active llama-server / llama-cli / llama serve (Ollama backend OR standalone llama.cpp!)
   if (bin === 'llama-server' || bin === 'llama-cli' || bin === 'llama') {
     const isOllamaBackend = cmdLower.includes('ollama.app') || cmdLower.includes('.ollama/models');
     const hfModel = extractFlag(cmd, '-hf') || extractFlag(cmd, '--hf-repo');
@@ -194,7 +188,6 @@ function classifyProcess(row) {
     };
   }
 
-  // 7. MLX / vLLM local inference servers
   if (/\b(mlx_lm\.server|mlx_lm\.generate|vllm\.entrypoints)\b/.test(cmdLower)) {
     const kind = cmdLower.includes('mlx') ? 'MLX' : 'vLLM';
     const modelName = extractFlag(cmd, '--model');
@@ -212,10 +205,6 @@ function classifyProcess(row) {
   return null;
 }
 
-/**
- * Main entry point: runs `ps aux` + `lsof` + optional Ollama `/api/ps`,
- * merges Ollama client + backend llama-server rows cleanly, and returns live processes.
- */
 async function findAgents() {
   const rawRows = runPsAux();
   const classified = rawRows.map(classifyProcess).filter(Boolean);
@@ -224,14 +213,12 @@ async function findAgents() {
   const modelClients = classified.filter((p) => p.category === 'local_model_client');
   const modelServers = classified.filter((p) => p.category === 'local_model_server');
 
-  // Enrich Ollama backends with `/api/ps` metadata (model tag, quant, size)
   const hasOllama = modelClients.length > 0 || modelServers.some((s) => s.isOllamaBackend);
   const ollamaPsModels = hasOllama ? await queryOllamaPs() : [];
 
   const localModels = [];
   const usedClients = new Set();
 
-  // Pair Ollama llama-server runners with their active `ollama run` client & `/api/ps` info
   for (let i = 0; i < modelServers.length; i++) {
     const srv = modelServers[i];
     let pairedClient = null;
@@ -263,7 +250,6 @@ async function findAgents() {
     });
   }
 
-  // Any standalone `ollama run` whose backend server hasn't spawned yet
   modelClients.forEach((cli, idx) => {
     if (usedClients.has(idx)) return;
     localModels.push({

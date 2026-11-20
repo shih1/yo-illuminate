@@ -1,0 +1,115 @@
+/* Shared Overlays: Settings & WHY? Breakdown */
+.overlay-panel {
+  position: absolute;
+  inset: 38px 18px 18px 212px;
+  background: rgba(235, 235, 240, 0.97);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(78, 66, 134, 0.24);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 10px 28px rgba(24, 24, 27, 0.2);
+  z-index: 30;
+}
+
+.overlay-panel.hidden {
+  display: none;
+}
+
+.overlay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(78, 66, 134, 0.14);
+  padding-bottom: 6px;
+}
+
+.overlay-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-strong);
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--ink-strong);
+}
+
+.setting-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #4e4286;
+  cursor: pointer;
+}
+
+.setting-row select,
+.setting-input {
+  background: #ffffff;
+  border: 1px solid rgba(78, 66, 134, 0.25);
+  border-radius: 6px;
+  color: var(--ink-strong);
+  font-size: 11.5px;
+  padding: 2px 6px;
+}
+
+.setting-input {
+  width: 220px;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  user-select: text;
+}
+
+.setting-hint {
+  margin-top: auto;
+  font-size: 10px;
+  color: var(--ink-muted);
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+}
+
+.why-body {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-strong);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.why-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+}
+
+.why-table th,
+.why-table td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid rgba(78, 66, 134, 0.12);
+}
+
+.why-table th {
+  font-size: 9.5px;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.why-table td.num,
+.why-table th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.why-table tr.is-fault td {
+  background: rgba(224, 62, 62, 0.12);
+  color: #9b1c1c;
+  font-weight: 700;
+}

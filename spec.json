@@ -397,8 +397,9 @@
       "entropy_probes": ["ambiguity", "missing_info", "contradiction", "guessing_risk"],
       "composite_formula": "mean(signal_probes + [1 - p for p in entropy_probes])",
       "server_lifecycle": {
-        "manager_module": "app/s1ServerManager.js",
-        "model_registry_module": "app/s1ModelRegistry.js",
+        "manager_module": "app/s1/server.js",
+        "model_registry_module": "app/s1/models.js",
+        "benchmark_module": "app/s1/benchmark.js",
         "probe_banks": ["impulse_8", "fast_5", "coding_8"],
         "model_sources": ["local_gguf", "hf_repo", "external_http"],
         "metrics_endpoint": "/metrics",
