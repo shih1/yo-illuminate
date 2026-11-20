@@ -22,11 +22,19 @@ type ProbeDef struct {
 	Instructions string `json:"instructions"`
 }
 
-// ProbeBank groups orthogonal noul probes.
+// ProbeGate defines an optional Stage-1 classifier prompt that must pass (>= Threshold)
+// before Stage-2 readiness probes execute.
+type ProbeGate struct {
+	Probe     ProbeDef `json:"probe"`
+	Threshold float64  `json:"threshold"`
+}
+
+// ProbeBank groups orthogonal noul probes (optionally gated by a Stage-1 classifier).
 type ProbeBank struct {
 	ID     string     `json:"id"`
 	Label  string     `json:"label"`
 	Desc   string     `json:"desc"`
+	Gate   *ProbeGate `json:"gate,omitempty"`
 	Probes []ProbeDef `json:"probes"`
 }
 
@@ -60,6 +68,9 @@ type ImpulseResult struct {
 	Channels    []ChannelScore     `json:"channels"`
 	Probes      map[string]float64 `json:"probes"`
 	ProbeBank   string             `json:"probeBank"`
+	Stage       int                `json:"stage,omitempty"`
+	GatePassed  *bool              `json:"gatePassed,omitempty"`
+	GateChannel *ChannelScore      `json:"gateChannel,omitempty"`
 	Callout     string             `json:"callout"`
 	Tone        string             `json:"tone"`
 	Fault       *string            `json:"fault"`

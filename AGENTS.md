@@ -131,6 +131,15 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Store append-only completed task records in `~/.illuminate/completed-tasks.jsonl` capturing `id`, `completedAt`, `status`, `repo`, `cwd`, `title`, `summary`, `verification[]`, `agent{kind, conversationId, transcriptPath}`, `plan{path, title, excerpt}`, and `git{branch, commit, shortSha, filesChanged, insertions, deletions}`. Auto-capture git metadata from CWD and auto-detect `<brainDir>/<conversationId>/implementation_plan.md` + `transcript_full.jsonl` when not explicitly supplied. Expose via `illuminate complete` / `illuminate completed`, daemon `GET/POST /api/tasks/completed`, `GET /api/tasks/plan?id=<taskId>`, `completedTasks` in `/api/state`, and a `Completed` preset view in the HUD with inline `VIEW PLAN` rendering.
 - **Why:** Keeps `AGENTS (PS)` strictly live `ps aux` processes (Commandment 1) while giving operators a clean, traceable post-run log linking every completed commit back to its originating plan, session transcript, and verification checks.
 
+### ADR-018: Staged System-1 Prompt Pipeline (`staged_cm`: Stage-1 Code-Monkey Gate → Stage-2 Unsupervised + Risk)
+- **Decision:** Replace the 8-probe `impulse_8` default with a 2-stage System-1 bank (`DefaultProbeBank = "staged_cm"` in `backend/internal/s1/probes.go` & `client.go`), dropping low-signal `clear_verification` (`VRFY`) and redundant probes:
+  - **Stage 1 Gate (`TASK`, threshold `0.50`):** `"Is this a concrete coding/implementation task (a code monkey task) rather than open-ended discussion or Q&A?"` — if `< 0.50`, short-circuit Stage 2, return `s1Status: "not_applicable"`, and skip adding a `HistoryPoint`.
+  - **Stage 2 Readiness (`UNSUP ↑`, `RISK ↓`):** runs only when Stage 1 passes (`>= 0.50`):
+    - `UNSUP` (`+1`): `"Is the agent confident in finishing the task unsupervised?"`
+    - `RISK` (`-1`): `"Would an agent have to guess, assume missing decisions, or resolve contradictions to proceed?"`
+    - Composite = 2D geometric mean $\sqrt{\text{UNSUP} \cdot (1 - \text{RISK})}$.
+- **Why:** Eliminates 8-probe noise and low-signal `VRFY`, stops non-coding Q&A/design chats from producing meaningless readiness scores, and keeps the Stage-2 readiness signal tight and calibrated with only 2 orthogonal moving parts.
+
 ---
 
 ## 4. Quick Verification Commands

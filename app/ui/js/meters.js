@@ -21,6 +21,9 @@
     const fault = agent.impulse?.fault || null;
     const isProbing = agent.s1Status === 'scoring';
 
+    const isGatedOut = agent.s1Status === 'not_applicable' || agent.impulse?.gatePassed === false;
+    const gateCh = agent.impulse?.gateChannel || null;
+
     if (channels.length === 0) {
       const emptyMsg =
         agent.s1Status === 'scoring'
@@ -43,8 +46,12 @@
       `;
     }
 
-    const signalRows = channels.filter((c) => c.polarity > 0);
-    const entropyRows = channels.filter((c) => c.polarity < 0);
+    const displayChannels =
+      !isGatedOut && gateCh && !channels.some((c) => c.key === gateCh.key)
+        ? [gateCh, ...channels]
+        : channels;
+    const signalRows = displayChannels.filter((c) => c.polarity > 0);
+    const entropyRows = displayChannels.filter((c) => c.polarity < 0);
 
     const renderChannelRow = (ch) => {
       const isFault = fault === ch.key || (ch.key === 'contradiction' && ch.raw >= 0.25);
@@ -60,19 +67,23 @@
     };
 
     const divider = signalRows.length > 0 && entropyRows.length > 0 ? '<div class="impulse-divider"></div>' : '';
-    const fillTop = spectrumColor(agent.pPercent);
-    const fillBot = spectrumColor(Math.max(0, agent.pPercent - 12), 0.85);
+    const fillTop = hasScore ? spectrumColor(agent.pPercent) : 'rgba(255,255,255,0.2)';
+    const fillBot = hasScore ? spectrumColor(Math.max(0, agent.pPercent - 12), 0.85) : 'rgba(255,255,255,0.1)';
+    const compTitle = isGatedOut
+      ? 'Stage 1 gate: not a code monkey task (Stage 2 skipped)'
+      : `N-D Geometric Mean P(conf) = ${pctLabel}`;
 
     return `
       <div class="impulse-meter">
-        <div class="impulse-composite" title="N-D Geometric Mean P(conf) = ${pctLabel}">
-          <div class="gauge-fill" style="height: ${pct}%; background: linear-gradient(180deg, ${fillTop} 0%, ${fillBot} 100%)"></div>
+        <div class="impulse-composite" title="${esc(compTitle)}">
+          <div class="gauge-fill ${hasScore ? '' : 'tone-none'}" style="height: ${hasScore ? pct : 0}%; background: linear-gradient(180deg, ${fillTop} 0%, ${fillBot} 100%)"></div>
           <span class="gauge-pct">${pctLabel}</span>
         </div>
         <div class="impulse-spectrum">
           ${signalRows.map(renderChannelRow).join('')}
           ${divider}
           ${entropyRows.map(renderChannelRow).join('')}
+          ${isGatedOut ? '<div class="impulse-empty-msg">non-code task</div>' : ''}
         </div>
       </div>
     `;
@@ -172,11 +183,13 @@
     let svgInner;
     if (!hasScore || pts.length === 0) {
       const msg =
-        agent.s1Status === 'scoring'
-          ? 'probing Clef-Flash…'
-          : agent.s1Status === 'offline'
-            ? 's1 offline (:8080)'
-            : 'waiting for context…';
+        agent.s1Status === 'not_applicable'
+          ? 'not a code monkey task (stage 1)'
+          : agent.s1Status === 'scoring'
+            ? 'probing Clef-Flash…'
+            : agent.s1Status === 'offline'
+              ? 's1 offline (:8080)'
+              : 'waiting for context…';
       svgInner = `<text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="8.5" font-family="SF Mono, monospace">${esc(msg)}</text>`;
     } else {
       const tokVals = pts.map((p) => p.contextTokens || 0);

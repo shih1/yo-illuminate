@@ -416,7 +416,7 @@
         name: picked.suggestedName,
         source: 'local_gguf',
         modelPath: picked.filePath,
-        probeBank: 'impulse_8',
+        probeBank: 'staged_cm',
       });
       if (res?.registry) state.s1ModelsState = res.registry;
       renderS1ModelSelect();

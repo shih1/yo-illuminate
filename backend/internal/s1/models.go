@@ -131,6 +131,18 @@ func buildDefaultModels() []types.ModelEntry {
 	ep := EffectiveDefaultS1URL()
 	return []types.ModelEntry{
 		{
+			ID:               "clef-flash-staged",
+			Name:             "Clef-Flash Q4 · Staged (1→2)",
+			Source:           "local_gguf",
+			ModelPath:        &mp,
+			Endpoint:         ep,
+			APIModel:         "clef-flash",
+			ProbeBank:        "staged_cm",
+			BatchSize:        8192,
+			SleepIdleSeconds: DefaultSleepIdleSec,
+			Builtin:          true,
+		},
+		{
 			ID:               "clef-flash-8p",
 			Name:             "Clef-Flash Q4 · 8-probe",
 			Source:           "local_gguf",

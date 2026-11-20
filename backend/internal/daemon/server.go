@@ -115,7 +115,7 @@ func mergeS1Status(probeStatus types.S1ServerBadgeStatus, procTel types.S1Teleme
 	out.RSSMb = procTel.RSSMb
 	out.Elapsed = procTel.Elapsed
 	out.LaunchAtBoot = procTel.LaunchAtBoot
-	out.ActiveProbeBank = "impulse_8"
+	out.ActiveProbeBank = s1.DefaultProbeBank
 	if active != nil {
 		id := active.ID
 		name := active.Name
@@ -172,7 +172,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	active := s1.GetActiveModel()
 	activeEndpoint := cfg.S1Endpoint
 	activeAPIModel := "clef-flash"
-	activeProbeBank := "impulse_8"
+	activeProbeBank := s1.DefaultProbeBank
 	var activeIDPtr, activeNamePtr *string
 	if active != nil {
 		if active.Endpoint != "" {
@@ -408,7 +408,7 @@ func (s *Server) Handler() http.Handler {
 		ep := s.settings.S1Endpoint
 		s.mu.Unlock()
 		model := "clef-flash"
-		bank := "impulse_8"
+		bank := s1.DefaultProbeBank
 		if active != nil {
 			if active.Endpoint != "" {
 				ep = active.Endpoint

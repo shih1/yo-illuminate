@@ -14,7 +14,13 @@
 - **Coalescing single-worker queue:** Deduplicates evaluations by SHA-1 of serialized state; records `{turn, p, signal, entropy, contextTokens, stateChars}` into per-agent history whenever `stateHash` changes.
 
 ## Knobs & Defaults
-- Default probe bank: `impulse_8` (4 Signal + 4 Entropy). Alternates: `fast_5` (sub-2s), `coding_8` (pre-edit coding rubric).
+- Default probe bank: `staged_cm` (**Staged Code-Monkey 1→2**):
+  - **Stage 1 gate (`TASK`, threshold `0.50`):** *"Is this a concrete coding/implementation task (a code monkey task) rather than open-ended discussion or Q&A?"* If `< 0.50`, Stage 2 is skipped (`s1Status: "not_applicable"`, `callout: "non-code"`, no history point added).
+  - **Stage 2 readiness (only when Stage 1 `>= 0.50`):**
+    - `UNSUP` (`+1`): *"Is the agent confident in finishing the task unsupervised?"*
+    - `RISK` (`-1`): *"Would an agent have to guess, assume missing decisions, or resolve contradictions to proceed?"*
+    - Composite = 2D geometric mean $\sqrt{\text{UNSUP} \cdot (1 - \text{RISK})}$.
+- Legacy/alternate probe banks: `impulse_8` (4 Signal + 4 Entropy), `fast_5`, `coding_8`.
 - `maxStateChars = 6400` runes (~1,600 tokens).
 - Queue limits: `offlineBackoffMs = 5000`, `maxHistoryPoints = 40`, `maxLatencySamples = 50`, `maxRecentProbes = 12`.
 - Contradiction fault threshold: `CNFL >= 0.25`.

@@ -45,7 +45,66 @@ type s1ResponsePayload struct {
 	} `json:"usage"`
 }
 
-// ProbeSystemOne executes a single forward-pass POST to /v1/systemone.
+func runNoulRequest(endpoint, model, stateText string, probes []types.ProbeDef, timeout time.Duration) (map[string]float64, string, *int, int64, error) {
+	questions := make(map[string]noulQuestion, len(probes))
+	for _, p := range probes {
+		questions[p.Key] = noulQuestion{Type: "noul", Instructions: p.Instructions}
+	}
+
+	bodyBytes, err := json.Marshal(s1RequestPayload{
+		Model:     model,
+		State:     stateText,
+		Questions: questions,
+	})
+	if err != nil {
+		return nil, "", nil, 0, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, "", nil, 0, fmt.Errorf("invalid S1 endpoint %s: %w", endpoint, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: timeout}
+	t0 := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, "", nil, 0, err
+	}
+	defer resp.Body.Close()
+
+	latMs := time.Since(t0).Milliseconds()
+	rawBody, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		snippet := string(rawBody)
+		if len(snippet) > 180 {
+			snippet = snippet[:180]
+		}
+		return nil, "", nil, latMs, fmt.Errorf("S1 HTTP %d: %s", resp.StatusCode, snippet)
+	}
+
+	var parsed s1ResponsePayload
+	if err := json.Unmarshal(rawBody, &parsed); err != nil {
+		return nil, "", nil, latMs, fmt.Errorf("S1 JSON parse error: %w", err)
+	}
+
+	rawProbes := make(map[string]float64, len(probes))
+	for _, def := range probes {
+		if ans, ok := parsed.Answers[def.Key]; ok && ans.Noul != nil {
+			rawProbes[def.Key] = *ans.Noul
+		}
+	}
+
+	respModel := parsed.Model
+	if respModel == "" {
+		respModel = model
+	}
+	return rawProbes, respModel, parsed.Usage.InputTokens, latMs, nil
+}
+
+// ProbeSystemOne executes POST /v1/systemone (staged when bank.Gate != nil).
 func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, error) {
 	endpoint := strings.TrimSpace(opts.Endpoint)
 	if endpoint == "" {
@@ -61,65 +120,72 @@ func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, 
 	}
 
 	bank := GetProbeBank(opts.ProbeBank)
-	questions := make(map[string]noulQuestion, len(bank.Probes))
-	for _, p := range bank.Probes {
-		questions[p.Key] = noulQuestion{Type: "noul", Instructions: p.Instructions}
+
+	if bank.Gate != nil {
+		gateRawMap, respModel, tok1, lat1, err := runNoulRequest(endpoint, model, stateText, []types.ProbeDef{bank.Gate.Probe}, timeout)
+		if err != nil {
+			return nil, err
+		}
+		gateVal, ok := gateRawMap[bank.Gate.Probe.Key]
+		if !ok || math.IsNaN(gateVal) || math.IsInf(gateVal, 0) {
+			return nil, fmt.Errorf("S1 returned no valid stage-1 gate answer")
+		}
+		if gateVal < bank.Gate.Threshold {
+			return ComputeStagedGateStopped(bank, gateVal, ImpulseMeta{
+				Model:       respModel,
+				ProbeBank:   bank.ID,
+				InputTokens: tok1,
+				LatencyMs:   &lat1,
+				EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
+			}), nil
+		}
+
+		stage2Raw, respModel2, tok2, lat2, err := runNoulRequest(endpoint, model, stateText, bank.Probes, timeout)
+		if err != nil {
+			return nil, err
+		}
+		totalLat := lat1 + lat2
+		var totalTok *int
+		if tok1 != nil || tok2 != nil {
+			sum := 0
+			if tok1 != nil {
+				sum += *tok1
+			}
+			if tok2 != nil {
+				sum += *tok2
+			}
+			totalTok = &sum
+		}
+		if respModel2 != "" {
+			respModel = respModel2
+		}
+		res := ComputeCompositeImpulse(stage2Raw, ImpulseMeta{
+			Model:       respModel,
+			ProbeBank:   bank.ID,
+			InputTokens: totalTok,
+			LatencyMs:   &totalLat,
+			EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
+		})
+		if res == nil {
+			return nil, fmt.Errorf("S1 returned no valid stage-2 probe answers")
+		}
+		gateCh := BuildChannelScore(bank.Gate.Probe, gateVal)
+		passed := true
+		res.Stage = 2
+		res.GatePassed = &passed
+		res.GateChannel = &gateCh
+		res.Probes[gateCh.Key] = gateCh.Raw
+		return res, nil
 	}
 
-	bodyBytes, err := json.Marshal(s1RequestPayload{
-		Model:     model,
-		State:     stateText,
-		Questions: questions,
-	})
+	rawProbes, respModel, inTok, latMs, err := runNoulRequest(endpoint, model, stateText, bank.Probes, timeout)
 	if err != nil {
 		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, fmt.Errorf("invalid S1 endpoint %s: %w", endpoint, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: timeout}
-	t0 := time.Now()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	latMs := time.Since(t0).Milliseconds()
-	rawBody, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := string(rawBody)
-		if len(snippet) > 180 {
-			snippet = snippet[:180]
-		}
-		return nil, fmt.Errorf("S1 HTTP %d: %s", resp.StatusCode, snippet)
-	}
-
-	var parsed s1ResponsePayload
-	if err := json.Unmarshal(rawBody, &parsed); err != nil {
-		return nil, fmt.Errorf("S1 JSON parse error: %w", err)
-	}
-
-	rawProbes := make(map[string]float64, len(bank.Probes))
-	for _, def := range bank.Probes {
-		if ans, ok := parsed.Answers[def.Key]; ok && ans.Noul != nil {
-			rawProbes[def.Key] = *ans.Noul
-		}
-	}
-
-	respModel := parsed.Model
-	if respModel == "" {
-		respModel = model
 	}
 	res := ComputeCompositeImpulse(rawProbes, ImpulseMeta{
 		Model:       respModel,
 		ProbeBank:   bank.ID,
-		InputTokens: parsed.Usage.InputTokens,
+		InputTokens: inTok,
 		LatencyMs:   &latMs,
 		EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
 	})

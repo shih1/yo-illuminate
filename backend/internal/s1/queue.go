@@ -341,31 +341,34 @@ func pumpQueue() {
 		entry.lastHash = job.stateHash
 		entry.lastResult = res
 
-		turnNum := job.turnHint
-		if turnNum <= 0 {
-			turnNum = len(entry.history) + 1
-		}
-		sigPct := int(math.Round(res.SignalMean * 100))
-		entPct := int(math.Round(res.EntropyMean * 100))
-		stateChars := len([]rune(job.stateText))
+		// Only record into the Confidence-vs-Context curve when Stage 2 scored (or bank is non-staged).
+		if res.GatePassed == nil || *res.GatePassed {
+			turnNum := job.turnHint
+			if turnNum <= 0 {
+				turnNum = len(entry.history) + 1
+			}
+			sigPct := int(math.Round(res.SignalMean * 100))
+			entPct := int(math.Round(res.EntropyMean * 100))
+			stateChars := len([]rune(job.stateText))
 
-		pt := types.HistoryPoint{
-			Turn:          turnNum,
-			P:             res.PPercent,
-			Signal:        sigPct,
-			Entropy:       entPct,
-			ContextTokens: job.contextTokens,
-			StateChars:    stateChars,
-		}
-		if n := len(entry.history); n > 0 &&
-			entry.history[n-1].Turn == turnNum &&
-			entry.history[n-1].ContextTokens == job.contextTokens &&
-			entry.history[n-1].StateChars == stateChars {
-			entry.history[n-1] = pt
-		} else {
-			entry.history = append(entry.history, pt)
-			if len(entry.history) > maxHistoryPoints {
-				entry.history = entry.history[1:]
+			pt := types.HistoryPoint{
+				Turn:          turnNum,
+				P:             res.PPercent,
+				Signal:        sigPct,
+				Entropy:       entPct,
+				ContextTokens: job.contextTokens,
+				StateChars:    stateChars,
+			}
+			if n := len(entry.history); n > 0 &&
+				entry.history[n-1].Turn == turnNum &&
+				entry.history[n-1].ContextTokens == job.contextTokens &&
+				entry.history[n-1].StateChars == stateChars {
+				entry.history[n-1] = pt
+			} else {
+				entry.history = append(entry.history, pt)
+				if len(entry.history) > maxHistoryPoints {
+					entry.history = entry.history[1:]
+				}
 			}
 		}
 		activeJob = nil

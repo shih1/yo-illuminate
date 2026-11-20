@@ -7,9 +7,40 @@ import (
 	"yo-illuminate/backend/internal/types"
 )
 
-const DefaultProbeBank = "impulse_8"
+const DefaultProbeBank = "staged_cm"
 
 var ProbeBanks = map[string]types.ProbeBank{
+	"staged_cm": {
+		ID:    "staged_cm",
+		Label: "Staged Code-Monkey",
+		Desc:  "Stage 1: code-monkey task gate → Stage 2: unsupervised confidence + guess risk",
+		Gate: &types.ProbeGate{
+			Threshold: 0.50,
+			Probe: types.ProbeDef{
+				Key:          "code_monkey",
+				Short:        "TASK",
+				Label:        "Code monkey task",
+				Polarity:     1,
+				Instructions: "Is this a concrete coding/implementation task (a code monkey task) rather than open-ended discussion or Q&A?",
+			},
+		},
+		Probes: []types.ProbeDef{
+			{
+				Key:          "unsupervised_confidence",
+				Short:        "UNSUP",
+				Label:        "Unsupervised",
+				Polarity:     1,
+				Instructions: "Is the agent confident in finishing the task unsupervised?",
+			},
+			{
+				Key:          "guess_risk",
+				Short:        "RISK",
+				Label:        "Guess risk",
+				Polarity:     -1,
+				Instructions: "Would an agent have to guess, assume missing decisions, or resolve contradictions to proceed?",
+			},
+		},
+	},
 	"impulse_8": {
 		ID:    "impulse_8",
 		Label: "8-probe Impulse",
@@ -54,7 +85,7 @@ var ProbeBanks = map[string]types.ProbeBank{
 	},
 }
 
-var ProbeBankOrder = []string{"impulse_8", "fast_5", "coding_8"}
+var ProbeBankOrder = []string{"staged_cm", "impulse_8", "fast_5", "coding_8"}
 
 func GetProbeBank(bankID string) types.ProbeBank {
 	if b, ok := ProbeBanks[bankID]; ok {
@@ -120,6 +151,62 @@ func ComputeGeometricMean(channels []types.ChannelScore) float64 {
 		sumLog += math.Log(r)
 	}
 	return clamp01(math.Exp(sumLog / float64(n)))
+}
+
+// BuildChannelScore converts one ProbeDef + raw probability into a ChannelScore.
+func BuildChannelScore(def types.ProbeDef, rawVal float64) types.ChannelScore {
+	raw := clamp01(rawVal)
+	aligned := raw
+	if def.Polarity < 0 {
+		aligned = 1.0 - raw
+	}
+	return types.ChannelScore{
+		Key:          def.Key,
+		Short:        def.Short,
+		Label:        def.Label,
+		Polarity:     def.Polarity,
+		Instructions: def.Instructions,
+		Raw:          round4(raw),
+		Aligned:      round4(aligned),
+		Pct:          int(math.Round(raw * 100)),
+		AlignedPct:   int(math.Round(aligned * 100)),
+	}
+}
+
+// ComputeStagedGateStopped builds the Stage-1 ImpulseResult when a staged probe bank's
+// gate prompt evaluates below threshold (e.g. not a code-monkey task), short-circuiting Stage 2.
+func ComputeStagedGateStopped(bank types.ProbeBank, gateRaw float64, meta ImpulseMeta) *types.ImpulseResult {
+	if bank.Gate == nil {
+		return nil
+	}
+	gateCh := BuildChannelScore(bank.Gate.Probe, gateRaw)
+	passed := false
+	model := meta.Model
+	if model == "" {
+		model = "clef-flash"
+	}
+	evalAt := meta.EvaluatedAt
+	if evalAt == "" {
+		evalAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	return &types.ImpulseResult{
+		PConfidence: 0,
+		PPercent:    0,
+		SignalMean:  gateCh.Raw,
+		EntropyMean: 0,
+		Channels:    []types.ChannelScore{gateCh},
+		Probes:      map[string]float64{gateCh.Key: gateCh.Raw},
+		ProbeBank:   bank.ID,
+		Stage:       1,
+		GatePassed:  &passed,
+		GateChannel: &gateCh,
+		Callout:     "non-code",
+		Tone:        "none",
+		Model:       model,
+		InputTokens: meta.InputTokens,
+		LatencyMs:   meta.LatencyMs,
+		EvaluatedAt: evalAt,
+	}
 }
 
 // ComputeCompositeImpulse turns raw noul probe outputs into an order-invariant N-D

@@ -380,13 +380,17 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	}
 
 	res := lookup.Result
+	gateStopped := res != nil && res.GatePassed != nil && !*res.GatePassed
+	s1Status := lookup.Status
 	var pOneShot *float64
 	var pPercent *int
-	if res != nil {
+	if res != nil && !gateStopped {
 		pConf := res.PConfidence
 		pPct := res.PPercent
 		pOneShot = &pConf
 		pPercent = &pPct
+	} else if gateStopped {
+		s1Status = "not_applicable"
 	}
 
 	callout := "no data"
@@ -401,6 +405,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 			parsed.ConsecutiveErrors == 0 &&
 			len(parsed.CmdHistory) > 0 &&
 			res != nil &&
+			!gateStopped &&
 			res.PConfidence >= 0.68 {
 			s1bState = "done_correct"
 		}
@@ -408,7 +413,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		if res != nil {
 			callout = res.Callout
 			tone = res.Tone
-			if (parsed.RepeatedCmds >= loopThreshold || parsed.ConsecutiveErrors >= 2) && tone != "bad" {
+			if !gateStopped && (parsed.RepeatedCmds >= loopThreshold || parsed.ConsecutiveErrors >= 2) && tone != "bad" {
 				callout = "loop alert!"
 				tone = "bad"
 			}
@@ -469,7 +474,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		POneShot:         pOneShot,
 		PPercent:         pPercent,
 		Impulse:          res,
-		S1Status:         lookup.Status,
+		S1Status:         s1Status,
 		S1Error:          lookup.Error,
 		History:          lookup.History,
 		StateText:        stateText,
@@ -607,13 +612,19 @@ func ScoreLocalModelProcess(proc types.ProcessInfo, opts ScoreOptions) types.Age
 	res := lookup.Result
 	var pOneShot *float64
 	var pPercent *int
+	gateStopped := res != nil && res.GatePassed != nil && !*res.GatePassed
+	s1Status := lookup.Status
 	callout := "no context"
 	tone := "none"
-	if res != nil {
+	if res != nil && !gateStopped {
 		pConf := res.PConfidence
 		pPct := res.PPercent
 		pOneShot = &pConf
 		pPercent = &pPct
+		callout = res.Callout
+		tone = res.Tone
+	} else if gateStopped {
+		s1Status = "not_applicable"
 		callout = res.Callout
 		tone = res.Tone
 	} else if lookup.Status == "scoring" {
@@ -656,7 +667,7 @@ func ScoreLocalModelProcess(proc types.ProcessInfo, opts ScoreOptions) types.Age
 		POneShot:         pOneShot,
 		PPercent:         pPercent,
 		Impulse:          res,
-		S1Status:         lookup.Status,
+		S1Status:         s1Status,
 		S1Error:          lookup.Error,
 		History:          lookup.History,
 		ScoreBreakdown:   buildScoreBreakdown(res, s1Endpoint, ""),
