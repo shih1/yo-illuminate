@@ -10,7 +10,6 @@ const SETTINGS_PATH = path.join(SETTINGS_DIR, 'hud-settings.json');
 const DEFAULT_SETTINGS = {
   alwaysOnTop: false,
   allWorkspaces: false,
-  showIdleTranscripts: false,
   pollIntervalMs: 1000,
   loopThreshold: 3,
   scorerEngine: 'heuristic-v0',
@@ -68,7 +67,6 @@ async function getCurrentPayload() {
   const result = await discoverAgents({
     loopThreshold: settings.loopThreshold,
     pinnedFiles,
-    showIdleTranscripts: settings.showIdleTranscripts,
   });
   return {
     ok: true,

@@ -6,6 +6,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 
 ## 1. Operating Contract (Human-Out-of-the-Loop)
 
+0. **Obey [yo_commandments.MD](./yo_commandments.MD) first.** Simplicity is non-negotiable; never overengineer or add silent fallbacks.
 1. **Make decisive engineering & design choices autonomously.** Do not block on minor UX, naming, or implementation questions. Only escalate for irreversible external/commercial actions (billing launches, deleting repos, spending real money, rotating credentials).
 2. **Always commit & push clean backups.** After every working milestone (verified build/syntax/tests), commit to `main` and push to `origin` (`git@github.com:shih1/yo-illuminate.git`). Never leave large sets of unbacked-up code on disk. Never commit `node_modules/`, secrets, `.env`, or raw personal transcripts (`my_runs.jsonl`, `axes_cache.jsonl`).
 3. **Keep specs synchronized.** Whenever a meaningful architecture, model, schema, or UX decision changes, record it in the **Design Decision Log** below and update [SPEC.md](./SPEC.md) + [spec.json](./spec.json) (validating `spec.json` with `python3 -m json.tool`).
@@ -65,7 +66,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 
 ### ADR-008: Dedicated `findAgents` Subsystem (`ps aux` + `lsof` + Ollama `/api/ps`)
 - **Decision:** Isolate process discovery in `app/findAgents.js` as a clean wrapper over `ps aux`, `lsof -d cwd`, and Ollama's local `/api/ps` endpoint. Detect both live CLI agents (`agy`, `claude`, `codex`, `aider`, `openhands`) and active local model runners (`ollama run` paired with its backing `llama-server`, standalone `llama.cpp`, `mlx_lm`, `vllm`) while filtering out idle background daemons (`ollama serve`, `Ollama hidden`).
-- **Why:** Historical/closed transcripts on disk (`~/.claude/projects/*`) must not pollute the live `AGENTS (PS)` sidebar (`showIdleTranscripts` defaults to `false`). Users should see only genuinely running agents and local models in `AGENTS (PS)`.
+- **Why:** Per Commandment 1 ([yo_commandments.MD](./yo_commandments.MD)), there is zero fallback to historical/closed transcripts on disk. `AGENTS (PS)` shows only genuinely running processes.
 
 ---
 

@@ -603,7 +603,6 @@ function scoreLocalModelProcess(proc) {
 async function discoverAgents(options = {}) {
   const loopThreshold = Number(options.loopThreshold) || 3;
   const pinnedFiles = Array.isArray(options.pinnedFiles) ? options.pinnedFiles : [];
-  const showIdleTranscripts = Boolean(options.showIdleTranscripts);
 
   const liveProcs = await findAgents();
   const transcripts = discoverAllTranscripts();
@@ -644,24 +643,12 @@ async function discoverAgents(options = {}) {
     }
   }
 
-  // Include manually pinned files not already shown
+  // Include manually pinned files explicitly chosen by the user
   const shownPaths = new Set(agents.map((a) => a.filePath).filter(Boolean));
   for (const fp of pinnedFiles) {
     if (!fp || shownPaths.has(fp) || !fs.existsSync(fp)) continue;
     shownPaths.add(fp);
     agents.push(scoreTranscriptFile(fp, { loopThreshold, kind: 'PIN' }));
-  }
-
-  // Optionally include recent historical/idle transcripts (OFF by default so PS reflects only live processes)
-  if (showIdleTranscripts) {
-    let idleAdded = 0;
-    for (const st of scoredTranscripts) {
-      if (st.claimed || shownPaths.has(st.meta.filePath)) continue;
-      if (idleAdded >= 3) break;
-      shownPaths.add(st.meta.filePath);
-      agents.push(st.preview);
-      idleAdded += 1;
-    }
   }
 
   return {

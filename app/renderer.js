@@ -19,7 +19,6 @@ const els = {
   closeWhyBtn: document.getElementById('closeWhyBtn'),
   optAlwaysOnTop: document.getElementById('optAlwaysOnTop'),
   optAllWorkspaces: document.getElementById('optAllWorkspaces'),
-  optShowIdle: document.getElementById('optShowIdle'),
   optLoopThreshold: document.getElementById('optLoopThreshold'),
   optPollMs: document.getElementById('optPollMs'),
 };
@@ -379,7 +378,6 @@ function syncSettingsUI(s) {
   if (!s) return;
   els.optAlwaysOnTop.checked = Boolean(s.alwaysOnTop);
   els.optAllWorkspaces.checked = Boolean(s.allWorkspaces);
-  els.optShowIdle.checked = Boolean(s.showIdleTranscripts);
   els.optLoopThreshold.value = String(s.loopThreshold || 3);
   els.optPollMs.value = String(s.pollIntervalMs || 1000);
 }
@@ -467,9 +465,6 @@ els.optAlwaysOnTop.addEventListener('change', () =>
 );
 els.optAllWorkspaces.addEventListener('change', () =>
   savePatch({ allWorkspaces: els.optAllWorkspaces.checked })
-);
-els.optShowIdle.addEventListener('change', () =>
-  savePatch({ showIdleTranscripts: els.optShowIdle.checked })
 );
 els.optLoopThreshold.addEventListener('change', () =>
   savePatch({ loopThreshold: Number(els.optLoopThreshold.value) })
