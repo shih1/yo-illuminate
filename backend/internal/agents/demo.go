@@ -27,6 +27,11 @@ func makeDemoAgent(base types.AgentCard, rawProbes map[string]float64, history [
 	base.History = history
 	base.Callout = imp.Callout
 	base.Tone = imp.Tone
+	stateText := "Agent: " + base.Kind + " in repo " + base.Repo +
+		"\n\nInitial User Request:\n" + base.ImpliedObjective +
+		"\n\nRecent Actions:\n- " + base.CurrentCmd +
+		"\n\nLatest Agent Note:\n" + base.Summary
+	base.StateText = stateText
 	base.ScoreBreakdown = &types.ScoreBreakdown{
 		Engine:      "system-one-impulse",
 		Model:       imp.Model,
@@ -39,6 +44,7 @@ func makeDemoAgent(base types.AgentCard, rawProbes map[string]float64, history [
 		Channels:    imp.Channels,
 		Fault:       imp.Fault,
 		EvaluatedAt: imp.EvaluatedAt,
+		StateText:   stateText,
 	}
 	base.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	return base

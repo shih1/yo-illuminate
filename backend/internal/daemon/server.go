@@ -21,6 +21,8 @@ func DefaultSettings() types.Settings {
 		S1Endpoint:     s1.EffectiveDefaultS1URL(),
 		S1SleepIdleSec: s1.DefaultSleepIdleSec,
 		S1ModelPath:    "",
+		LLMEndpoint:    s1.DefaultLLMURL,
+		LLMModel:       s1.DefaultLLMModel,
 	}
 }
 
@@ -39,6 +41,12 @@ func LoadSettings() types.Settings {
 	}
 	if def.S1Endpoint == "" {
 		def.S1Endpoint = s1.EffectiveDefaultS1URL()
+	}
+	if def.LLMEndpoint == "" {
+		def.LLMEndpoint = s1.DefaultLLMURL
+	}
+	if def.LLMModel == "" {
+		def.LLMModel = s1.DefaultLLMModel
 	}
 	return def
 }
@@ -293,6 +301,12 @@ func (s *Server) Handler() http.Handler {
 		if v, ok := patch["s1ModelPath"].(string); ok {
 			s.settings.S1ModelPath = v
 		}
+		if v, ok := patch["llmEndpoint"].(string); ok && v != "" {
+			s.settings.LLMEndpoint = v
+		}
+		if v, ok := patch["llmModel"].(string); ok && v != "" {
+			s.settings.LLMModel = v
+		}
 		next := s.settings
 		s.mu.Unlock()
 
@@ -451,6 +465,40 @@ func (s *Server) Handler() http.Handler {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		writeJSON(w, http.StatusOK, s1.RunGoldenBenchmark(body.ModelID))
+	})
+
+	mux.HandleFunc("/api/s1/explain-why", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			AgentID string `json:"agentId"`
+			Force   bool   `json:"force"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		payload := s.GetCurrentPayload()
+		var target *types.AgentCard
+		for i := range payload.Agents {
+			if payload.Agents[i].ID == body.AgentID {
+				a := payload.Agents[i]
+				target = &a
+				break
+			}
+		}
+		if target == nil && len(payload.Agents) > 0 {
+			a := payload.Agents[0]
+			target = &a
+		}
+		if target == nil {
+			writeJSON(w, http.StatusOK, types.WhyExplanationResult{
+				OK:       false,
+				Question: s1.WhyQuestion,
+				Error:    "No live agent context selected.",
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, s1.ExplainWhyIncomplete(*target, s1.ExplainOptions{
+			Endpoint: payload.Settings.LLMEndpoint,
+			Model:    payload.Settings.LLMModel,
+			Force:    body.Force,
+		}))
 	})
 
 	return mux

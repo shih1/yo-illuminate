@@ -12,6 +12,8 @@ const DEFAULT_SETTINGS = {
   s1Endpoint: process.env.ILLUMINATE_S1_URL || 'http://127.0.0.1:8080/v1/systemone',
   s1SleepIdleSec: 60,
   s1ModelPath: '',
+  llmEndpoint: process.env.ILLUMINATE_LLM_URL || 'http://127.0.0.1:11434/api/chat',
+  llmModel: process.env.ILLUMINATE_LLM_MODEL || 'deepseek-coder:latest',
 };
 
 function loadSettings() {

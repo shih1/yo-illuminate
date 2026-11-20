@@ -79,6 +79,10 @@ function registerS1Ipc(ctx) {
     await ctx.pushLiveState();
     return res;
   });
+
+  ipcMain.handle('s1:explain-why', async (_event, req = {}) => {
+    return requestDaemon('POST', '/api/s1/explain-why', req || {}, 35000);
+  });
 }
 
 module.exports = { registerS1Ipc };

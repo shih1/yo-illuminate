@@ -11,6 +11,7 @@ import (
 	"yo-illuminate/backend/internal/agents"
 	"yo-illuminate/backend/internal/daemon"
 	"yo-illuminate/backend/internal/s1"
+	"yo-illuminate/backend/internal/types"
 )
 
 func printJSON(v any) {
@@ -104,6 +105,91 @@ func main() {
 			id = args[1]
 		}
 		res := s1.RunGoldenBenchmark(id)
+		printJSON(res)
+		if !res.OK {
+			os.Exit(1)
+		}
+
+	case "why":
+		srv := daemon.NewServer()
+		cfg := daemon.LoadSettings()
+		var target *types.AgentCard
+		if len(args) > 1 {
+			arg := args[1]
+			if st, err := os.Stat(arg); err == nil && !st.IsDir() {
+				card := agents.ScoreTranscriptFile(arg, agents.ScoreOptions{SkipS1: true})
+				if card.StateText != "" {
+					if imp, err := s1.ProbeSystemOne(card.StateText, s1.ProbeOptions{Endpoint: cfg.S1Endpoint}); err == nil {
+						pPct := imp.PPercent
+						card.PPercent = &pPct
+						card.Callout = imp.Callout
+						card.Impulse = imp
+						card.ScoreBreakdown = &types.ScoreBreakdown{
+							Engine:      "system-one-impulse",
+							Model:       imp.Model,
+							Endpoint:    cfg.S1Endpoint,
+							PConfidence: imp.PConfidence,
+							SignalMean:  imp.SignalMean,
+							EntropyMean: imp.EntropyMean,
+							Channels:    imp.Channels,
+							Fault:       imp.Fault,
+							EvaluatedAt: imp.EvaluatedAt,
+							StateText:   card.StateText,
+						}
+					}
+				}
+				target = &card
+			} else {
+				payload := srv.GetCurrentPayload()
+				for i := range payload.Agents {
+					if payload.Agents[i].ID == arg {
+						target = &payload.Agents[i]
+						break
+					}
+				}
+			}
+		}
+		if target == nil {
+			payload := srv.GetCurrentPayload()
+			for i := range payload.Agents {
+				if payload.Agents[i].Category != "local_model" && payload.Agents[i].StateText != "" {
+					target = &payload.Agents[i]
+					break
+				}
+			}
+			if target == nil && len(payload.Agents) > 0 {
+				target = &payload.Agents[0]
+			}
+		}
+		if target == nil {
+			fmt.Fprintln(os.Stderr, "no active agent context found")
+			os.Exit(1)
+		}
+		if target.ScoreBreakdown == nil && target.StateText != "" {
+			if imp, err := s1.ProbeSystemOne(target.StateText, s1.ProbeOptions{Endpoint: cfg.S1Endpoint}); err == nil {
+				pPct := imp.PPercent
+				target.PPercent = &pPct
+				target.Callout = imp.Callout
+				target.Impulse = imp
+				target.ScoreBreakdown = &types.ScoreBreakdown{
+					Engine:      "system-one-impulse",
+					Model:       imp.Model,
+					Endpoint:    cfg.S1Endpoint,
+					PConfidence: imp.PConfidence,
+					SignalMean:  imp.SignalMean,
+					EntropyMean: imp.EntropyMean,
+					Channels:    imp.Channels,
+					Fault:       imp.Fault,
+					EvaluatedAt: imp.EvaluatedAt,
+					StateText:   target.StateText,
+				}
+			}
+		}
+		res := s1.ExplainWhyIncomplete(*target, s1.ExplainOptions{
+			Endpoint: cfg.LLMEndpoint,
+			Model:    cfg.LLMModel,
+			Force:    true,
+		})
 		printJSON(res)
 		if !res.OK {
 			os.Exit(1)

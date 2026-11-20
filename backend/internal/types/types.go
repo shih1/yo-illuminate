@@ -9,6 +9,8 @@ type Settings struct {
 	S1Endpoint     string `json:"s1Endpoint"`
 	S1SleepIdleSec int    `json:"s1SleepIdleSec"`
 	S1ModelPath    string `json:"s1ModelPath"`
+	LLMEndpoint    string `json:"llmEndpoint"`
+	LLMModel       string `json:"llmModel"`
 }
 
 // ProbeDef defines one noul impulse question in a probe bank.
@@ -88,6 +90,21 @@ type ScoreBreakdown struct {
 	Channels    []ChannelScore `json:"channels"`
 	Fault       *string        `json:"fault"`
 	EvaluatedAt string         `json:"evaluatedAt"`
+	StateText   string         `json:"stateText,omitempty"`
+}
+
+// WhyExplanationResult is the System-2 LLM response answering why context is incomplete for one-shot execution.
+type WhyExplanationResult struct {
+	OK           bool   `json:"ok"`
+	Question     string `json:"question"`
+	Response     string `json:"response,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Endpoint     string `json:"endpoint,omitempty"`
+	LatencyMs    int64  `json:"latencyMs,omitempty"`
+	ProbeSummary string `json:"probeSummary,omitempty"`
+	EvaluatedAt  string `json:"evaluatedAt,omitempty"`
+	Cached       bool   `json:"cached,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 // AgentMetrics holds token, cache, step, and OS process telemetry for an agent pane.
@@ -129,6 +146,7 @@ type AgentCard struct {
 	S1Status         string          `json:"s1Status"`
 	S1Error          *string         `json:"s1Error"`
 	History          []HistoryPoint  `json:"history"`
+	StateText        string          `json:"stateText,omitempty"`
 	ScoreBreakdown   *ScoreBreakdown `json:"scoreBreakdown"`
 	S1BState         string          `json:"s1bState"`
 	Callout          string          `json:"callout"`

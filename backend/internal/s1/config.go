@@ -11,6 +11,8 @@ import (
 
 const (
 	DefaultS1URL        = "http://127.0.0.1:8080/v1/systemone"
+	DefaultLLMURL       = "http://127.0.0.1:11434/api/chat"
+	DefaultLLMModel     = "deepseek-coder:latest"
 	DefaultSleepIdleSec = 60
 	LaunchdLabel        = "com.illuminate.s1-server"
 )
@@ -72,6 +74,20 @@ func EffectiveDefaultS1URL() string {
 		return v
 	}
 	return DefaultS1URL
+}
+
+func EffectiveDefaultLLMURL() string {
+	if v := strings.TrimSpace(os.Getenv("ILLUMINATE_LLM_URL")); v != "" {
+		return v
+	}
+	return DefaultLLMURL
+}
+
+func EffectiveDefaultLLMModel() string {
+	if v := strings.TrimSpace(os.Getenv("ILLUMINATE_LLM_MODEL")); v != "" {
+		return v
+	}
+	return DefaultLLMModel
 }
 
 type EndpointInfo struct {

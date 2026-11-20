@@ -47,11 +47,16 @@ type ParsedTranscript struct {
 }
 
 var (
-	userReqRe  = regexp.MustCompile(`(?is)<USER_REQUEST>(.*?)</USER_REQUEST>`)
-	addlMetaRe = regexp.MustCompile(`(?is)<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>`)
-	userTagRe  = regexp.MustCompile(`(?i)</?USER_REQUEST>`)
-	wsRe       = regexp.MustCompile(`\s+`)
-	userPathRe = regexp.MustCompile(`/Users/[^/\s]+/[^/\s]+`)
+	userReqRe     = regexp.MustCompile(`(?is)<USER_REQUEST>(.*?)</USER_REQUEST>`)
+	addlMetaRe    = regexp.MustCompile(`(?is)<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>`)
+	userSetChgRe  = regexp.MustCompile(`(?is)<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>`)
+	userTagRe     = regexp.MustCompile(`(?i)</?USER_REQUEST>`)
+	wsRe          = regexp.MustCompile(`\s+`)
+	horizWsRe     = regexp.MustCompile(`[ \t]+`)
+	multiNlRe     = regexp.MustCompile(`\n{3,}`)
+	dividerLineRe = regexp.MustCompile(`─{5,}`)
+	paraSplitRe   = regexp.MustCompile(`\n\s*\n`)
+	userPathRe    = regexp.MustCompile(`/Users/[^/\s]+/[^/\s]+`)
 )
 
 func CleanUserPrompt(text string) string {
@@ -63,8 +68,12 @@ func CleanUserPrompt(text string) string {
 		s = m[1]
 	}
 	s = addlMetaRe.ReplaceAllString(s, "")
+	s = userSetChgRe.ReplaceAllString(s, "")
 	s = userTagRe.ReplaceAllString(s, "")
-	return strings.TrimSpace(wsRe.ReplaceAllString(s, " "))
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = horizWsRe.ReplaceAllString(s, " ")
+	s = multiNlRe.ReplaceAllString(s, "\n\n")
+	return strings.TrimSpace(s)
 }
 
 func Truncate(str string, maxLen int) string {
@@ -80,6 +89,89 @@ func Truncate(str string, maxLen int) string {
 		return clean
 	}
 	return strings.TrimRight(string(runes[:maxLen-1]), " ") + "…"
+}
+
+// TruncateHeadTail preserves both opening context (head) and the trailing instruction (tail)
+// when a user pastes long logs or terminal scrollback before their actual prompt.
+func TruncateHeadTail(str string, maxLen int, tailRatio float64) string {
+	if maxLen <= 0 {
+		maxLen = 650
+	}
+	if tailRatio <= 0 || tailRatio >= 1 {
+		tailRatio = 0.55
+	}
+	clean := strings.TrimSpace(wsRe.ReplaceAllString(str, " "))
+	if clean == "" {
+		return ""
+	}
+	runes := []rune(clean)
+	if len(runes) <= maxLen {
+		return clean
+	}
+	sep := []rune(" … ")
+	budget := maxLen - len(sep)
+	if budget < 20 {
+		budget = 20
+	}
+	tailLen := int(float64(budget)*tailRatio + 0.5)
+	if tailLen < 10 {
+		tailLen = 10
+	}
+	headLen := budget - tailLen
+	if headLen < 10 {
+		headLen = 10
+	}
+	head := strings.TrimRight(string(runes[:headLen]), " ")
+	tail := strings.TrimLeft(string(runes[len(runes)-tailLen:]), " ")
+	return head + string(sep) + tail
+}
+
+// ExtractImpliedObjective surfaces the trailing user instruction when a prompt starts
+// with pasted terminal scrollback or divider blocks (────).
+func ExtractImpliedObjective(prompt string, maxLen int) string {
+	raw := strings.TrimSpace(prompt)
+	if raw == "" {
+		return "—"
+	}
+	if dividerLineRe.MatchString(raw) {
+		rawParts := dividerLineRe.Split(raw, -1)
+		var nonEmpty []string
+		for _, p := range rawParts {
+			if t := strings.TrimSpace(p); t != "" {
+				nonEmpty = append(nonEmpty, t)
+			}
+		}
+		if len(nonEmpty) > 1 {
+			tailPart := nonEmpty[len(nonEmpty)-1]
+			paras := paraSplitRe.Split(tailPart, -1)
+			var cleanParas []string
+			for _, p := range paras {
+				if c := strings.TrimSpace(wsRe.ReplaceAllString(p, " ")); c != "" {
+					cleanParas = append(cleanParas, c)
+				}
+			}
+			if len(cleanParas) > 0 {
+				return Truncate(cleanParas[len(cleanParas)-1], maxLen)
+			}
+			return Truncate(tailPart, maxLen)
+		}
+	}
+	if len([]rune(raw)) > 280 && strings.Contains(raw, "\n") {
+		paras := paraSplitRe.Split(raw, -1)
+		var cleanParas []string
+		for _, p := range paras {
+			if c := strings.TrimSpace(wsRe.ReplaceAllString(p, " ")); c != "" {
+				cleanParas = append(cleanParas, c)
+			}
+		}
+		if len(cleanParas) > 1 {
+			tail := cleanParas[len(cleanParas)-1]
+			if len([]rune(tail)) >= 6 && len([]rune(tail)) <= 240 {
+				return Truncate(tail, maxLen)
+			}
+		}
+	}
+	return Truncate(raw, maxLen)
 }
 
 func DiscoverAllTranscripts() []TranscriptMeta {

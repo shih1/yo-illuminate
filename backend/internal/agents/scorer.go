@@ -113,10 +113,10 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 
 	parts := []string{fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo)}
 	if rootPrompt != "" {
-		parts = append(parts, "Initial User Request:\n"+Truncate(rootPrompt, 650))
+		parts = append(parts, "Initial User Request:\n"+TruncateHeadTail(rootPrompt, 650, 0.55))
 	}
 	if latestPrompt != "" && latestPrompt != rootPrompt {
-		parts = append(parts, "Latest User Instruction:\n"+Truncate(latestPrompt, 550))
+		parts = append(parts, "Latest User Instruction:\n"+TruncateHeadTail(latestPrompt, 550, 0.60))
 	}
 	if len(parsed.RecentTrace) > 0 {
 		trace := parsed.RecentTrace
@@ -126,7 +126,7 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		parts = append(parts, "Recent Actions:\n- "+strings.Join(trace, "\n- "))
 	}
 	if parsed.LatestAssistantNote != "" {
-		parts = append(parts, "Latest Agent Note:\n"+Truncate(parsed.LatestAssistantNote, 350))
+		parts = append(parts, "Latest Agent Note:\n"+TruncateHeadTail(parsed.LatestAssistantNote, 350, 0.55))
 	}
 
 	cacheStr := "n/a"
@@ -146,7 +146,7 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 	return combined
 }
 
-func buildScoreBreakdown(res *types.ImpulseResult, endpoint string) *types.ScoreBreakdown {
+func buildScoreBreakdown(res *types.ImpulseResult, endpoint, stateText string) *types.ScoreBreakdown {
 	if res == nil {
 		return nil
 	}
@@ -162,6 +162,7 @@ func buildScoreBreakdown(res *types.ImpulseResult, endpoint string) *types.Score
 		Channels:    res.Channels,
 		Fault:       res.Fault,
 		EvaluatedAt: res.EvaluatedAt,
+		StateText:   stateText,
 	}
 }
 
@@ -406,7 +407,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		PWD:              "in repo " + repo,
 		CWDFull:          cwdFull,
 		CurrentCmd:       curCmd,
-		ImpliedObjective: Truncate(objRaw, 44),
+		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
 		Role:             inferRole(parsed.ToolNames, parsed.CmdHistory),
 		POneShot:         pOneShot,
 		PPercent:         pPercent,
@@ -414,7 +415,8 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		S1Status:         lookup.Status,
 		S1Error:          lookup.Error,
 		History:          lookup.History,
-		ScoreBreakdown:   buildScoreBreakdown(res, s1Endpoint),
+		StateText:        stateText,
+		ScoreBreakdown:   buildScoreBreakdown(res, s1Endpoint, stateText),
 		S1BState:         s1bState,
 		Callout:          callout,
 		Tone:             tone,
@@ -600,7 +602,7 @@ func ScoreLocalModelProcess(proc types.ProcessInfo, opts ScoreOptions) types.Age
 		S1Status:         lookup.Status,
 		S1Error:          lookup.Error,
 		History:          lookup.History,
-		ScoreBreakdown:   buildScoreBreakdown(res, s1Endpoint),
+		ScoreBreakdown:   buildScoreBreakdown(res, s1Endpoint, ""),
 		S1BState:         s1b,
 		Callout:          callout,
 		Tone:             tone,
