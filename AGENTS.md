@@ -1,0 +1,82 @@
+# AGENTS.md — Autonomous Engineering & Design Decision Log
+
+This file governs autonomous coding agents working in `yo-illuminate` (**Illuminate**).
+
+---
+
+## 1. Operating Contract (Human-Out-of-the-Loop)
+
+1. **Make decisive engineering & design choices autonomously.** Do not block on minor UX, naming, or implementation questions. Only escalate for irreversible external/commercial actions (billing launches, deleting repos, spending real money, rotating credentials).
+2. **Always commit & push clean backups.** After every working milestone (verified build/syntax/tests), commit to `main` and push to `origin` (`git@github.com:shih1/yo-illuminate.git`). Never leave large sets of unbacked-up code on disk. Never commit `node_modules/`, secrets, `.env`, or raw personal transcripts (`my_runs.jsonl`, `axes_cache.jsonl`).
+3. **Keep specs synchronized.** Whenever a meaningful architecture, model, schema, or UX decision changes, record it in the **Design Decision Log** below and update [SPEC.md](./SPEC.md) + [spec.json](./spec.json) (validating `spec.json` with `python3 -m json.tool`).
+4. **Never fool ourselves on ML metrics.** Enforce strict `task_id` splitting (never row-level), zero post-run leakage in `S1-A`, and task-level bootstrap Gates (`G1–G4`) before LoRA fine-tuning. Calibration (**Brier score / ECE**) is the product claim, not raw AUROC.
+
+---
+
+## 2. Repository Map
+
+| Path | Role |
+| :--- | :--- |
+| `README.md` | Public/repo overview, S1 model table, roadmap |
+| `SPEC.md` | Human-readable product, billing, ML architecture, and GTM specification |
+| `spec.json` | Machine-readable canonical twin of `SPEC.md` |
+| `VERIFICATION.md` | Phase 0–2 verification playbook & Go/No-Go sign-off checklist |
+| `AGENTS.md` | This file — autonomous rules & Architectural Decision Records (ADRs) |
+| `app/` | Live multi-agent Electron HUD (`main.js`, `scorer.js`, `preload.js`, `index.html`, `styles.css`, `renderer.js`) |
+
+---
+
+## 3. Design Decision Log (ADRs)
+
+### ADR-001: Dual Human + Machine Specifications
+- **Decision:** Maintain paired `SPEC.md` (with YAML frontmatter) and `spec.json` at repo root.
+- **Why:** Humans read narrative/diagrams; training pipelines, CI gates, and agents parse `spec.json` directly with zero extra dependencies.
+
+### ADR-002: Local-First OSS Wedge & Evaluation-Event (`EE`) Billing
+- **Decision:** Local S1 inference is free forever (`$0` Community tier). Monetize hosted inference, team calibration manifolds, CI gates, and private LoRA fine-tuning (`Pro $20/seat`, `Team $49/seat`, `Enterprise $2,500+/mo`, `Platform API $0.25/1k EE`).
+- **Why:** Developers will not tolerate paying per-turn tax on local loops; local-first shifts 70–85% of inference COGS to user hardware while driving bottom-up adoption.
+
+### ADR-003: Live Context Source = On-Disk Agent Transcripts + OS Process Table
+- **Decision:** Condition live S1 models on the harness's on-disk JSONL transcript paired with live OS process discovery (`ps` + `lsof -d cwd`):
+  - Antigravity CLI (`agy`): `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl`
+  - Claude Code (`claude`): `~/.claude/projects/<project>/<session>.jsonl`
+- **Why:** `transcript_full.jsonl` already logs `USER_INPUT`, `PLANNER_RESPONSE`, `tool_calls`, `status`, `input_tokens`, `cache_read_tokens`, and `output_tokens` on every turn—feeding S1-A, S1-B, Cache Hygiene, Loop/Stall, and Cost Forecaster from one single file tailer with zero harness hacks.
+
+### ADR-004: Two-Tier Qwen2.5 Model Architecture (Grounded in M1 Pro 16 GB)
+- **Decision:**
+  - **Live Local S1 Backbone (Student):** `Qwen/Qwen2.5-Coder-1.5B-Instruct` (`hidden_size = 1536`, `proj: Linear(1536, 32)`, ~1.2–3 GB RAM, `<120ms` prefill via PyTorch MPS or MLX). Computes exact token-level $\text{NLL}(p \mid c)$, $\text{PMI}(p; c)$, and layer `-2` hidden states in one forward pass.
+  - **Offline Teacher (Rubric / Distillation):** `simplescaling/s1.1-32B` (`Qwen2.5-32B-Instruct`, `d = 5120`, cloud vLLM with `"Wait"` budget forcing) for one-time batch labeling of `axes_cache.jsonl`, OR `qwen2.5-coder:7b` locally via Ollama (~4.7 GB RAM) when offline.
+- **Why:** `simplescaling/s1.1-32B` (`Q4_K_M` ~21–22 GB w/ KV cache) does not fit in 16 GB unified memory for live inference, and Ollama does not expose per-token input prompt log-probs or intermediate hidden states. Keeping all models in the `Qwen2.5` family ensures identical tokenizers and clean distillation.
+
+### ADR-005: Statistical Gates (`G1–G4`) Before Neural Fine-Tuning
+- **Decision:** Require `+0.02` lift (95% task-level bootstrap CI `> 0`) for rubric axes over LightGBM baseline (`G1`), geometry over axes (`G2`), neural S1-B over tabular prefix baseline (`G3`), plus `>= 10%` Brier improvement & `ECE < 0.05` (`G4`) before training unified LoRA S1.
+- **Why:** Prevents wasting compute fine-tuning on leaked, noisy, or length-biased labels.
+
+### ADR-006: Multi-Agent Electron HUD (`app/`) UX & Window Policy
+- **Decision:**
+  - Default window settings: **`alwaysOnTop: false`**, **`allWorkspaces: false`**, persisted to `~/.illuminate/hud-settings.json` and editable via the in-app `SET` panel.
+  - Left sidebar lists all detected live agents (`AGENTS (PS)` via `ps` + `lsof` + transcripts) and user-created split-screen tabs (`CUSTOM VIEWS`).
+  - Dragging any agent from the left panel onto the stage (`SPLIT LEFT` / `SPLIT RIGHT` / `SPLIT BELOW`) creates a live multi-pane workspace tab (up to 4 panes) and smoothly widens the window.
+  - Built-in `WHY?` overlay exposes exact live score components for full transparency; `AUTO` / `DEMO` toggle enables repeatable demo-video playback.
+  - **macOS Apple Silicon quirk:** Freshly extracted `node_modules/electron/dist/Electron.app` must be locally ad-hoc signed (`codesign --force --deep --sign - app/node_modules/electron/dist/Electron.app`) or macOS Sequoia sends `SIGKILL` on launch.
+
+### ADR-007: Scorer Modularity (`heuristic-v0` → Calibrated S1 Sidecar)
+- **Decision:** Keep `app/scorer.js` outputting a stable JSON payload (`pOneShot`, `pPercent`, `s1bState`, `callout`, `tone`, `scoreBreakdown`, `metrics`) so `heuristic-v0` can be swapped cleanly for a local Python/MLX S1 sidecar (`Qwen2.5-Coder-1.5B` + calibrated heads) without changing the Electron UI.
+
+---
+
+## 4. Quick Verification Commands
+
+```bash
+# Validate machine spec
+python3 -m json.tool spec.json > /dev/null
+
+# Syntax-check Electron HUD
+node --check app/scorer.js && node --check app/main.js && node --check app/renderer.js && node --check app/preload.js
+
+# Re-sign Electron binary on Apple Silicon (needed after fresh npm install)
+codesign --force --deep --sign - app/node_modules/electron/dist/Electron.app
+
+# Launch HUD
+cd app && npm start
+```

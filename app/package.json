@@ -1,0 +1,14 @@
+{
+  "name": "yo-illuminate-hud",
+  "version": "0.1.0",
+  "description": "Illuminate S1 — Real-time prompt & agent confidence HUD",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test:scorer": "node -e \"const s = require('./scorer'); console.log(JSON.stringify(s.inspectLatestTranscript(), null, 2));\""
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^31.7.7"
+  }
+}

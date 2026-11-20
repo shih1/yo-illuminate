@@ -283,14 +283,16 @@ No fine-tuning or productization happens until the MVP passes pre-registered gat
 
 ### 4.6 Post-Gate Unified S1 Architecture
 
-Only after **G1–G4** pass do we train the unified multi-head **S1** model:
+Only after **G1–G4** pass do we train the unified multi-head **S1** model using a two-tier **Qwen2.5** stack (shared tokenizer):
+- **Live Local Student Backbone:** `Qwen/Qwen2.5-Coder-1.5B-Instruct` (`hidden_dim = 1536`, ~1.2–3.0 GB RAM on Apple Silicon M1 Pro 16 GB, `<120ms` single prefill pass via PyTorch MPS or MLX—exposing exact token-level $\text{NLL}(p \mid c)$, $\text{PMI}(p; c)$, and layer `-2` hidden states).
+- **Offline Teacher (Rubric / Distillation):** `simplescaling/s1.1-32B` (`Qwen2.5-32B-Instruct`, cloud vLLM with `"Wait"` budget forcing) for one-time batch labeling of `axes_cache.jsonl`, or local `qwen2.5-coder:7b` via Ollama (~4.7 GB RAM) when offline.
 
 ```python
 class S1(nn.Module):
-    # Stage 1: Frozen Qwen_small encoder -> train proj + heads only (fast sanity check)
-    # Stage 2: Unfreeze via LoRA (r=8..16) on Qwen_small attention/MLP layers
-    encoder: QwenSmallBackbone          # e.g., Qwen2.5-0.5B / 1.5B
-    proj:    nn.Linear(hidden_dim, 32)  # learned 32-d confidence geometry z
+    # Stage 1: Frozen Qwen2.5-Coder-1.5B-Instruct -> train proj + heads only
+    # Stage 2: Unfreeze via LoRA (r=8..16) on attention/MLP layers
+    encoder: Qwen25Coder15BBackbone     # hidden_dim = 1536
+    proj:    nn.Linear(1536, 32)        # learned 32-d confidence geometry z
     head_A:  nn.Linear(32, 1)           # S1-A: P(one-shot success) -> BCEWithLogitsLoss
     head_B:  nn.Linear(32, 3)           # S1-B: not_done / done_wrong / done_correct -> CrossEntropyLoss
     # Phase 3 pluggable heads sharing z:

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Illuminate S1</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <!-- Top draggable chrome -->
+      <header class="topbar">
+        <div class="live-indicator" title="Live S1 multi-agent stream">
+          <span id="pulseDot" class="pulse-dot"></span>
+          <span class="brand">ILLUMINATE // S1</span>
+          <span id="agentCountBadge" class="count-badge">0 live</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="modeTopBtn" class="micro-btn" title="Toggle AUTO (live) / DEMO (video playback)">AUTO</button>
+          <button id="pickFileBtn" class="micro-btn" title="Add transcript .jsonl">+ FILE</button>
+          <button id="settingsBtn" class="micro-btn" title="HUD Settings">SET</button>
+          <button id="closeBtn" class="micro-btn close-btn" title="Close HUD">×</button>
+        </div>
+      </header>
+
+      <!-- Workspace: Left sidebar + Split-capable Main Stage -->
+      <div class="workspace">
+        <aside class="sidebar" aria-label="Detected Agents and Custom Views">
+          <div class="side-section">
+            <div class="side-heading">
+              <span>AGENTS (PS)</span>
+              <span class="side-hint">drag to split</span>
+            </div>
+            <div id="agentList" class="side-list"></div>
+          </div>
+
+          <div class="side-section views-section">
+            <div class="side-heading">
+              <span>CUSTOM VIEWS</span>
+              <button id="quickSplitBtn" class="tiny-action" title="Split first two detected agents">⊞ split</button>
+            </div>
+            <div id="viewList" class="side-list">
+              <div class="empty-views">Drag an agent onto the stage to create a split view tab</div>
+            </div>
+          </div>
+        </aside>
+
+        <section id="stage" class="stage" aria-label="Active Agent Stage">
+          <div id="paneGrid" class="pane-grid"></div>
+
+          <!-- Drag-to-split overlay zones -->
+          <div id="dropZones" class="drop-zones hidden">
+            <div class="drop-zone" data-drop="left">
+              <span>◧ SPLIT LEFT</span>
+            </div>
+            <div class="drop-zone" data-drop="right">
+              <span>◨ SPLIT RIGHT</span>
+            </div>
+            <div class="drop-zone drop-zone-bottom" data-drop="bottom">
+              <span>⬓ SPLIT BELOW</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Settings Overlay Panel -->
+      <section id="settingsPanel" class="overlay-panel hidden" aria-label="Settings">
+        <div class="overlay-head">
+          <span class="overlay-title">SETTINGS</span>
+          <button id="closeSettingsBtn" class="micro-btn">DONE</button>
+        </div>
+
+        <div class="setting-row">
+          <label for="optAlwaysOnTop">Always on top</label>
+          <input id="optAlwaysOnTop" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <label for="optAllWorkspaces">Visible on all macOS Spaces</label>
+          <input id="optAllWorkspaces" type="checkbox" />
+        </div>
+
+        <div class="setting-row">
+          <label for="optLoopThreshold">Loop alert after N repeat cmds</label>
+          <select id="optLoopThreshold">
+            <option value="2">2 repeats</option>
+            <option value="3">3 repeats</option>
+            <option value="4">4 repeats</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label for="optPollMs">Agent & transcript refresh rate</label>
+          <select id="optPollMs">
+            <option value="500">500 ms</option>
+            <option value="800">800 ms</option>
+            <option value="1500">1500 ms</option>
+          </select>
+        </div>
+
+        <div class="setting-hint">Saved to ~/.illuminate/hud-settings.json</div>
+      </section>
+
+      <!-- Live Score Breakdown Overlay -->
+      <section id="whyPanel" class="overlay-panel hidden" aria-label="Score Breakdown">
+        <div class="overlay-head">
+          <span id="whyTitle" class="overlay-title">SCORE BREAKDOWN (heuristic-v0)</span>
+          <button id="closeWhyBtn" class="micro-btn">DONE</button>
+        </div>
+        <div id="whyBody" class="why-body">No score breakdown yet.</div>
+      </section>
+    </div>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>

@@ -387,7 +387,10 @@
       }
     ],
     "post_gate_architecture": {
-      "backbone": "Qwen_small",
+      "backbone": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
+      "backbone_hidden_dim": 1536,
+      "offline_teacher": "simplescaling/s1.1-32B",
+      "local_rubric_fallback": "qwen2.5-coder:7b",
       "training_stages": ["frozen_encoder_linear_heads", "lora_finetune"],
       "projection_dim": 32,
       "heads": {
