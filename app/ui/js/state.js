@@ -31,6 +31,8 @@
     optS1Endpoint: byId('optS1Endpoint'),
     optS1SleepSec: byId('optS1SleepSec'),
     optS1LaunchAtBoot: byId('optS1LaunchAtBoot'),
+    optLlmEndpoint: byId('optLlmEndpoint'),
+    optLlmModel: byId('optLlmModel'),
     s1Panel: byId('s1Panel'),
     s1PanelStatus: byId('s1PanelStatus'),
     s1StartStopBtn: byId('s1StartStopBtn'),
@@ -79,6 +81,7 @@
     sortBy: 'recent', // 'recent' | 'context'
     draggedAgentId: null,
     whyAgentId: null,
+    whyExplainByAgent: new Map(), // agentId -> { loading, ok, question, response, model, latencyMs, error, stateSig }
     paneMeterView: new Map(), // agentId -> 'impulse' | 'series'
     s1Busy: false,
     s1Benching: false,

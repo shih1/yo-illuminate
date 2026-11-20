@@ -23,7 +23,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 | `spec.json` | Machine-readable canonical twin of `SPEC.md` |
 | `VERIFICATION.md` | Phase 0–2 verification playbook & Go/No-Go sign-off checklist |
 | `AGENTS.md` | This file — autonomous rules & Architectural Decision Records (ADRs) |
-| `app/` | Live multi-agent Electron HUD organized by domain folders: `electron/` (shell, settings, `ipc/`), `agents/` (process discovery, transcript parser, scorer, demo fixtures), `s1/` (config, probes, client, queue, server lifecycle, model hot-swapper, benchmark), `ui/` (`index.html`, `styles/`, `js/`) |
+| `backend/` | Typed Go 1.25 backend daemon & `illuminate` CLI (`cmd/illuminate/`, `internal/{types,s1,agents,daemon}`) — single source of truth for OS process discovery, transcript parsing, `/v1/systemone` impulse probing, server lifecycle, model hot-swapper, and golden benchmarking |
+| `app/` | Thin multi-agent Electron HUD (`electron/` window & IPC bridge to Go daemon + `ui/{index.html,styles/,js/}`) |
+| `ml/` | Offline Python ML training, `CHECK:` data audit, `G1–G4` task-bootstrap gates, isotonic calibration & LoRA export |
+| `tests/` | Golden System One benchmark contexts (`golden_contexts.json`) & CLI runner (`run_golden_s1.js`) |
 
 ---
 
@@ -88,13 +91,20 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Add `app/s1/models.js` + `app/s1/benchmark.js` backed by `~/.illuminate/s1-models.json` + automatic `.gguf` discovery in `~/.illuminate/models/` and `~/.cache/huggingface/hub/`. Support three source types (`local_gguf` with optional `--lora`, `hf_repo` via `-hf`, and `external_http` for custom Python/MLX/remote S1 servers) and three verified probe banks (`impulse_8`, sub-2s `fast_5`, and `coding_8`). Provide a topbar quick-switcher dropdown for 1-click hot-swapping (0ms instant swap when weights/LoRA/port are unchanged or external HTTP; managed `llama serve` reload + LaunchAgent sync when weights/LoRA change) and a `MODELS` tab with `+ GGUF`, `+ CUSTOM`, and 1-click `⚡ BENCH ACTIVE` running `tests/golden_contexts.json` with persisted side-by-side results in `~/.illuminate/s1-benchmarks.json`.
 - **Why:** Rapid iteration on System One models, quantizations, LoRAs, and probe banks requires 1-click hot-swapping and quantitative accuracy-vs-latency feedback directly inside the HUD.
 
-### ADR-014: Folder-First Domain Architecture (`app/{electron,agents,s1,ui}`)
-- **Decision:** Reorganize the flat `app/` monoliths into four clean domain folders with zero build steps and an acyclic dependency graph:
-  - `app/electron/` (`main.js`, `preload.js`, `settings.js`, `ipc/hud.js`, `ipc/s1.js`)
-  - `app/agents/` (`processes.js`, `transcripts.js`, `scorer.js`, `demoData.js`)
-  - `app/s1/` (`config.js`, `probes.js`, `client.js`, `queue.js`, `server.js`, `models.js`, `benchmark.js`)
-  - `app/ui/` (`index.html`, `styles/{base,sidebar,stage,overlays,s1-panel}.css`, `js/{state,views,meters,sidebar,stage,s1Panel,app}.js`)
-- **Why:** Post-AI codebases scale best when folders encode domain boundaries and every file has a single clear responsibility (~80–350 lines), eliminating duplicated helpers (shared `s1/config.js`, shared `s1/benchmark.js` reused by `tests/run_golden_s1.js`) and dead CSS/code while preserving strict Commandment 1 simplicity.
+### ADR-014: Top-Level Domain Folder Architecture & Typed Go 1.25 Backend (`backend/`, `app/`, `ml/`, `tests/`)
+- **Decision:** Organize the repository into four top-level domain folders and migrate the entire live backend into a compiled, zero-dependency **Go 1.25** daemon & CLI (`backend/`):
+  - `backend/` (Go 1.25, stdlib only):
+    - `cmd/illuminate/main.go` — `illuminate` CLI (`serve`, `state`, `procs`, `models`, `use <id>`, `bench`, `s1 start|stop|restart|status|boot-on|boot-off`)
+    - `internal/types/types.go` — compile-time typed structs for all HUD, S1, Agent, Telemetry, Registry & Benchmark payloads
+    - `internal/s1/{config,probes,client,queue,server,models,benchmark}.go` — S1 impulse engine, goroutine coalescing queue, `llama serve` lifecycle & LaunchAgent manager, model registry & hot-swapper, and golden benchmark suite
+    - `internal/agents/{processes,transcripts,scorer,demo}.go` — `ps aux` + `lsof` + Ollama `/api/ps` discovery, cached JSONL transcript parser, S1 state serializer, and demo timeline
+    - `internal/daemon/server.go` — local JSON HTTP API (`127.0.0.1:17171`) with `--watch-stdin` parent-lifecycle cleanup
+  - `app/` (Electron HUD):
+    - `electron/{main.js,preload.js,settings.js,backendClient.js,ipc/{hud,s1}.js}` — thin Electron shell that spawns/queries `backend/bin/illuminate` (deleting duplicate JS `app/agents/` and `app/s1/` per Commandment 1)
+    - `ui/{index.html,styles/{base,sidebar,stage,overlays,s1-panel}.css,js/{state,views,meters,sidebar,stage,s1Panel,app}.js}`
+  - `ml/` — offline Python data audit (`CHECK:` gates), `G1–G4` bootstrap gates, isotonic calibration, and LoRA training
+  - `tests/` — golden S1 contexts (`golden_contexts.json`) and runner (`run_golden_s1.js`)
+- **Why:** Go provides compile-time type safety across every payload boundary, true goroutine concurrency for `ps`/`lsof`/JSONL tailing/`/v1/systemone` probing, zero external dependencies, and a single native arm64 binary (`illuminate`) that simultaneously powers the Electron HUD and the CLI sidecar.
 
 ---
 

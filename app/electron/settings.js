@@ -1,13 +1,16 @@
 const fs = require('fs');
-const { ILLUMINATE_DIR, SETTINGS_PATH, DEFAULT_S1_URL, DEFAULT_SLEEP_IDLE_SEC } = require('../s1/config');
+const os = require('os');
+const path = require('path');
+
+const SETTINGS_PATH = path.join(os.homedir(), '.illuminate', 'hud-settings.json');
 
 const DEFAULT_SETTINGS = {
   alwaysOnTop: false,
   allWorkspaces: false,
   pollIntervalMs: 1000,
   loopThreshold: 3,
-  s1Endpoint: DEFAULT_S1_URL,
-  s1SleepIdleSec: DEFAULT_SLEEP_IDLE_SEC,
+  s1Endpoint: process.env.ILLUMINATE_S1_URL || 'http://127.0.0.1:8080/v1/systemone',
+  s1SleepIdleSec: 60,
   s1ModelPath: '',
 };
 
@@ -23,17 +26,7 @@ function loadSettings() {
   return { ...DEFAULT_SETTINGS };
 }
 
-function saveSettings(next) {
-  try {
-    fs.mkdirSync(ILLUMINATE_DIR, { recursive: true });
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(next, null, 2) + '\n', 'utf8');
-  } catch {
-    // non-fatal
-  }
-}
-
 module.exports = {
   DEFAULT_SETTINGS,
   loadSettings,
-  saveSettings,
 };

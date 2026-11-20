@@ -113,3 +113,55 @@
   color: #9b1c1c;
   font-weight: 700;
 }
+
+.why-llm-card {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(78, 66, 134, 0.24);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.why-llm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.why-llm-question {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #4e4286;
+}
+
+.why-llm-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  color: var(--ink-muted);
+}
+
+.why-llm-output {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-strong);
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.why-llm-output.is-loading {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.why-llm-output.is-error {
+  color: #9b1c1c;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+}

@@ -1,16 +1,14 @@
 const fs = require('fs');
 const { app, dialog, ipcMain } = require('electron');
-const { BRAIN_DIR } = require('../../agents/transcripts');
-const { resetCache } = require('../../s1/queue');
+const { BRAIN_DIR, requestDaemon } = require('../backendClient');
 
 function registerHudIpc(ctx) {
   ipcMain.handle('hud:get-state', async () => ctx.getCurrentPayload());
   ipcMain.handle('hud:get-settings', () => ctx.getSettings());
 
   ipcMain.handle('hud:update-settings', async (_event, patch) => {
-    const prevEndpoint = ctx.getSettings().s1Endpoint;
-    const next = ctx.updateSettings(patch);
-    if (next.s1Endpoint !== prevEndpoint) resetCache();
+    const next = await requestDaemon('POST', '/api/settings', patch || {});
+    ctx.setLocalSettings(next);
     ctx.applyWindowSettings();
     ctx.restartPollTimer();
     await ctx.pushLiveState();
@@ -18,8 +16,7 @@ function registerHudIpc(ctx) {
   });
 
   ipcMain.handle('hud:toggle-mode', async () => {
-    ctx.toggleMode();
-    const payload = await ctx.getCurrentPayload();
+    const payload = await requestDaemon('POST', '/api/mode/toggle');
     ctx.sendState(payload);
     return payload;
   });
@@ -32,8 +29,11 @@ function registerHudIpc(ctx) {
       filters: [{ name: 'JSONL Transcripts', extensions: ['jsonl', 'json'] }],
     });
     if (!res.canceled && res.filePaths.length > 0) {
-      ctx.addPinnedFile(res.filePaths[0]);
-      await ctx.pushLiveState();
+      const payload = await requestDaemon('POST', '/api/pin-transcript', {
+        filePath: res.filePaths[0],
+      });
+      ctx.sendState(payload);
+      return payload;
     }
     return ctx.getCurrentPayload();
   });

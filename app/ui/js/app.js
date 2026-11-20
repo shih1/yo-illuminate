@@ -16,6 +16,12 @@
     if (els.optS1SleepSec) {
       els.optS1SleepSec.value = String(s.s1SleepIdleSec ?? 60);
     }
+    if (els.optLlmEndpoint && document.activeElement !== els.optLlmEndpoint) {
+      els.optLlmEndpoint.value = s.llmEndpoint || 'http://127.0.0.1:11434/api/chat';
+    }
+    if (els.optLlmModel && document.activeElement !== els.optLlmModel) {
+      els.optLlmModel.value = s.llmModel || 'deepseek-coder:latest';
+    }
     const bootEnabled = Boolean(state.latestPayload.s1Server?.launchAtBoot?.enabled);
     if (els.optS1LaunchAtBoot) els.optS1LaunchAtBoot.checked = bootEnabled;
     if (els.optS1BootPanel) els.optS1BootPanel.checked = bootEnabled;
@@ -116,6 +122,14 @@
     if (v) savePatch({ s1Endpoint: v });
   });
   els.optS1SleepSec?.addEventListener('change', () => savePatch({ s1SleepIdleSec: Number(els.optS1SleepSec.value) }));
+  els.optLlmEndpoint?.addEventListener('change', () => {
+    const v = els.optLlmEndpoint.value.trim();
+    if (v) savePatch({ llmEndpoint: v });
+  });
+  els.optLlmModel?.addEventListener('change', () => {
+    const v = els.optLlmModel.value.trim();
+    if (v) savePatch({ llmModel: v });
+  });
   els.closeBtn.addEventListener('click', () => window.illuminate.closeApp());
 
   HUD.bindS1PanelEvents();

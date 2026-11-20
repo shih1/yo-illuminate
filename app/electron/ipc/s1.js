@@ -2,88 +2,59 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { dialog, ipcMain } = require('electron');
-const { MODELS_DIR } = require('../../s1/config');
-const { clearOfflineBackoff, resetCache, pingSystemOne } = require('../../s1/queue');
-const s1Server = require('../../s1/server');
-const s1Models = require('../../s1/models');
+const { MODELS_DIR, requestDaemon } = require('../backendClient');
 
 function registerS1Ipc(ctx) {
-  ipcMain.handle('s1:get-telemetry', async () => ctx.getFullS1Telemetry());
+  ipcMain.handle('s1:get-telemetry', () => requestDaemon('GET', '/api/s1/telemetry'));
 
   ipcMain.handle('s1:start', async () => {
-    const p = s1Server.startServer(ctx.s1ManagerOptions());
-    setImmediate(ctx.pushLiveState);
-    const res = await p;
-    if (res.ok) clearOfflineBackoff();
+    const res = await requestDaemon('POST', '/api/s1/start');
     await ctx.pushLiveState();
-    return { ...res, telemetry: await ctx.getFullS1Telemetry() };
+    return res;
   });
 
   ipcMain.handle('s1:stop', async () => {
-    const p = s1Server.stopServer(ctx.s1ManagerOptions());
-    setImmediate(ctx.pushLiveState);
-    const res = await p;
+    const res = await requestDaemon('POST', '/api/s1/stop');
     await ctx.pushLiveState();
-    return { ...res, telemetry: await ctx.getFullS1Telemetry() };
+    return res;
   });
 
   ipcMain.handle('s1:restart', async () => {
-    const p = s1Server.restartServer(ctx.s1ManagerOptions());
-    setImmediate(ctx.pushLiveState);
-    const res = await p;
-    if (res.ok) clearOfflineBackoff();
+    const res = await requestDaemon('POST', '/api/s1/restart');
     await ctx.pushLiveState();
-    return { ...res, telemetry: await ctx.getFullS1Telemetry() };
+    return res;
   });
 
   ipcMain.handle('s1:set-boot', async (_event, enabled) => {
-    const res = await s1Server.setLaunchAtBoot(Boolean(enabled), ctx.s1ManagerOptions());
-    if (res.ok && enabled) clearOfflineBackoff();
+    const res = await requestDaemon('POST', '/api/s1/boot', { enabled: Boolean(enabled) });
     await ctx.pushLiveState();
-    return { ...res, telemetry: await ctx.getFullS1Telemetry() };
+    return res;
   });
 
   ipcMain.handle('s1:ping-probe', async () => {
-    const active = s1Models.getActiveModel();
-    const res = await pingSystemOne({
-      endpoint: active?.endpoint || ctx.getSettings().s1Endpoint,
-      model: active?.apiModel || 'clef-flash',
-      probeBank: active?.probeBank || 'impulse_8',
-    });
+    const res = await requestDaemon('POST', '/api/s1/ping');
     await ctx.pushLiveState();
-    return { ...res, telemetry: await ctx.getFullS1Telemetry() };
+    return res;
   });
 
-  ipcMain.handle('s1:get-models', () => s1Models.getRegistrySnapshot());
+  ipcMain.handle('s1:get-models', () => requestDaemon('GET', '/api/s1/models'));
 
   ipcMain.handle('s1:hot-swap', async (_event, modelId) => {
-    const p = s1Models.hotSwapModel(modelId, {
-      sleepIdleSeconds: ctx.getSettings().s1SleepIdleSec,
-    });
-    setImmediate(ctx.pushLiveState);
-    const res = await p;
-    if (res.ok && res.model) {
-      ctx.updateSettings({ s1Endpoint: res.model.endpoint || ctx.getSettings().s1Endpoint });
-      resetCache();
-    }
+    const res = await requestDaemon('POST', '/api/s1/models/hot-swap', { modelId });
     await ctx.pushLiveState();
-    return {
-      ...res,
-      telemetry: await ctx.getFullS1Telemetry(),
-      registry: s1Models.getRegistrySnapshot(),
-    };
+    return res;
   });
 
   ipcMain.handle('s1:add-model', async (_event, input) => {
-    const res = s1Models.addModel(input);
+    const res = await requestDaemon('POST', '/api/s1/models/add', input);
     await ctx.pushLiveState();
-    return { ...res, registry: s1Models.getRegistrySnapshot() };
+    return res;
   });
 
   ipcMain.handle('s1:remove-model', async (_event, modelId) => {
-    const res = s1Models.removeModel(modelId);
+    const res = await requestDaemon('POST', '/api/s1/models/remove', { modelId });
     await ctx.pushLiveState();
-    return { ...res, registry: s1Models.getRegistrySnapshot() };
+    return res;
   });
 
   ipcMain.handle('s1:pick-gguf', async (_event, opts = {}) => {
@@ -104,13 +75,9 @@ function registerS1Ipc(ctx) {
   });
 
   ipcMain.handle('s1:run-benchmark', async (_event, modelId) => {
-    try {
-      const res = await s1Models.runGoldenBenchmark(modelId || null);
-      await ctx.pushLiveState();
-      return { ...res, registry: s1Models.getRegistrySnapshot() };
-    } catch (err) {
-      return { ok: false, error: err.message || String(err), registry: s1Models.getRegistrySnapshot() };
-    }
+    const res = await requestDaemon('POST', '/api/s1/benchmark', { modelId: modelId || '' }, 120000);
+    await ctx.pushLiveState();
+    return res;
   });
 }
 

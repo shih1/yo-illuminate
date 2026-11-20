@@ -1,4 +1,5 @@
 node_modules/
+backend/bin/
 .DS_Store
 *.log
 axes_cache.jsonl

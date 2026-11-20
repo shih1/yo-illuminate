@@ -163,6 +163,7 @@
         els.s1Panel.classList.add('hidden');
         els.whyPanel.classList.remove('hidden');
         renderBreakdown();
+        requestWhyExplanation(state.whyAgentId, false);
       });
     });
 
@@ -178,23 +179,105 @@
     });
   }
 
+  async function requestWhyExplanation(agentId, force = false) {
+    const agent = HUD.getAgentById(agentId) || HUD.getActiveAgents()[0];
+    if (!agent || agent.s1Status === 's1_engine' || !window.illuminate?.explainWhy) return;
+
+    const stateSig = `${agent.id}:${agent.pPercent ?? ''}:${agent.impliedObjective || ''}:${agent.currentCmd || ''}`;
+    const existing = state.whyExplainByAgent.get(agent.id);
+    if (!force && existing && (existing.loading || (existing.ok && existing.stateSig === stateSig))) {
+      return;
+    }
+
+    state.whyExplainByAgent.set(agent.id, {
+      loading: true,
+      question: 'why is this context incomplete for a one shot execution?',
+      stateSig,
+    });
+    if (!els.whyPanel.classList.contains('hidden')) renderBreakdown();
+
+    try {
+      const res = await window.illuminate.explainWhy({ agentId: agent.id, force });
+      state.whyExplainByAgent.set(agent.id, {
+        ...res,
+        loading: false,
+        stateSig,
+      });
+    } catch (err) {
+      state.whyExplainByAgent.set(agent.id, {
+        ok: false,
+        loading: false,
+        question: 'why is this context incomplete for a one shot execution?',
+        error: err.message || String(err),
+        stateSig,
+      });
+    }
+    if (!els.whyPanel.classList.contains('hidden')) renderBreakdown();
+  }
+
+  function renderLlmWhyBlock(agent) {
+    const ex = state.whyExplainByAgent.get(agent.id);
+    const qText = ex?.question || 'why is this context incomplete for a one shot execution?';
+    let metaText = 'System-2 LLM';
+    let bodyClass = 'why-llm-output';
+    let bodyText = 'Click ↻ RE-ASK to diagnose why this context is incomplete for a one-shot execution.';
+
+    if (!ex || ex.loading) {
+      metaText = 'generating via LLM…';
+      bodyClass += ' is-loading';
+      bodyText = 'Asking local System-2 LLM why this context is incomplete for a one-shot execution…';
+    } else if (ex.ok && ex.response) {
+      const lat = ex.latencyMs ? ` · ${(ex.latencyMs / 1000).toFixed(2)}s` : '';
+      const cachedTag = ex.cached ? ' · cached' : '';
+      metaText = `${ex.model || 'LLM'}${lat}${cachedTag}`;
+      bodyText = ex.response;
+    } else if (ex.error) {
+      metaText = 'LLM error';
+      bodyClass += ' is-error';
+      bodyText = `System-2 LLM unreachable (${ex.error}). Configure LLM endpoint/model in SET.`;
+    }
+
+    return `
+      <div class="why-llm-card">
+        <div class="why-llm-head">
+          <span class="why-llm-question">LLM // "${esc(qText)}"</span>
+          <div class="why-llm-meta">
+            <span>${esc(metaText)}</span>
+            <button
+              class="tiny-action"
+              type="button"
+              data-reask-why="${esc(agent.id)}"
+              ${ex?.loading ? 'disabled' : ''}
+            >↻ RE-ASK</button>
+          </div>
+        </div>
+        <div class="${bodyClass}">${esc(bodyText)}</div>
+      </div>
+    `;
+  }
+
   function renderBreakdown() {
     const agent = HUD.getAgentById(state.whyAgentId) || HUD.getActiveAgents()[0];
     if (!agent) return;
-    els.whyTitle.textContent = `S1 IMPULSE BREAKDOWN · ${agent.sidebarLabel}`;
+    els.whyTitle.textContent = `WHY? · S1 IMPULSE + LLM DIAGNOSIS · ${agent.sidebarLabel}`;
     const b = agent.scoreBreakdown;
     if (!b || !Array.isArray(b.channels)) {
       if (agent.s1Status === 'scoring') {
-        els.whyBody.textContent = 'Probing local System One (Clef-Flash /v1/systemone) on live context…';
+        els.whyBody.innerHTML = `${renderLlmWhyBlock(agent)}<div>Probing local System One (Clef-Flash /v1/systemone) on live context…</div>`;
       } else if (agent.s1Status === 'offline') {
-        els.whyBody.textContent = `Local System One server unreachable (${agent.s1Error || 'connection refused'}). No heuristic fallback is fabricated.`;
+        els.whyBody.innerHTML = `${renderLlmWhyBlock(agent)}<div>Local System One server unreachable (${esc(agent.s1Error || 'connection refused')}). No heuristic fallback is fabricated.</div>`;
       } else if (agent.s1Status === 's1_engine') {
         els.whyBody.textContent = 'This process is the local System One (Clef-Flash) scoring server powering Illuminate.';
       } else {
         els.whyBody.textContent =
           'No transcript or prompt context observed yet for this process — score is intentionally blank.';
       }
+      bindWhyReaskButtons();
       return;
+    }
+
+    if (!state.whyExplainByAgent.has(agent.id)) {
+      setTimeout(() => requestWhyExplanation(agent.id, false), 0);
     }
 
     const rows = b.channels
@@ -217,8 +300,9 @@
     const tok = b.inputTokens ? `${b.inputTokens} in tok` : '—';
 
     els.whyBody.innerHTML = `
+      ${renderLlmWhyBlock(agent)}
       <div>
-        <strong>Model:</strong> ${esc(b.model)} · <strong>Composite P(conf):</strong> <strong>${agent.pPercent}%</strong>
+        <strong>S1 Model:</strong> ${esc(b.model)} · <strong>Composite P(conf):</strong> <strong>${agent.pPercent}%</strong>
         · Signal ${Math.round(b.signalMean * 100)}% · Entropy ${Math.round(b.entropyMean * 100)}%
         · ${esc(tok)} · ${esc(lat)}
       </div>
@@ -235,10 +319,20 @@
         <tbody>${rows}</tbody>
       </table>
     `;
+    bindWhyReaskButtons();
+  }
+
+  function bindWhyReaskButtons() {
+    els.whyBody.querySelectorAll('[data-reask-why]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        requestWhyExplanation(btn.dataset.reaskWhy, true);
+      });
+    });
   }
 
   Object.assign(HUD, {
     renderStage,
     renderBreakdown,
+    requestWhyExplanation,
   });
 })();
