@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -102,7 +101,7 @@ func runNoulRequest(endpoint, model, stateText string, probes []types.ProbeDef, 
 	return rawProbes, respModel, parsed.Usage.InputTokens, latMs, nil
 }
 
-// ProbeSystemOne executes POST /v1/systemone (staged when bank.Gate != nil).
+// ProbeSystemOne executes a single forward-pass POST /v1/systemone.
 func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, error) {
 	endpoint := strings.TrimSpace(opts.Endpoint)
 	if endpoint == "" {
@@ -118,63 +117,6 @@ func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, 
 	}
 
 	bank := GetProbeBank(opts.ProbeBank)
-
-	if bank.Gate != nil {
-		gateRawMap, respModel, tok1, lat1, err := runNoulRequest(endpoint, model, stateText, []types.ProbeDef{bank.Gate.Probe}, timeout)
-		if err != nil {
-			return nil, err
-		}
-		gateVal, ok := gateRawMap[bank.Gate.Probe.Key]
-		if !ok || math.IsNaN(gateVal) || math.IsInf(gateVal, 0) {
-			return nil, fmt.Errorf("S1 returned no valid stage-1 gate answer")
-		}
-		if gateVal < bank.Gate.Threshold {
-			return ComputeStagedGateStopped(bank, gateVal, ImpulseMeta{
-				Model:       respModel,
-				ProbeBank:   bank.ID,
-				InputTokens: tok1,
-				LatencyMs:   &lat1,
-				EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
-			}), nil
-		}
-
-		stage2Raw, respModel2, tok2, lat2, err := runNoulRequest(endpoint, model, stateText, bank.Probes, timeout)
-		if err != nil {
-			return nil, err
-		}
-		totalLat := lat1 + lat2
-		var totalTok *int
-		if tok1 != nil || tok2 != nil {
-			sum := 0
-			if tok1 != nil {
-				sum += *tok1
-			}
-			if tok2 != nil {
-				sum += *tok2
-			}
-			totalTok = &sum
-		}
-		if respModel2 != "" {
-			respModel = respModel2
-		}
-		res := ComputeCompositeImpulse(stage2Raw, ImpulseMeta{
-			Model:       respModel,
-			ProbeBank:   bank.ID,
-			InputTokens: totalTok,
-			LatencyMs:   &totalLat,
-			EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
-		})
-		if res == nil {
-			return nil, fmt.Errorf("S1 returned no valid stage-2 probe answers")
-		}
-		gateCh := BuildChannelScore(bank.Gate.Probe, gateVal)
-		passed := true
-		res.GatePassed = &passed
-		res.GateChannel = &gateCh
-		res.Probes[gateCh.Key] = gateCh.Raw
-		return res, nil
-	}
-
 	rawProbes, respModel, inTok, latMs, err := runNoulRequest(endpoint, model, stateText, bank.Probes, timeout)
 	if err != nil {
 		return nil, err

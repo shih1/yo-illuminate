@@ -113,7 +113,7 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 
 	parts := []string{
 		fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo),
-		"Evaluation Focus: Assess whether the user's requirements, plan, context, and acceptance criteria are complete enough for autonomous execution without further questions.",
+		"Evaluation Focus: Assess whether this context is ready for Godspeed (autonomous end-to-end execution while the user steps away).",
 	}
 
 	// 1. User Requirements & Decisions (initial + intermediate history + latest instruction)
@@ -359,17 +359,14 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	}
 
 	res := lookup.Result
-	gateStopped := res != nil && res.GatePassed != nil && !*res.GatePassed
 	s1Status := lookup.Status
 	var pOneShot *float64
 	var pPercent *int
-	if res != nil && !gateStopped {
+	if res != nil {
 		pConf := res.PConfidence
 		pPct := res.PPercent
 		pOneShot = &pConf
 		pPercent = &pPct
-	} else if gateStopped {
-		s1Status = "not_applicable"
 	}
 
 	callout := "no data"
@@ -384,7 +381,6 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 			parsed.ConsecutiveErrors == 0 &&
 			len(parsed.CmdHistory) > 0 &&
 			res != nil &&
-			!gateStopped &&
 			res.PConfidence >= 0.68 {
 			s1bState = "done_correct"
 		}
@@ -392,7 +388,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		if res != nil {
 			callout = res.Callout
 			tone = res.Tone
-			if !gateStopped && (parsed.RepeatedCmds >= loopThreshold || parsed.ConsecutiveErrors >= 2) && tone != "bad" {
+			if (parsed.RepeatedCmds >= loopThreshold || parsed.ConsecutiveErrors >= 2) && tone != "bad" {
 				callout = "loop alert!"
 				tone = "bad"
 			}
@@ -433,9 +429,6 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	}
 
 	role := inferRole(parsed.ToolNames, parsed.CmdHistory)
-	if res != nil && res.GatePassed != nil && *res.GatePassed {
-		role = "CODE MONKEY"
-	}
 
 	fp := filePath
 	return types.AgentCard{

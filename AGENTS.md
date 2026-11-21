@@ -147,6 +147,11 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - **Deleted:** S1 server telemetry/LaunchAgent/Prometheus overlay (`s1Panel.js`, `s1-panel.css`, `ipc/s1.js`, launchd plumbing), System-2 LLM `WHY?` explainer (`explainer.go`), `DEMO` mode (`demo.go`), manual `+ FILE` pinning, drag-to-split custom views (`views.js`), `Local Only` / Ollama runner discovery, filter/sort/settings chrome (`overlays.css`, `settings.js`), duplicate vertical impulse meter, and stale commercial/ML spec files (`SPEC.md`, `spec.json`, `VERIFICATION.md`, `ml/`).
 - **Why:** Cuts thousands of lines of non-essential chrome and maintenance surface while preserving every core workflow.
 
+### ADR-020: Single-Prompt Godspeed S1 Readiness (`godspeed`)
+- **Decision:** Delete all multi-probe banks (`staged_cm`, `impulse_8`, `fast_5`, `coding_8`) and 2-stage gate plumbing. Replace with one single `/v1/systemone` `noul` prompt (`DefaultProbeBank = "godspeed"`):
+  > *"Is this context ready for Godspeed? (Godspeed = autonomous execution handoff where the user steps away: the agent stops asking questions, makes only minor reversible assumptions, and executes the task end-to-end without blocking or guessing major requirements.)"*
+- **Why:** Eliminates multi-probe noise, arbitrary weights, and 2-round-trip latency; measures the exact thing the operator cares about in one ~1–2s forward pass.
+
 ---
 
 ## 4. Quick Verification Commands

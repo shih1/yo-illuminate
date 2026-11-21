@@ -13,19 +13,10 @@
       : `hsl(${hue.toFixed(0)}, ${sat}%, ${light}%)`;
   }
 
-  // Single unified meter: Confidence-vs-Context curve + probe component bars below.
+  // Single unified meter: Godspeed Readiness vs Context curve.
   function renderConfidenceContextMonitor(agent) {
     const hasScore = agent.pPercent !== null && agent.pPercent !== undefined;
     const pts = Array.isArray(agent.history) ? agent.history : [];
-    const channels = agent.impulse?.channels || [];
-    const gateCh = agent.impulse?.gateChannel || null;
-    const isGatedOut = agent.s1Status === 'not_applicable' || agent.impulse?.gatePassed === false;
-    const fault = agent.impulse?.fault || null;
-
-    const displayChannels =
-      !isGatedOut && gateCh && !channels.some((c) => c.key === gateCh.key)
-        ? [gateCh, ...channels]
-        : channels;
 
     const strokeColor = hasScore ? spectrumColor(agent.pPercent) : 'rgba(255,255,255,0.35)';
     const fillColor = hasScore ? spectrumColor(agent.pPercent, 0.2) : 'rgba(255,255,255,0.06)';
@@ -59,13 +50,11 @@
     let svgInner;
     if (!hasScore || pts.length === 0) {
       const msg =
-        agent.s1Status === 'not_applicable'
-          ? 'not a code monkey task (stage 1)'
-          : agent.s1Status === 'scoring'
-            ? 'probing Clef-Flash…'
-            : agent.s1Status === 'offline'
-              ? 's1 offline (:8080)'
-              : 'no context';
+        agent.s1Status === 'scoring'
+          ? 'probing Clef-Flash…'
+          : agent.s1Status === 'offline'
+            ? 's1 offline (:8080)'
+            : 'no context';
       svgInner = `<text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="8.5" font-family="SF Mono, monospace">${esc(msg)}</text>`;
     } else {
       const tokVals = pts.map((p) => p.contextTokens || 0);
@@ -109,35 +98,12 @@
       `;
     }
 
-    const componentsHtml =
-      displayChannels.length > 0
-        ? `
-          <div class="ccm-components">
-            ${displayChannels
-              .map((ch) => {
-                const isFault = fault === ch.key || (ch.key === 'contradiction' && ch.raw >= 0.25);
-                const barColor = isFault ? '#ff5c5c' : spectrumColor(ch.alignedPct);
-                const dir = ch.polarity > 0 ? '↑' : '↓';
-                const w = Math.max(2, Math.min(100, ch.pct));
-                return `
-                  <div class="ccm-chip ${isFault ? 'is-fault' : ''}" title="${esc(ch.instructions)} → ${ch.pct}% (aligned ${ch.alignedPct}%)">
-                    <div class="ccm-chip-head">
-                      <span class="ccm-chip-key">${esc(ch.short)}<em>${dir}</em></span>
-                      <span class="ccm-chip-val">${ch.pct}%</span>
-                    </div>
-                    <div class="ccm-chip-track"><div class="ccm-chip-fill" style="width:${w}%; background:${barColor}"></div></div>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        `
-        : '';
+    const promptTip = agent.impulse?.channels?.[0]?.instructions || '';
 
     return `
-      <div class="ccm-wrap">
+      <div class="ccm-wrap" title="${esc(promptTip)}">
         <div class="ccm-head">
-          <span class="ccm-title">CONFIDENCE vs CONTEXT</span>
+          <span class="ccm-title">GODSPEED READINESS</span>
           <span class="ccm-stats">
             <strong style="color:${strokeColor}">${pctText}</strong>
             ${deltaHtml}
@@ -145,7 +111,6 @@
           </span>
         </div>
         <svg class="ccm-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${svgInner}</svg>
-        ${componentsHtml}
       </div>
     `;
   }

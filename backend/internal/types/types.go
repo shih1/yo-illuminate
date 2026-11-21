@@ -9,18 +9,11 @@ type ProbeDef struct {
 	Instructions string `json:"instructions"`
 }
 
-// ProbeGate defines a Stage-1 binary gate that must pass before Stage-2 probes run.
-type ProbeGate struct {
-	Probe     ProbeDef `json:"probe"`
-	Threshold float64  `json:"threshold"`
-}
-
-// ProbeBank groups orthogonal noul probes (with optional Stage-1 gate).
+// ProbeBank defines a named set of noul probes.
 type ProbeBank struct {
 	ID     string     `json:"id"`
 	Label  string     `json:"label"`
 	Desc   string     `json:"desc"`
-	Gate   *ProbeGate `json:"gate,omitempty"`
 	Probes []ProbeDef `json:"probes"`
 }
 
@@ -54,8 +47,6 @@ type ImpulseResult struct {
 	Channels    []ChannelScore     `json:"channels"`
 	Probes      map[string]float64 `json:"probes"`
 	ProbeBank   string             `json:"probeBank"`
-	GatePassed  *bool              `json:"gatePassed,omitempty"`
-	GateChannel *ChannelScore      `json:"gateChannel,omitempty"`
 	Callout     string             `json:"callout"`
 	Tone        string             `json:"tone"`
 	Fault       *string            `json:"fault"`
