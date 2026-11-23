@@ -1,9 +1,10 @@
-# Daemon & CLI (`backend/cmd/illuminate/main.go`, `backend/internal/daemon/server.go`, `backend/internal/tasks/store.go`)
+# Daemon & API (`backend/cmd/illuminate/main.go`, `backend/internal/daemon/server.go`, `backend/internal/tasks/store.go`)
 
 ## Behavior & Invariants
-- **One canonical backend (Commandment 1):** A single zero-dependency Go 1.25 binary (`backend/bin/illuminate`) powers both the Electron HUD and terminal CLI.
-- **Parent-linked daemon (`serve --watch-stdin`):** Runs local HTTP JSON API on `127.0.0.1:17171`; exits automatically when the parent Electron process closes stdin.
-- **HTTP API surface:**
+- **One canonical backend (Commandment 1):** A single zero-dependency Go binary (`backend/bin/illuminate`) powers the HTTP server, static `ui/` serving, and terminal CLI.
+- **Parent-linked daemon (`serve --watch-stdin`):** Runs local HTTP server on `127.0.0.1:17171`; exits automatically when the parent `mac/illuminate-hud` process closes stdin.
+- **HTTP API surface (`127.0.0.1:17171`):**
+  - `GET /` (serves `ui/` static HTML/CSS/JS)
   - `GET /api/health`
   - `GET /api/state` (live CLI agents, `completedTasks`, `s1Server`, `s1Models`)
   - `GET /api/s1/models` and `POST /api/s1/models/hot-swap` (powers the topbar model selector)

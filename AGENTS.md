@@ -9,25 +9,20 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 0. **Obey [yo_commandments.MD](./yo_commandments.MD) first.** Simplicity is non-negotiable; never overengineer or add silent fallbacks.
 1. **Make decisive engineering & design choices autonomously.** Do not block on minor UX, naming, or implementation questions. Only escalate for irreversible external/commercial actions (billing launches, deleting repos, spending real money, rotating credentials).
 2. **Always commit & push clean backups, then log completion.** After every working milestone (verified build/syntax/tests), commit to `main`, push to `origin` (`git@github.com:shih1/yo-illuminate.git`), and record the completed task in Illuminate via `./backend/bin/illuminate complete --title "<title>" --summary "<summary>" [--plan "<path>"] [--conversation "<id>"] [--verify "<check>"]`. Never leave large sets of unbacked-up code on disk. Never commit `node_modules/`, secrets, `.env`, or raw personal transcripts (`my_runs.jsonl`, `axes_cache.jsonl`).
-3. **Keep specs synchronized.** Whenever a meaningful architecture, model, schema, or UX decision changes, record it in the **Design Decision Log** below and update [SPEC.md](./SPEC.md) + [spec.json](./spec.json) (validating `spec.json` with `python3 -m json.tool`).
-4. **Never fool ourselves on ML metrics.** Enforce strict `task_id` splitting (never row-level), zero post-run leakage in `S1-A`, and task-level bootstrap Gates (`G1–G4`) before LoRA fine-tuning. Calibration (**Brier score / ECE**) is the product claim, not raw AUROC.
+3. **Keep docs & bloat monitor synchronized.** Whenever a meaningful architecture, schema, or UX decision changes, record it in the **Design Decision Log** below and keep [README.md](./README.md) + [scripts/bloat.sh](./scripts/bloat.sh) aligned with the 3 locked-in subsystems (`UI`, `Daemon & API`, `System 1`).
 
 ---
 
-## 2. Repository Map
+## 2. Repository Map (3 Locked-In Subsystems)
 
-| Path | Role |
+| Subsystem / Path | Role |
 | :--- | :--- |
-| `README.md` | Public/repo overview, S1 model table, roadmap |
-| `SPEC.md` | Human-readable product, billing, ML architecture, and GTM specification |
-| `spec.json` | Machine-readable canonical twin of `SPEC.md` |
-| `VERIFICATION.md` | Phase 0–2 verification playbook & Go/No-Go sign-off checklist |
-| `AGENTS.md` | This file — autonomous rules & Architectural Decision Records (ADRs) |
-| `backend/` | Typed Go 1.25 backend daemon & `illuminate` CLI (`cmd/illuminate/`, `internal/{types,s1,agents,tasks,daemon}`) — single source of truth for OS process discovery, transcript parsing, `/v1/systemone` impulse probing, server lifecycle, model hot-swapper, and completed task traceability |
-| `app/` | Thin multi-agent Electron HUD (`electron/` window & IPC bridge to Go daemon + `ui/{index.html,styles/,js/}`) |
-| `ml/` | Offline Python ML training, `CHECK:` data audit, `G1–G4` task-bootstrap gates, isotonic calibration & LoRA export |
-| `implementonium/` | Repo-local human-readable, editable behavioral mirror of live code (`README.md`, `discovery.md`, `scoring.md`, `s1-runtime.md`, `explainer.md`, `daemon-cli.md`, `hud.md`, `godspeed.md`) for async `doc <-> code` convergence |
-| `skills/` | Reusable agent skills (`godspeed/SKILL.md` autonomous handoff contract) |
+| **1. UI** — `mac/main.swift`, `ui/` | Native macOS `WKWebView` launcher (79 KB binary, zero deps) + vanilla HTML/JS/CSS served directly by Go on `:17171` |
+| **2. Daemon & API** — `backend/{cmd,internal/{daemon,agents,tasks,types}}` | Single Go binary (`illuminate`) serving `:17171` HTTP API + `ui/` static files, CLI, `ps`/`lsof` discovery, transcript parsing, scorer, and completed task log |
+| **3. System 1** — `backend/internal/s1/` | Single-prompt Godspeed readiness probe (`POST http://127.0.0.1:8080/v1/systemone`), SHA-1 cache/queue, GGUF registry, and `llama serve` manager |
+| `scripts/bloat.sh` | Live per-subsystem LOC & % share bloat monitor |
+| `README.md`, `AGENTS.md`, `yo_commandments.MD` | Architecture flow diagram, operating contract, ADRs, commandments |
+| `implementonium/`, `skills/` | Human-readable behavioral mirror & `godspeed` skill |
 
 ---
 
@@ -152,17 +147,25 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   > *"Is this context ready for Godspeed? (Godspeed = autonomous execution handoff where the user steps away: the agent stops asking questions, makes only minor reversible assumptions, and executes the task end-to-end without blocking or guessing major requirements.)"*
 - **Why:** Eliminates multi-probe noise, arbitrary weights, and 2-round-trip latency; measures the exact thing the operator cares about in one ~1–2s forward pass.
 
+### ADR-021: Lock In 3 Subsystems, Drop Electron for 79 KB macOS `WKWebView`, Purge Backend Dead Code
+- **Decision:** Lock Illuminate into **3 subsystems** monitored by `scripts/bloat.sh`:
+  1. **UI (mac + web)** (`mac/main.swift` + `ui/`) — delete `app/` (Electron, IPC, `package.json`, `package-lock.json`, `node_modules/`); serve `ui/` directly from Go on `http://127.0.0.1:17171` and open it in a 79 KB native macOS `WKWebView` launcher (`mac/main.swift`).
+  2. **Daemon & API** (`backend/{cmd,internal/{daemon,agents,tasks,types}}`) — purge unused `AgentCard` fields (`Role`, `S1BState`, `Callout`, `Tone`, `StateText` on poll, unused metrics) and dead structs.
+  3. **System 1** (`backend/internal/s1/`) — purge dead telemetry (`GetTelemetrySnapshot`, `PingSystemOne`, p95/ring buffer), multi-probe bank scaffolding, and unused `AddModel`/`RemoveModel`.
+- **Why:** Eliminates ~300 MB Chromium/Electron bloat and ~1,700 lines of dead code/scaffolding while keeping every live workflow intact under 5,000 prod LOC.
+
 ---
 
 ## 4. Quick Verification Commands
 
 ```bash
-# Verify Go backend + tests + Electron JS syntax
-cd app && npm run check
+# Build Go daemon + native macOS WKWebView launcher
+go -C backend build -o bin/illuminate ./cmd/illuminate
+swiftc -O -framework Cocoa -framework WebKit mac/main.swift -o mac/illuminate-hud
 
-# Re-sign Electron binary on Apple Silicon (needed after fresh npm install)
-codesign --force --deep --sign - app/node_modules/electron/dist/Electron.app
+# Verify Go backend + tests + UI JS syntax + subsystem bloat
+go -C backend vet ./... && go -C backend test ./... && for f in ui/js/*.js; do node --check "$f" || exit 1; done && ./scripts/bloat.sh
 
-# Launch HUD
-cd app && npm start
+# Launch native macOS HUD
+./mac/illuminate-hud
 ```
