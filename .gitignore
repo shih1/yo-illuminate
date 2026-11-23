@@ -1,5 +1,6 @@
 node_modules/
 backend/bin/
+mac/illuminate-hud
 .DS_Store
 *.log
 axes_cache.jsonl

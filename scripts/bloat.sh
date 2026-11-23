@@ -16,6 +16,7 @@ loc() {
 }
 
 s_ui=$(loc \
+  mac/main.swift \
   ui/index.html ui/styles/app.css \
   ui/js/state.js ui/js/meters.js ui/js/sidebar.js ui/js/stage.js ui/js/app.js)
 
@@ -52,7 +53,7 @@ row() {
 
 echo "Illuminate — Code Bloat by Subsystem"
 echo "============================================"
-row "1. UI (browser)"       "$s_ui"
+row "1. UI (mac + web)"     "$s_ui"
 row "2. Daemon & API"       "$s_backend"
 row "3. System 1"           "$s_s1"
 echo "--------------------------------------------"
