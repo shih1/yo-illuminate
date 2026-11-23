@@ -9,6 +9,7 @@
     "s1:models": "npm run --silent build:backend && ../backend/bin/illuminate models list",
     "s1:use": "npm run --silent build:backend && ../backend/bin/illuminate use",
     "check": "go -C ../backend vet ./... && go -C ../backend test ./... && npm run --silent build:backend && for f in electron/*.js electron/ipc/*.js ui/js/*.js; do node --check \"$f\" || exit 1; done",
+    "bloat": "../scripts/bloat.sh",
     "test:scorer": "npm run --silent build:backend && ../backend/bin/illuminate state"
   },
   "dependencies": {},
