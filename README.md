@@ -14,62 +14,29 @@ Minimal real-time agent confidence HUD and completed task log.
 
 ```mermaid
 flowchart LR
-    subgraph OS["Host OS & Disk"]
-        PS["ps aux + lsof"]
-        TR["JSONL Transcripts<br/>(~/.gemini, ~/.claude)"]
-        GGUF["GGUF Models & Registry<br/>(~/.illuminate/s1-models.json)"]
-        LOG["Completed Tasks Log<br/>(~/.illuminate/completed-tasks.jsonl)"]
-    end
+    OS["Host OS & Disk<br/>ps aux · lsof · JSONL transcripts<br/>completed-tasks.jsonl"]
+    BE["Backend<br/>(backend/cmd, daemon, agents, tasks, types)"]
+    S1["System 1<br/>(backend/internal/s1)"]
+    LLAMA["llama serve<br/>POST /v1/systemone"]
+    UI["UI<br/>(app/electron + app/ui)"]
 
-    subgraph BE["Go Backend (backend/)"]
-        S1["1. Agents<br/>processes · transcripts · scorer"]
-        S2["2. S1 Core<br/>probes · client · queue · config"]
-        S3["3. S1 Model & Server Mgr<br/>models · server"]
-        S4["4. Completed Tasks<br/>store"]
-        S5["5. Daemon, CLI & Types<br/>main · daemon/server · types"]
-    end
-
-    LLAMA["Local llama serve<br/>POST /v1/systemone"]
-
-    subgraph HUD["6. Electron HUD & UI (app/)"]
-        EL["Electron Shell & IPC<br/>main · backendClient · ipc/hud"]
-        UI["Renderer UI<br/>index · app.css · js/*"]
-    end
-
-    PS --> S1
-    TR --> S1
-    S1 -->|"stateText"| S2
-    S2 -->|"noul probe"| LLAMA
-    LLAMA -->|"p(godspeed)"| S2
-
-    GGUF <--> S3
-    S3 -->|"spawn / stop / swap"| LLAMA
-
-    LOG <--> S4
-
-    S1 --> S5
-    S2 --> S5
-    S3 --> S5
-    S4 --> S5
-
-    S5 <-->|"HTTP 127.0.0.1:17171<br/>(1s poll + hot-swap + plan)"| EL
-    EL <-->|"Electron IPC"| UI
+    OS <--> BE
+    BE <-->|"stateText / p(godspeed) / hot-swap"| S1
+    S1 <-->|"noul probe · spawn/stop"| LLAMA
+    BE <-->|"HTTP 127.0.0.1:17171 + IPC"| UI
 ```
 
 ---
 
 ## Subsystem Bloat Monitor
 
-Run `./scripts/bloat.sh` (or `cd app && npm run bloat`) at any time to check live line counts and percentage share per subsystem.
+Run `./scripts/bloat.sh` (or `cd app && npm run bloat`) anytime to track LOC per subsystem.
 
-| # | Subsystem | Files | LOC | Share | Role & Known Bloat |
+| # | Subsystem | Paths | LOC | Share | What Lives Here & Known Bloat |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| **1** | **Agents (Discovery & Transcripts)** | [processes.go](backend/internal/agents/processes.go), [transcripts.go](backend/internal/agents/transcripts.go), [scorer.go](backend/internal/agents/scorer.go) | 1,322 | 23.5% | `ps`/`lsof` discovery, AGY+Claude JSONL parsing, 2-pass PID matching, 6.4k-char state serializer. **Bloat:** unused `inferRole`, `S1BState`, `Callout`, `Tone`, `StateText` on poll, unused metrics. |
-| **2** | **S1 Core (Probe, Client, Queue)** | [probes.go](backend/internal/s1/probes.go), [client.go](backend/internal/s1/client.go), [queue.go](backend/internal/s1/queue.go), [config.go](backend/internal/s1/config.go) | 993 | 17.7% | Godspeed prompt, `/v1/systemone` HTTP client, SHA-1 cache & async coalescing worker queue. **Bloat:** dead telemetry (`GetTelemetrySnapshot`, `PingSystemOne`, p95/ring buffer) + multi-probe bank scaffolding for 1 prompt. |
-| **3** | **S1 Model Registry & Server Mgr** | [models.go](backend/internal/s1/models.go), [server.go](backend/internal/s1/server.go) | 1,001 | 17.8% | GGUF auto-discovery, `s1-models.json`, `llama serve` spawn/stop/hot-swap. **Bloat:** unused `AddModel`/`RemoveModel`, heavy `ps aux` & lifecycle plumbing. |
-| **4** | **Completed Task Log** | [store.go](backend/internal/tasks/store.go) | 372 | 6.6% | Append-only `completed-tasks.jsonl`, git diff stats, plan reader. Clean & self-contained. |
-| **5** | **Daemon, CLI & Shared Types** | [main.go](backend/cmd/illuminate/main.go), [server.go](backend/internal/daemon/server.go), [types.go](backend/internal/types/types.go) | 601 | 10.7% | `illuminate` CLI, HTTP API (`:17171`), shared payload structs. **Bloat:** dead telemetry/multi-probe/unused card fields in `types.go`. |
-| **6** | **Electron HUD & UI** | [electron/](app/electron/), [ui/](app/ui/) | 1,335 | 23.7% | Thin Electron window + IPC (226 LOC), HTML/JS renderer (588 LOC), CSS (521 LOC). |
+| **1** | **UI** | [app/electron/](app/electron/), [app/ui/](app/ui/) | 1,335 | 23.7% | Thin Electron shell & IPC (226), HTML/JS renderer (588), CSS (521). |
+| **2** | **Backend** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 2,295 | 40.8% | `ps`/`lsof` discovery, AGY+Claude transcript parser, scorer, completed task log, HTTP daemon (`:17171`) & CLI. **Bloat:** unused card fields (`Role`, `S1BState`, `Callout`, `Tone`, `StateText` on poll, unused metrics) + dead structs in `types.go`. |
+| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 1,994 | 35.5% | Godspeed prompt, `/v1/systemone` client, SHA-1 cache/queue, GGUF registry & `llama serve` manager. **Bloat:** dead telemetry (`GetTelemetrySnapshot`, `PingSystemOne`, p95/ring buffer), multi-probe bank scaffolding for 1 prompt, unused `AddModel`/`RemoveModel`. |
 | — | **Total (prod)** | *+ 235 LOC Go tests* | **5,624** | **100%** | — |
 
 ---
