@@ -3,8 +3,6 @@ package s1
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"math"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -13,10 +11,8 @@ import (
 )
 
 const (
-	offlineBackoffMs  = 5000
-	maxHistoryPoints  = 40
-	maxLatencySamples = 50
-	maxRecentProbes   = 12
+	offlineBackoffMs = 5000
+	maxHistoryPoints = 40
 )
 
 type cacheEntry struct {
@@ -31,7 +27,6 @@ type probeJob struct {
 	stateText     string
 	endpoint      string
 	model         string
-	probeBank     string
 	turnHint      int
 	contextTokens int
 }
@@ -47,7 +42,6 @@ type LookupOptions struct {
 	Endpoint      string
 	Model         string
 	ModelID       string
-	ProbeBank     string
 	TurnHint      int
 	ContextTokens int
 }
@@ -65,119 +59,7 @@ var (
 	srvLastLatencyMs  *int64
 	srvLastError      *string
 	srvOfflineUntilMs int64
-
-	totalRequests    int
-	successCount     int
-	errorCount       int
-	totalInputTokens int
-	latenciesMs      []int64
-	recentProbes     []types.RecentProbeLog
 )
-
-func computePercentile(vals []int64, pct float64) *int64 {
-	if len(vals) == 0 {
-		return nil
-	}
-	sorted := make([]int64, len(vals))
-	copy(sorted, vals)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
-	idx := int(math.Ceil((pct/100.0)*float64(len(sorted)))) - 1
-	if idx < 0 {
-		idx = 0
-	}
-	if idx >= len(sorted) {
-		idx = len(sorted) - 1
-	}
-	v := sorted[idx]
-	return &v
-}
-
-func recordProbeSuccessLocked(agentID string, res *types.ImpulseResult) {
-	totalRequests++
-	successCount++
-	if res.InputTokens != nil {
-		totalInputTokens += *res.InputTokens
-	}
-	if res.LatencyMs != nil {
-		latenciesMs = append(latenciesMs, *res.LatencyMs)
-		if len(latenciesMs) > maxLatencySamples {
-			latenciesMs = latenciesMs[1:]
-		}
-	}
-	pPct := res.PPercent
-	entry := types.RecentProbeLog{
-		TS:          res.EvaluatedAt,
-		AgentID:     agentID,
-		OK:          true,
-		PPercent:    &pPct,
-		Callout:     res.Callout,
-		Tone:        res.Tone,
-		InputTokens: res.InputTokens,
-		LatencyMs:   res.LatencyMs,
-	}
-	recentProbes = append([]types.RecentProbeLog{entry}, recentProbes...)
-	if len(recentProbes) > maxRecentProbes {
-		recentProbes = recentProbes[:maxRecentProbes]
-	}
-}
-
-func recordProbeFailureLocked(agentID string, errMsg string) {
-	totalRequests++
-	errorCount++
-	entry := types.RecentProbeLog{
-		TS:      time.Now().UTC().Format(time.RFC3339),
-		AgentID: agentID,
-		OK:      false,
-		Callout: "error",
-		Tone:    "bad",
-		Error:   &errMsg,
-	}
-	recentProbes = append([]types.RecentProbeLog{entry}, recentProbes...)
-	if len(recentProbes) > maxRecentProbes {
-		recentProbes = recentProbes[:maxRecentProbes]
-	}
-}
-
-func GetTelemetrySnapshot() types.ProbeTelemetrySnapshot {
-	queueMu.Lock()
-	defer queueMu.Unlock()
-	return getTelemetrySnapshotLocked()
-}
-
-func getTelemetrySnapshotLocked() types.ProbeTelemetrySnapshot {
-	var avgLat *int64
-	if len(latenciesMs) > 0 {
-		var sum int64
-		for _, v := range latenciesMs {
-			sum += v
-		}
-		avg := int64(math.Round(float64(sum) / float64(len(latenciesMs))))
-		avgLat = &avg
-	}
-	p95 := computePercentile(latenciesMs, 95)
-	qDepth := len(pendingByAgent)
-	var activeID *string
-	if activeJob != nil {
-		qDepth++
-		id := activeJob.agentID
-		activeID = &id
-	}
-	recentCopy := make([]types.RecentProbeLog, len(recentProbes))
-	copy(recentCopy, recentProbes)
-
-	return types.ProbeTelemetrySnapshot{
-		TotalRequests:    totalRequests,
-		SuccessCount:     successCount,
-		ErrorCount:       errorCount,
-		TotalInputTokens: totalInputTokens,
-		LastLatencyMs:    srvLastLatencyMs,
-		AvgLatencyMs:     avgLat,
-		P95LatencyMs:     p95,
-		QueueDepth:       qDepth,
-		ActiveAgentID:    activeID,
-		RecentProbes:     recentCopy,
-	}
-}
 
 func ClearOfflineBackoff() {
 	queueMu.Lock()
@@ -205,71 +87,24 @@ func ResetCache() {
 func GetQueueServerStatus() types.S1ServerBadgeStatus {
 	queueMu.Lock()
 	defer queueMu.Unlock()
-	snap := getTelemetrySnapshotLocked()
+	qDepth := len(pendingByAgent)
 	st := srvStatus
 	if activeJob != nil {
 		st = "scoring"
+		qDepth++
 	}
 	model := ""
 	if srvModel != nil {
 		model = *srvModel
 	}
 	return types.S1ServerBadgeStatus{
-		Status:           st,
-		Endpoint:         srvEndpoint,
-		Model:            model,
-		LastLatencyMs:    srvLastLatencyMs,
-		AvgLatencyMs:     snap.AvgLatencyMs,
-		P95LatencyMs:     snap.P95LatencyMs,
-		TotalRequests:    snap.TotalRequests,
-		SuccessCount:     snap.SuccessCount,
-		ErrorCount:       snap.ErrorCount,
-		TotalInputTokens: snap.TotalInputTokens,
-		LastError:        srvLastError,
-		QueueDepth:       snap.QueueDepth,
+		Status:        st,
+		Endpoint:      srvEndpoint,
+		Model:         model,
+		LastLatencyMs: srvLastLatencyMs,
+		LastError:     srvLastError,
+		QueueDepth:    qDepth,
 	}
-}
-
-func PingSystemOne(opts ProbeOptions) (*types.ImpulseResult, error) {
-	endpoint := strings.TrimSpace(opts.Endpoint)
-	if endpoint == "" {
-		endpoint = EffectiveDefaultS1URL()
-	}
-	probeBank := opts.ProbeBank
-	if probeBank == "" {
-		probeBank = DefaultProbeBank
-	}
-	model := opts.Model
-	if model == "" {
-		model = "clef-flash"
-	}
-
-	queueMu.Lock()
-	srvEndpoint = endpoint
-	queueMu.Unlock()
-
-	sampleState := "Goal: Run a quick S1 health probe.\nPlan: Send impulse probes and verify JSON response.\nVerification: HTTP 200 with calibrated noul probabilities."
-	res, err := ProbeSystemOne(sampleState, ProbeOptions{
-		Endpoint:  endpoint,
-		Model:     model,
-		ProbeBank: probeBank,
-	})
-	queueMu.Lock()
-	defer queueMu.Unlock()
-	if err != nil {
-		msg := err.Error()
-		srvStatus = "offline"
-		srvLastError = &msg
-		recordProbeFailureLocked("ping", msg)
-		return nil, err
-	}
-	srvStatus = "online"
-	srvModel = &res.Model
-	srvLastLatencyMs = res.LatencyMs
-	srvLastError = nil
-	srvOfflineUntilMs = 0
-	recordProbeSuccessLocked("ping", res)
-	return res, nil
 }
 
 func pumpQueue() {
@@ -279,8 +114,7 @@ func pumpQueue() {
 			queueMu.Unlock()
 			return
 		}
-		now := time.Now().UnixMilli()
-		if srvOfflineUntilMs > now {
+		if srvOfflineUntilMs > time.Now().UnixMilli() {
 			queueMu.Unlock()
 			return
 		}
@@ -307,9 +141,8 @@ func pumpQueue() {
 		queueMu.Unlock()
 
 		res, err := ProbeSystemOne(job.stateText, ProbeOptions{
-			Endpoint:  job.endpoint,
-			Model:     job.model,
-			ProbeBank: job.probeBank,
+			Endpoint: job.endpoint,
+			Model:    job.model,
 		})
 
 		queueMu.Lock()
@@ -318,7 +151,6 @@ func pumpQueue() {
 			srvStatus = "offline"
 			srvLastError = &msg
 			srvOfflineUntilMs = time.Now().UnixMilli() + offlineBackoffMs
-			recordProbeFailureLocked(job.agentID, msg)
 			pendingByAgent = make(map[string]probeJob)
 			pendingOrder = nil
 			activeJob = nil
@@ -331,7 +163,6 @@ func pumpQueue() {
 		srvLastLatencyMs = res.LatencyMs
 		srvLastError = nil
 		srvOfflineUntilMs = 0
-		recordProbeSuccessLocked(job.agentID, res)
 
 		entry, ok := cacheByAgent[job.agentID]
 		if !ok {
@@ -345,22 +176,14 @@ func pumpQueue() {
 		if turnNum <= 0 {
 			turnNum = len(entry.history) + 1
 		}
-		sigPct := int(math.Round(res.SignalMean * 100))
-		entPct := int(math.Round(res.EntropyMean * 100))
-		stateChars := len([]rune(job.stateText))
-
 		pt := types.HistoryPoint{
 			Turn:          turnNum,
 			P:             res.PPercent,
-			Signal:        sigPct,
-			Entropy:       entPct,
 			ContextTokens: job.contextTokens,
-			StateChars:    stateChars,
 		}
 		if n := len(entry.history); n > 0 &&
 			entry.history[n-1].Turn == turnNum &&
-			entry.history[n-1].ContextTokens == job.contextTokens &&
-			entry.history[n-1].StateChars == stateChars {
+			entry.history[n-1].ContextTokens == job.contextTokens {
 			entry.history[n-1] = pt
 		} else {
 			entry.history = append(entry.history, pt)
@@ -378,15 +201,11 @@ func pumpQueue() {
 	}
 }
 
-// GetCachedImpulse returns cached S1 impulse scores or enqueues a background evaluation.
+// GetCachedImpulse returns cached S1 readiness scores or enqueues a background evaluation.
 func GetCachedImpulse(agentID, stateText string, opts LookupOptions) LookupResult {
 	endpoint := strings.TrimSpace(opts.Endpoint)
 	if endpoint == "" {
 		endpoint = EffectiveDefaultS1URL()
-	}
-	probeBank := opts.ProbeBank
-	if probeBank == "" {
-		probeBank = DefaultProbeBank
 	}
 	model := opts.Model
 	if model == "" {
@@ -402,18 +221,16 @@ func GetCachedImpulse(agentID, stateText string, opts LookupOptions) LookupResul
 		return LookupResult{Status: "no_context", History: []types.HistoryPoint{}}
 	}
 
-	h := sha1.Sum([]byte(endpoint + "\n" + modelKey + "\n" + probeBank + "\n" + cleanState))
+	h := sha1.Sum([]byte(endpoint + "\n" + modelKey + "\n" + cleanState))
 	stateHash := hex.EncodeToString(h[:])
 
 	queueMu.Lock()
 	srvEndpoint = endpoint
 	entry := cacheByAgent[agentID]
-	var histCopy []types.HistoryPoint
+	histCopy := []types.HistoryPoint{}
 	if entry != nil && len(entry.history) > 0 {
 		histCopy = make([]types.HistoryPoint, len(entry.history))
 		copy(histCopy, entry.history)
-	} else {
-		histCopy = []types.HistoryPoint{}
 	}
 
 	if entry != nil && entry.lastHash == stateHash && entry.lastResult != nil {
@@ -422,8 +239,7 @@ func GetCachedImpulse(agentID, stateText string, opts LookupOptions) LookupResul
 		return LookupResult{Status: "ready", Result: res, History: histCopy}
 	}
 
-	now := time.Now().UnixMilli()
-	inBackoff := now < srvOfflineUntilMs
+	inBackoff := time.Now().UnixMilli() < srvOfflineUntilMs
 	isAlreadyActive := activeJob != nil && activeJob.agentID == agentID && activeJob.stateHash == stateHash
 
 	shouldPump := false
@@ -437,7 +253,6 @@ func GetCachedImpulse(agentID, stateText string, opts LookupOptions) LookupResul
 			stateText:     cleanState,
 			endpoint:      endpoint,
 			model:         model,
-			probeBank:     probeBank,
 			turnHint:      opts.TurnHint,
 			contextTokens: opts.ContextTokens,
 		}

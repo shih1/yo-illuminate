@@ -1,80 +1,28 @@
 package types
 
-// ProbeDef defines one noul impulse question in a probe bank.
-type ProbeDef struct {
-	Key          string `json:"key"`
-	Short        string `json:"short"`
-	Label        string `json:"label"`
-	Polarity     int    `json:"polarity"` // +1 signal, -1 entropy
-	Instructions string `json:"instructions"`
-}
-
-// ProbeBank defines a named set of noul probes.
-type ProbeBank struct {
-	ID     string     `json:"id"`
-	Label  string     `json:"label"`
-	Desc   string     `json:"desc"`
-	Probes []ProbeDef `json:"probes"`
-}
-
-// ProbeBankSummary is the lightweight metadata exposed to the HUD.
-type ProbeBankSummary struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Desc  string `json:"desc"`
-	Count int    `json:"count"`
-}
-
-// ChannelScore holds raw and polarity-aligned scores for one probe channel.
-type ChannelScore struct {
-	Key          string  `json:"key"`
-	Short        string  `json:"short"`
-	Label        string  `json:"label"`
-	Polarity     int     `json:"polarity"`
-	Instructions string  `json:"instructions"`
-	Raw          float64 `json:"raw"`
-	Aligned      float64 `json:"aligned"`
-	Pct          int     `json:"pct"`
-	AlignedPct   int     `json:"alignedPct"`
-}
-
-// ImpulseResult is the calibrated output of System One probing.
+// ImpulseResult is the output of a single System One Godspeed readiness probe.
 type ImpulseResult struct {
-	PConfidence float64            `json:"pConfidence"`
-	PPercent    int                `json:"pPercent"`
-	SignalMean  float64            `json:"signalMean"`
-	EntropyMean float64            `json:"entropyMean"`
-	Channels    []ChannelScore     `json:"channels"`
-	Probes      map[string]float64 `json:"probes"`
-	ProbeBank   string             `json:"probeBank"`
-	Callout     string             `json:"callout"`
-	Tone        string             `json:"tone"`
-	Fault       *string            `json:"fault"`
-	Model       string             `json:"model"`
-	InputTokens *int               `json:"inputTokens"`
-	LatencyMs   *int64             `json:"latencyMs"`
-	EvaluatedAt string             `json:"evaluatedAt"`
+	PConfidence  float64 `json:"pConfidence"`
+	PPercent     int     `json:"pPercent"`
+	Instructions string  `json:"instructions,omitempty"`
+	Model        string  `json:"model"`
+	InputTokens  *int    `json:"inputTokens"`
+	LatencyMs    *int64  `json:"latencyMs"`
+	EvaluatedAt  string  `json:"evaluatedAt"`
 }
 
 // HistoryPoint tracks confidence as context grows for the Confidence-vs-Context monitor.
 type HistoryPoint struct {
 	Turn          int `json:"turn"`
 	P             int `json:"p"`
-	Signal        int `json:"signal"`
-	Entropy       int `json:"entropy"`
 	ContextTokens int `json:"contextTokens"`
-	StateChars    int `json:"stateChars"`
 }
 
-// AgentMetrics holds token, cache, and step telemetry for an agent pane.
+// AgentMetrics holds token, cache, and step telemetry rendered in an agent card.
 type AgentMetrics struct {
 	Steps         int  `json:"steps"`
-	ToolCalls     int  `json:"toolCalls"`
-	Errors        int  `json:"errors"`
-	RepeatedCmds  int  `json:"repeatedCmds"`
 	CacheHitPct   *int `json:"cacheHitPct"`
 	ContextTokens int  `json:"contextTokens"`
-	TotalTokens   int  `json:"totalTokens"`
 }
 
 // AgentCard is the canonical per-agent payload rendered by the HUD.
@@ -83,7 +31,6 @@ type AgentCard struct {
 	ID               string         `json:"id"`
 	PID              *int           `json:"pid"`
 	IsLive           bool           `json:"isLive"`
-	Category         string         `json:"category,omitempty"`
 	Kind             string         `json:"kind"`
 	FilePath         *string        `json:"filePath"`
 	FileName         string         `json:"fileName"`
@@ -95,48 +42,15 @@ type AgentCard struct {
 	CWDFull          *string        `json:"cwdFull"`
 	CurrentCmd       string         `json:"currentCmd"`
 	ImpliedObjective string         `json:"impliedObjective"`
-	Role             string         `json:"role"`
-	POneShot         *float64       `json:"pOneShot"`
 	PPercent         *int           `json:"pPercent"`
 	Impulse          *ImpulseResult `json:"impulse"`
 	S1Status         string         `json:"s1Status"`
 	S1Error          *string        `json:"s1Error"`
 	History          []HistoryPoint `json:"history"`
-	StateText        string         `json:"stateText,omitempty"`
-	S1BState         string         `json:"s1bState"`
-	Callout          string         `json:"callout"`
-	Tone             string         `json:"tone"`
 	LastActiveMs     int64          `json:"lastActiveMs"`
 	ContextTokens    int            `json:"contextTokens"`
 	Metrics          AgentMetrics   `json:"metrics"`
 	UpdatedAt        string         `json:"updatedAt"`
-}
-
-// RecentProbeLog records one recent S1 probe invocation.
-type RecentProbeLog struct {
-	TS          string  `json:"ts"`
-	AgentID     string  `json:"agentId"`
-	OK          bool    `json:"ok"`
-	PPercent    *int    `json:"pPercent"`
-	Callout     string  `json:"callout"`
-	Tone        string  `json:"tone"`
-	InputTokens *int    `json:"inputTokens"`
-	LatencyMs   *int64  `json:"latencyMs"`
-	Error       *string `json:"error"`
-}
-
-// ProbeTelemetrySnapshot summarizes probe queue & latency stats.
-type ProbeTelemetrySnapshot struct {
-	TotalRequests    int              `json:"totalRequests"`
-	SuccessCount     int              `json:"successCount"`
-	ErrorCount       int              `json:"errorCount"`
-	TotalInputTokens int              `json:"totalInputTokens"`
-	LastLatencyMs    *int64           `json:"lastLatencyMs"`
-	AvgLatencyMs     *int64           `json:"avgLatencyMs"`
-	P95LatencyMs     *int64           `json:"p95LatencyMs"`
-	QueueDepth       int              `json:"queueDepth"`
-	ActiveAgentID    *string          `json:"activeAgentId"`
-	RecentProbes     []RecentProbeLog `json:"recentProbes"`
 }
 
 // HealthStatus reports `/health` status of the S1 server.
@@ -150,22 +64,15 @@ type HealthStatus struct {
 
 // S1ServerBadgeStatus is the compact S1 status summary included in every HUD state poll.
 type S1ServerBadgeStatus struct {
-	Status           string  `json:"status"`
-	Running          bool    `json:"running"`
-	Endpoint         string  `json:"endpoint"`
-	Model            string  `json:"model"`
-	ActiveModelID    *string `json:"activeModelId"`
-	ActiveModelName  *string `json:"activeModelName"`
-	ActiveProbeBank  string  `json:"activeProbeBank"`
-	LastLatencyMs    *int64  `json:"lastLatencyMs"`
-	AvgLatencyMs     *int64  `json:"avgLatencyMs,omitempty"`
-	P95LatencyMs     *int64  `json:"p95LatencyMs,omitempty"`
-	TotalRequests    int     `json:"totalRequests,omitempty"`
-	SuccessCount     int     `json:"successCount,omitempty"`
-	ErrorCount       int     `json:"errorCount,omitempty"`
-	TotalInputTokens int     `json:"totalInputTokens,omitempty"`
-	QueueDepth       int     `json:"queueDepth"`
-	LastError        *string `json:"lastError"`
+	Status          string  `json:"status"`
+	Running         bool    `json:"running"`
+	Endpoint        string  `json:"endpoint"`
+	Model           string  `json:"model"`
+	ActiveModelID   *string `json:"activeModelId"`
+	ActiveModelName *string `json:"activeModelName"`
+	LastLatencyMs   *int64  `json:"lastLatencyMs"`
+	QueueDepth      int     `json:"queueDepth"`
+	LastError       *string `json:"lastError"`
 }
 
 // ModelEntry represents one registered System One model profile in ~/.illuminate/s1-models.json.
@@ -178,7 +85,6 @@ type ModelEntry struct {
 	LoraPath         *string `json:"loraPath"`
 	Endpoint         string  `json:"endpoint"`
 	APIModel         string  `json:"apiModel"`
-	ProbeBank        string  `json:"probeBank"`
 	BatchSize        int     `json:"batchSize"`
 	SleepIdleSeconds int     `json:"sleepIdleSeconds"`
 	Builtin          bool    `json:"builtin"`
@@ -187,19 +93,17 @@ type ModelEntry struct {
 // ModelEntryView enriches ModelEntry with live swapMode and disk status.
 type ModelEntryView struct {
 	ModelEntry
-	IsActive       bool   `json:"isActive"`
-	SwapMode       string `json:"swapMode"` // "instant" | "reload" | "start"
-	ProbeBankLabel string `json:"probeBankLabel"`
-	ExistsOnDisk   bool   `json:"existsOnDisk"`
+	IsActive     bool   `json:"isActive"`
+	SwapMode     string `json:"swapMode"` // "instant" | "reload" | "start"
+	ExistsOnDisk bool   `json:"existsOnDisk"`
 }
 
-// RegistrySnapshot is the full model registry state sent to the HUD model selector.
+// RegistrySnapshot is the model registry state sent to the HUD model selector.
 type RegistrySnapshot struct {
-	ActiveID     string             `json:"activeId"`
-	Models       []ModelEntryView   `json:"models"`
-	ProbeBanks   []ProbeBankSummary `json:"probeBanks"`
-	ModelsDir    string             `json:"modelsDir"`
-	RegistryPath string             `json:"registryPath"`
+	ActiveID     string           `json:"activeId"`
+	Models       []ModelEntryView `json:"models"`
+	ModelsDir    string           `json:"modelsDir"`
+	RegistryPath string           `json:"registryPath"`
 }
 
 // ProcessInfo represents a classified live OS process from `ps aux` + `lsof`.

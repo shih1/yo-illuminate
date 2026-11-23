@@ -15,10 +15,9 @@ import (
 const DefaultRequestTimeout = 30 * time.Second
 
 type ProbeOptions struct {
-	Endpoint  string
-	Model     string
-	ProbeBank string
-	Timeout   time.Duration
+	Endpoint string
+	Model    string
+	Timeout  time.Duration
 }
 
 type noulQuestion struct {
@@ -42,66 +41,7 @@ type s1ResponsePayload struct {
 	} `json:"usage"`
 }
 
-func runNoulRequest(endpoint, model, stateText string, probes []types.ProbeDef, timeout time.Duration) (map[string]float64, string, *int, int64, error) {
-	questions := make(map[string]noulQuestion, len(probes))
-	for _, p := range probes {
-		questions[p.Key] = noulQuestion{Type: "noul", Instructions: p.Instructions}
-	}
-
-	bodyBytes, err := json.Marshal(s1RequestPayload{
-		Model:     model,
-		State:     stateText,
-		Questions: questions,
-	})
-	if err != nil {
-		return nil, "", nil, 0, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return nil, "", nil, 0, fmt.Errorf("invalid S1 endpoint %s: %w", endpoint, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: timeout}
-	t0 := time.Now()
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, "", nil, 0, err
-	}
-	defer resp.Body.Close()
-
-	latMs := time.Since(t0).Milliseconds()
-	rawBody, _ := io.ReadAll(resp.Body)
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := string(rawBody)
-		if len(snippet) > 180 {
-			snippet = snippet[:180]
-		}
-		return nil, "", nil, latMs, fmt.Errorf("S1 HTTP %d: %s", resp.StatusCode, snippet)
-	}
-
-	var parsed s1ResponsePayload
-	if err := json.Unmarshal(rawBody, &parsed); err != nil {
-		return nil, "", nil, latMs, fmt.Errorf("S1 JSON parse error: %w", err)
-	}
-
-	rawProbes := make(map[string]float64, len(probes))
-	for _, def := range probes {
-		if ans, ok := parsed.Answers[def.Key]; ok && ans.Noul != nil {
-			rawProbes[def.Key] = *ans.Noul
-		}
-	}
-
-	respModel := parsed.Model
-	if respModel == "" {
-		respModel = model
-	}
-	return rawProbes, respModel, parsed.Usage.InputTokens, latMs, nil
-}
-
-// ProbeSystemOne executes a single forward-pass POST /v1/systemone.
+// ProbeSystemOne executes a single forward-pass POST /v1/systemone for Godspeed readiness.
 func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, error) {
 	endpoint := strings.TrimSpace(opts.Endpoint)
 	if endpoint == "" {
@@ -116,20 +56,64 @@ func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, 
 		timeout = DefaultRequestTimeout
 	}
 
-	bank := GetProbeBank(opts.ProbeBank)
-	rawProbes, respModel, inTok, latMs, err := runNoulRequest(endpoint, model, stateText, bank.Probes, timeout)
+	bodyBytes, err := json.Marshal(s1RequestPayload{
+		Model: model,
+		State: stateText,
+		Questions: map[string]noulQuestion{
+			"godspeed": {Type: "noul", Instructions: GodspeedPrompt},
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-	res := ComputeCompositeImpulse(rawProbes, ImpulseMeta{
+
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("invalid S1 endpoint %s: %w", endpoint, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: timeout}
+	t0 := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	latMs := time.Since(t0).Milliseconds()
+	rawBody, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		snippet := string(rawBody)
+		if len(snippet) > 180 {
+			snippet = snippet[:180]
+		}
+		return nil, fmt.Errorf("S1 HTTP %d: %s", resp.StatusCode, snippet)
+	}
+
+	var parsed s1ResponsePayload
+	if err := json.Unmarshal(rawBody, &parsed); err != nil {
+		return nil, fmt.Errorf("S1 JSON parse error: %w", err)
+	}
+
+	ans, ok := parsed.Answers["godspeed"]
+	if !ok || ans.Noul == nil {
+		return nil, fmt.Errorf("S1 returned no valid godspeed noul answer")
+	}
+
+	respModel := parsed.Model
+	if respModel == "" {
+		respModel = model
+	}
+	res := BuildGodspeedResult(*ans.Noul, ImpulseMeta{
 		Model:       respModel,
-		ProbeBank:   bank.ID,
-		InputTokens: inTok,
+		InputTokens: parsed.Usage.InputTokens,
 		LatencyMs:   &latMs,
 		EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	if res == nil {
-		return nil, fmt.Errorf("S1 returned no valid noul probe answers")
+		return nil, fmt.Errorf("S1 returned invalid godspeed probability")
 	}
 	return res, nil
 }
@@ -145,7 +129,6 @@ func CheckHealth(endpoint string, timeout time.Duration) types.HealthStatus {
 		msg := err.Error()
 		return types.HealthStatus{
 			Reachable:  false,
-			HTTPStatus: 0,
 			State:      "offline",
 			StatusText: "unreachable",
 			Error:      &msg,
@@ -167,7 +150,6 @@ func CheckHealth(endpoint string, timeout time.Duration) types.HealthStatus {
 			HTTPStatus: 200,
 			State:      "online",
 			StatusText: statusText,
-			Error:      nil,
 		}
 	}
 	if resp.StatusCode == 503 {
@@ -185,7 +167,6 @@ func CheckHealth(endpoint string, timeout time.Duration) types.HealthStatus {
 			HTTPStatus: 503,
 			State:      "loading",
 			StatusText: statusText,
-			Error:      nil,
 		}
 	}
 	msg := fmt.Sprintf("HTTP %d", resp.StatusCode)

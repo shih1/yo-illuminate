@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"yo-illuminate/backend/internal/types"
@@ -137,7 +136,6 @@ func buildDefaultModels() []types.ModelEntry {
 			ModelPath:        &mp,
 			Endpoint:         ep,
 			APIModel:         "clef-flash",
-			ProbeBank:        "godspeed",
 			BatchSize:        8192,
 			SleepIdleSeconds: DefaultSleepIdleSec,
 			Builtin:          true,
@@ -155,10 +153,6 @@ func normalizeModel(raw types.ModelEntry) types.ModelEntry {
 		} else {
 			src = "external_http"
 		}
-	}
-	bank := raw.ProbeBank
-	if _, ok := ProbeBanks[bank]; !ok {
-		bank = DefaultProbeBank
 	}
 	ep := strings.TrimSpace(raw.Endpoint)
 	if ep == "" {
@@ -205,7 +199,6 @@ func normalizeModel(raw types.ModelEntry) types.ModelEntry {
 		LoraPath:         trimPtr(raw.LoraPath),
 		Endpoint:         ep,
 		APIModel:         apiModel,
-		ProbeBank:        bank,
 		BatchSize:        batch,
 		SleepIdleSeconds: sleep,
 		Builtin:          raw.Builtin,
@@ -271,7 +264,6 @@ func LoadRegistry() RegistryState {
 			ModelPath:        &fp,
 			Endpoint:         EffectiveDefaultS1URL(),
 			APIModel:         baseLabel,
-			ProbeBank:        DefaultProbeBank,
 			SleepIdleSeconds: DefaultSleepIdleSec,
 			Builtin:          false,
 		}))
@@ -325,73 +317,6 @@ type ModelMutationResult struct {
 	PID      *int                    `json:"pid,omitempty"`
 	Model    *types.ModelEntry       `json:"model,omitempty"`
 	Registry *types.RegistrySnapshot `json:"registry,omitempty"`
-}
-
-func AddModel(input types.ModelEntry) ModelMutationResult {
-	reg := LoadRegistry()
-	seed := input.ID
-	if seed == "" {
-		seed = input.Name
-	}
-	if seed == "" && input.ModelPath != nil {
-		seed = filepath.Base(*input.ModelPath)
-	}
-	baseID := slugifyID(seed)
-	id := baseID
-	n := 2
-	for {
-		clash := false
-		for _, m := range reg.Models {
-			if m.ID == id {
-				clash = true
-				break
-			}
-		}
-		if !clash {
-			break
-		}
-		id = baseID + "-" + strconv.Itoa(n)
-		n++
-	}
-	input.ID = id
-	input.Builtin = false
-	if input.SleepIdleSeconds == 0 {
-		input.SleepIdleSeconds = DefaultSleepIdleSec
-	}
-	model := normalizeModel(input)
-	reg.Models = append(reg.Models, model)
-	if reg.ActiveID == "" {
-		reg.ActiveID = model.ID
-	}
-	SaveRegistry(reg)
-	snap := GetRegistrySnapshot(nil, false)
-	return ModelMutationResult{OK: true, Model: &model, Registry: &snap}
-}
-
-func RemoveModel(modelID string) ModelMutationResult {
-	reg := LoadRegistry()
-	idx := -1
-	for i, m := range reg.Models {
-		if m.ID == modelID {
-			idx = i
-			break
-		}
-	}
-	if idx == -1 {
-		snap := GetRegistrySnapshot(nil, false)
-		return ModelMutationResult{OK: false, Error: "Model not found: " + modelID, Registry: &snap}
-	}
-	if len(reg.Models) <= 1 {
-		snap := GetRegistrySnapshot(nil, false)
-		return ModelMutationResult{OK: false, Error: "Cannot remove the last remaining S1 model.", Registry: &snap}
-	}
-	reg.Models = append(reg.Models[:idx], reg.Models[idx+1:]...)
-	if reg.ActiveID == modelID && len(reg.Models) > 0 {
-		reg.ActiveID = reg.Models[0].ID
-	}
-	SaveRegistry(reg)
-	snap := GetRegistrySnapshot(nil, false)
-	return ModelMutationResult{OK: true, Registry: &snap}
 }
 
 var loraFlagRe = regexp.MustCompile(`(?:^|\s)--lora\s+(\S+)`)
@@ -513,10 +438,6 @@ func GetRegistrySnapshot(runningProc *types.ProcessInfo, procProvided bool) type
 
 	views := make([]types.ModelEntryView, 0, len(reg.Models))
 	for _, m := range reg.Models {
-		bankLabel := m.ProbeBank
-		if b, ok := ProbeBanks[m.ProbeBank]; ok {
-			bankLabel = b.Label
-		}
 		exists := true
 		if m.Source == "local_gguf" {
 			exists = false
@@ -527,18 +448,16 @@ func GetRegistrySnapshot(runningProc *types.ProcessInfo, procProvided bool) type
 			}
 		}
 		views = append(views, types.ModelEntryView{
-			ModelEntry:     m,
-			IsActive:       m.ID == reg.ActiveID,
-			SwapMode:       ClassifySwapMode(m, proc),
-			ProbeBankLabel: bankLabel,
-			ExistsOnDisk:   exists,
+			ModelEntry:   m,
+			IsActive:     m.ID == reg.ActiveID,
+			SwapMode:     ClassifySwapMode(m, proc),
+			ExistsOnDisk: exists,
 		})
 	}
 
 	return types.RegistrySnapshot{
 		ActiveID:     reg.ActiveID,
 		Models:       views,
-		ProbeBanks:   ListProbeBankSummaries(),
 		ModelsDir:    AppPaths.ModelsDir,
 		RegistryPath: AppPaths.RegistryPath,
 	}

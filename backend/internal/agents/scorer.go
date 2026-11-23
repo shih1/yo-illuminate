@@ -17,11 +17,7 @@ import (
 
 const maxStateChars = 6400
 
-var (
-	repoExtractRe = regexp.MustCompile(`^/Users/[^/]+/([^/.][^/]*)(?:/|$)`)
-	gitOpsRe      = regexp.MustCompile(`\b(git |gh |ssh )`)
-	testOpsRe     = regexp.MustCompile(`\b(pytest|jest|vitest|cargo test|npm test|go test|debug)`)
-)
+var repoExtractRe = regexp.MustCompile(`^/Users/[^/]+/([^/.][^/]*)(?:/|$)`)
 
 func humanizeModel(raw, fallback string) string {
 	if raw == "" {
@@ -55,50 +51,6 @@ func extractRepoFromPaths(paths []string) string {
 		}
 	}
 	return ""
-}
-
-func inferRole(toolNames, recentCmds []string) string {
-	recent := toolNames
-	if len(recent) > 10 {
-		recent = recent[len(recent)-10:]
-	}
-	cmds := recentCmds
-	if len(cmds) > 6 {
-		cmds = cmds[len(cmds)-6:]
-	}
-	joined := strings.ToLower(strings.Join(cmds, " "))
-
-	writes, reads, runs := 0, 0, 0
-	for _, n := range recent {
-		switch n {
-		case "write_file", "edit_file", "Edit", "Write":
-			writes++
-		case "read_file", "search_web", "Read":
-			reads++
-		case "run_command", "Bash":
-			runs++
-		}
-	}
-
-	if gitOpsRe.MatchString(joined) && writes == 0 {
-		return "git ops"
-	}
-	if testOpsRe.MatchString(joined) {
-		return "debugger"
-	}
-	if writes >= 2 && runs >= 1 {
-		return "builder"
-	}
-	if writes >= 2 {
-		return "builder"
-	}
-	if reads >= 2 && writes == 0 {
-		return "researcher"
-	}
-	if runs >= 2 {
-		return "sys ops"
-	}
-	return "assistant"
 }
 
 func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) string {
@@ -203,21 +155,15 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 }
 
 type ScoreOptions struct {
-	LoopThreshold int
-	S1Endpoint    string
-	S1Model       string
-	S1ModelID     string
-	S1ProbeBank   string
-	SkipS1        bool
-	Proc          *types.ProcessInfo
-	Kind          string
+	S1Endpoint string
+	S1Model    string
+	S1ModelID  string
+	SkipS1     bool
+	Proc       *types.ProcessInfo
+	Kind       string
 }
 
 func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
-	loopThreshold := opts.LoopThreshold
-	if loopThreshold <= 0 {
-		loopThreshold = 3
-	}
 	s1Endpoint := opts.S1Endpoint
 	if s1Endpoint == "" {
 		s1Endpoint = s1.EffectiveDefaultS1URL()
@@ -291,12 +237,8 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 			CWDFull:          cwdFull,
 			CurrentCmd:       `"starting session…"`,
 			ImpliedObjective: "waiting for first prompt",
-			Role:             "booting",
 			S1Status:         "no_context",
 			History:          []types.HistoryPoint{},
-			S1BState:         "blind",
-			Callout:          "no data",
-			Tone:             "none",
 			LastActiveMs:     time.Now().UnixMilli(),
 			Metrics:          types.AgentMetrics{},
 			UpdatedAt:        time.Now().UTC().Format(time.RFC3339),
@@ -352,51 +294,16 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 			Endpoint:      s1Endpoint,
 			Model:         s1Model,
 			ModelID:       s1ModelID,
-			ProbeBank:     opts.S1ProbeBank,
 			TurnHint:      turnHint,
 			ContextTokens: parsed.LastTurnContextTokens,
 		})
 	}
 
 	res := lookup.Result
-	s1Status := lookup.Status
-	var pOneShot *float64
 	var pPercent *int
 	if res != nil {
-		pConf := res.PConfidence
 		pPct := res.PPercent
-		pOneShot = &pConf
 		pPercent = &pPct
-	}
-
-	callout := "no data"
-	tone := "none"
-	s1bState := "blind"
-
-	if hasContext {
-		s1bState = "not_done"
-		if parsed.ConsecutiveErrors >= 2 || parsed.RepeatedCmds >= loopThreshold {
-			s1bState = "done_wrong"
-		} else if (parsed.LastStepType == "PLANNER_RESPONSE" || parsed.LastStepType == "assistant") &&
-			parsed.ConsecutiveErrors == 0 &&
-			len(parsed.CmdHistory) > 0 &&
-			res != nil &&
-			res.PConfidence >= 0.68 {
-			s1bState = "done_correct"
-		}
-
-		if res != nil {
-			callout = res.Callout
-			tone = res.Tone
-			if (parsed.RepeatedCmds >= loopThreshold || parsed.ConsecutiveErrors >= 2) && tone != "bad" {
-				callout = "loop alert!"
-				tone = "bad"
-			}
-		} else if lookup.Status == "scoring" {
-			callout = "probing…"
-		} else if lookup.Status == "offline" {
-			callout = "s1 offline"
-		}
 	}
 
 	sumRaw := parsed.LatestSummary
@@ -428,8 +335,6 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		cacheHitPct = &v
 	}
 
-	role := inferRole(parsed.ToolNames, parsed.CmdHistory)
-
 	fp := filePath
 	return types.AgentCard{
 		OK:               true,
@@ -447,27 +352,17 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		CWDFull:          cwdFull,
 		CurrentCmd:       curCmd,
 		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
-		Role:             role,
-		POneShot:         pOneShot,
 		PPercent:         pPercent,
 		Impulse:          res,
-		S1Status:         s1Status,
+		S1Status:         lookup.Status,
 		S1Error:          lookup.Error,
 		History:          lookup.History,
-		StateText:        stateText,
-		S1BState:         s1bState,
-		Callout:          callout,
-		Tone:             tone,
 		LastActiveMs:     parsed.FileMtimeMs,
 		ContextTokens:    parsed.LastTurnContextTokens,
 		Metrics: types.AgentMetrics{
 			Steps:         parsed.StepsCount,
-			ToolCalls:     len(parsed.ToolNames),
-			Errors:        parsed.ErrorCount,
-			RepeatedCmds:  parsed.RepeatedCmds,
 			CacheHitPct:   cacheHitPct,
 			ContextTokens: parsed.LastTurnContextTokens,
-			TotalTokens:   parsed.TotalInput + parsed.TotalCacheRead + parsed.TotalOutput,
 		},
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
@@ -500,9 +395,8 @@ func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
 		previews = append(previews, previewItem{
 			meta: t,
 			preview: ScoreTranscriptFile(t.FilePath, ScoreOptions{
-				LoopThreshold: opts.LoopThreshold,
-				Kind:          t.Kind,
-				SkipS1:        true,
+				Kind:   t.Kind,
+				SkipS1: true,
 			}),
 		})
 	}

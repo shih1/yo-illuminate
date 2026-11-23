@@ -34,10 +34,10 @@ Run `./scripts/bloat.sh` anytime to track LOC per subsystem.
 
 | # | Subsystem | Paths | LOC | Share | What Lives Here & Known Bloat |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 1,232 | 22.2% | Native macOS `WKWebView` shell (122 LOC, 79 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
-| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 2,319 | 41.8% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, AGY+Claude transcript parser, scorer, completed task log. **Bloat:** unused card fields (`Role`, `S1BState`, `Callout`, `Tone`, `StateText` on poll, unused metrics) + dead structs in `types.go`. |
-| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 1,994 | 36.0% | Godspeed prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, GGUF registry & `llama serve` manager. **Bloat:** dead telemetry (`GetTelemetrySnapshot`, `PingSystemOne`, p95/ring buffer), multi-probe bank scaffolding for 1 prompt, unused `AddModel`/`RemoveModel`. |
-| — | **Total (prod)** | *+ 235 LOC Go tests* | **5,545** | **100%** | — |
+| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 1,232 | 24.9% | Native macOS `WKWebView` shell (122 LOC, 79 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
+| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 2,109 | 42.6% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, AGY+Claude transcript parser, scorer, completed task log. |
+| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 1,605 | 32.5% | Single Godspeed prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, GGUF registry & `llama serve` manager. |
+| — | **Total (prod)** | *+ 231 LOC Go tests* | **4,946** | **100%** | — |
 
 ---
 

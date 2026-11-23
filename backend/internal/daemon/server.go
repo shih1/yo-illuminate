@@ -37,13 +37,11 @@ func mergeS1Status(probeStatus types.S1ServerBadgeStatus, s1Proc *types.ProcessI
 		out.Running = false
 	}
 
-	out.ActiveProbeBank = s1.DefaultProbeBank
 	if active != nil {
 		id := active.ID
 		name := active.Name
 		out.ActiveModelID = &id
 		out.ActiveModelName = &name
-		out.ActiveProbeBank = active.ProbeBank
 		out.Model = active.Name
 	}
 	if out.Model == "" {
@@ -59,7 +57,6 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	active := s1.GetActiveModel()
 	activeEndpoint := s1.EffectiveDefaultS1URL()
 	activeAPIModel := "clef-flash"
-	activeProbeBank := s1.DefaultProbeBank
 	modelKey := activeAPIModel
 	if active != nil {
 		if active.Endpoint != "" {
@@ -67,9 +64,6 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		}
 		if active.APIModel != "" {
 			activeAPIModel = active.APIModel
-		}
-		if active.ProbeBank != "" {
-			activeProbeBank = active.ProbeBank
 		}
 		if active.ID != "" {
 			modelKey = active.ID
@@ -82,11 +76,9 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	}
 
 	disc := agents.DiscoverAgents(agents.ScoreOptions{
-		LoopThreshold: 3,
-		S1Endpoint:    activeEndpoint,
-		S1Model:       activeAPIModel,
-		S1ModelID:     modelKey,
-		S1ProbeBank:   activeProbeBank,
+		S1Endpoint: activeEndpoint,
+		S1Model:    activeAPIModel,
+		S1ModelID:  modelKey,
 	})
 
 	return types.HudStatePayload{

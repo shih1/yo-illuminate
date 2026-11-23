@@ -86,7 +86,7 @@
       `;
     }
 
-    const promptTip = agent.impulse?.channels?.[0]?.instructions || '';
+    const promptTip = agent.impulse?.instructions || '';
 
     return `
       <div class="ccm-wrap" title="${esc(promptTip)}">
