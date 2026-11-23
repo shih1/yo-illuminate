@@ -60,6 +60,7 @@ func main() {
 			Handler:           srv.Handler(),
 			ReadHeaderTimeout: 5 * time.Second,
 		}
+		fmt.Fprintf(os.Stderr, "illuminate serving http://%s\n", addr)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			fmt.Fprintf(os.Stderr, "illuminate daemon error: %v\n", err)
 			os.Exit(1)

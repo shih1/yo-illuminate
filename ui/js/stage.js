@@ -43,7 +43,8 @@
     renderStage(true);
 
     try {
-      const res = await window.illuminate.getTaskPlan(taskId);
+      const resp = await fetch(`/api/tasks/plan?id=${encodeURIComponent(String(taskId || ''))}`);
+      const res = await resp.json();
       state.expandedPlans.set(taskId, { ...res, open: true, loading: false });
     } catch (err) {
       state.expandedPlans.set(taskId, {

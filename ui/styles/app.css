@@ -151,20 +151,6 @@ body {
   background: rgba(24, 24, 27, 0.06);
 }
 
-.close-btn {
-  border: none;
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: 15px;
-  line-height: 1;
-  padding: 2px 6px;
-}
-
-.close-btn:hover {
-  color: var(--ink);
-  background: rgba(24, 24, 27, 0.08);
-}
-
 /* Workspace */
 .workspace {
   flex: 1;

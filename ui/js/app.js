@@ -60,22 +60,38 @@
 
   HUD.renderAll = renderAll;
 
+  let polling = false;
+
+  async function fetchState() {
+    if (polling) return;
+    polling = true;
+    try {
+      const resp = await fetch('/api/state');
+      if (resp.ok) handlePayload(await resp.json());
+    } catch {
+      // ignore transient poll error
+    } finally {
+      polling = false;
+    }
+  }
+
   els.s1ModelSelect.addEventListener('change', async () => {
     const id = els.s1ModelSelect.value;
     if (!id || state.s1Busy) return;
     state.s1Busy = true;
     renderS1ModelSelect();
     try {
-      await window.illuminate.hotSwapS1Model(id);
+      await fetch('/api/s1/models/hot-swap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelId: id }),
+      });
     } finally {
       state.s1Busy = false;
-      const fresh = await window.illuminate.requestState();
-      handlePayload(fresh);
+      await fetchState();
     }
   });
 
-  els.closeBtn.addEventListener('click', () => window.illuminate.closeApp());
-
-  window.illuminate.onState(handlePayload);
-  window.illuminate.requestState().then(handlePayload);
+  fetchState();
+  setInterval(fetchState, 1000);
 })();

@@ -3,6 +3,8 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"yo-illuminate/backend/internal/agents"
 	"yo-illuminate/backend/internal/s1"
@@ -157,5 +159,26 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, res)
 	})
 
+	if uiDir := resolveUIDir(); uiDir != "" {
+		mux.Handle("/", http.FileServer(http.Dir(uiDir)))
+	}
+
 	return mux
+}
+
+func resolveUIDir() string {
+	candidates := []string{"ui", "../ui"}
+	if exe, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "..", "..", "ui"),
+			filepath.Join(exeDir, "..", "ui"),
+		)
+	}
+	for _, c := range candidates {
+		if st, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !st.IsDir() {
+			return c
+		}
+	}
+	return ""
 }

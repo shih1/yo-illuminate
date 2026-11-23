@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints live LOC and % share for the 3 Illuminate subsystems: UI, Backend, System 1.
+# Prints live LOC and % share for the 3 Illuminate subsystems: UI, Daemon/API, System 1.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,9 +16,8 @@ loc() {
 }
 
 s_ui=$(loc \
-  app/electron/main.js app/electron/backendClient.js app/electron/ipc/hud.js app/electron/preload.js \
-  app/ui/index.html app/ui/styles/app.css \
-  app/ui/js/state.js app/ui/js/meters.js app/ui/js/sidebar.js app/ui/js/stage.js app/ui/js/app.js)
+  ui/index.html ui/styles/app.css \
+  ui/js/state.js ui/js/meters.js ui/js/sidebar.js ui/js/stage.js ui/js/app.js)
 
 s_backend=$(loc \
   backend/cmd/illuminate/main.go \
@@ -48,14 +47,14 @@ row() {
   local name="$1" n="$2"
   local pct
   pct=$(awk "BEGIN { printf \"%.1f\", ($n / $total) * 100 }")
-  printf "%-20s %6d LOC  (%5s%%)\n" "$name" "$n" "$pct"
+  printf "%-22s %6d LOC  (%5s%%)\n" "$name" "$n" "$pct"
 }
 
 echo "Illuminate — Code Bloat by Subsystem"
-echo "=========================================="
-row "1. UI"        "$s_ui"
-row "2. Backend"   "$s_backend"
-row "3. System 1"  "$s_s1"
-echo "------------------------------------------"
-printf "%-20s %6d LOC  (100.0%%)\n" "TOTAL (prod)" "$total"
-printf "%-20s %6d LOC\n" "Tests (Go)" "$s_tests"
+echo "============================================"
+row "1. UI (browser)"       "$s_ui"
+row "2. Daemon & API"       "$s_backend"
+row "3. System 1"           "$s_s1"
+echo "--------------------------------------------"
+printf "%-22s %6d LOC  (100.0%%)\n" "TOTAL (prod)" "$total"
+printf "%-22s %6d LOC\n" "Tests (Go)" "$s_tests"

@@ -5,7 +5,6 @@
     s1StatusBadge: byId('s1StatusBadge'),
     s1StatusText: byId('s1StatusText'),
     s1ModelSelect: byId('s1ModelSelect'),
-    closeBtn: byId('closeBtn'),
     agentList: byId('agentList'),
     viewList: byId('viewList'),
     stage: byId('stage'),
