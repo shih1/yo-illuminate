@@ -69,47 +69,34 @@
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
 
-    els.paneGrid.className = 'pane-grid completed-grid';
-
     if (tasks.length === 0) {
-      els.paneGrid.innerHTML =
-        '<div class="agent-pane"><div class="session-header">No completed tasks logged yet. Run `illuminate complete --title "..." --summary "..."`.</div></div>';
+      els.stage.innerHTML =
+        '<div class="empty-note">No completed tasks logged yet. Run <code>illuminate complete --title "..." --summary "..."</code>.</div>';
       return;
     }
 
-    els.paneGrid.innerHTML = `<div class="completed-list">${tasks
+    els.stage.innerHTML = `<div class="card-list">${tasks
       .map((t) => {
         const planState = state.expandedPlans.get(t.id);
         const isOpen = Boolean(planState?.open);
-        const planLabel = t.plan?.title || basename(t.plan?.path) || 'none linked';
+        const planLabel = t.plan?.title || basename(t.plan?.path) || '—';
         const convShort = t.agent?.conversationId ? t.agent.conversationId.slice(0, 8) : '';
-        const sessionLabel = [
-          t.agent?.kind || 'agent',
-          convShort ? `#${convShort}` : '',
-          t.agent?.transcriptPath ? basename(t.agent.transcriptPath) : '',
-        ]
-          .filter(Boolean)
-          .join(' · ');
+        const sessionLabel = [t.agent?.kind, convShort ? `#${convShort}` : ''].filter(Boolean).join(' ');
 
         const git = t.git || {};
         const diffStat =
           git.filesChanged || git.insertions || git.deletions
-            ? `${git.filesChanged || 0}f (+${git.insertions || 0}/-${git.deletions || 0})`
+            ? ` ${git.filesChanged || 0}f +${git.insertions || 0}/-${git.deletions || 0}`
             : '';
-        const commitLabel = git.shortSha
-          ? `${git.shortSha}${git.branch ? ` (${git.branch})` : ''}${diffStat ? ` · ${diffStat}` : ''}`
-          : 'none';
+        const commitLabel = git.shortSha ? `${git.shortSha}${diffStat}` : '—';
 
         const verif = Array.isArray(t.verification) ? t.verification : [];
-        const verifHtml =
-          verif.length > 0
-            ? verif.map((v) => `<span class="verify-chip">${esc(v)}</span>`).join('')
-            : '<span class="trace-muted">none</span>';
+        const verifHtml = verif.map((v) => `<span class="verify-chip">${esc(v)}</span>`).join('');
 
         let planDrawerHtml = '';
         if (isOpen) {
           if (planState.loading) {
-            planDrawerHtml = '<div class="plan-drawer"><div class="plan-meta">Loading implementation plan…</div></div>';
+            planDrawerHtml = '<div class="plan-drawer"><div class="plan-meta">Loading plan…</div></div>';
           } else if (!planState.ok) {
             planDrawerHtml = `<div class="plan-drawer"><div class="plan-error">${esc(planState.error || 'Failed to load plan.')}</div></div>`;
           } else {
@@ -123,41 +110,25 @@
         }
 
         return `
-          <article class="completed-card" data-task-id="${esc(t.id)}">
-            <div class="completed-head">
-              <div class="completed-title-wrap">
-                <span class="completed-status">${esc(t.status || 'completed')}</span>
-                <h2 class="completed-title" title="${esc(t.title)}">${esc(t.title)}</h2>
+          <article class="card" data-task-id="${esc(t.id)}">
+            <div class="card-head">
+              <div class="card-title-group">
+                <h2 class="card-title" title="${esc(t.title)}">${esc(t.title)}</h2>
               </div>
-              <div class="completed-head-right">
-                <span class="completed-repo">${esc(t.repo || '—')}</span>
-                <span class="completed-time">${esc(fmtDateTime(t.completedAt))}</span>
-                <button class="micro-btn btn-view-plan" type="button" data-plan-task="${esc(t.id)}">
-                  ${isOpen ? 'HIDE PLAN' : 'VIEW PLAN'}
+              <div class="completed-meta">
+                ${t.repo ? `<span class="repo-tag">${esc(t.repo)}</span>` : ''}
+                <span class="time-tag">${esc(fmtDateTime(t.completedAt))}</span>
+                <button class="btn" type="button" data-plan-task="${esc(t.id)}">
+                  ${isOpen ? 'Hide Plan' : 'Plan'}
                 </button>
               </div>
             </div>
             ${t.summary ? `<p class="completed-summary">${esc(t.summary)}</p>` : ''}
-            <div class="trace-chain">
-              <div class="trace-node" title="${esc(t.plan?.path || 'No plan linked')}">
-                <span class="trace-k">PLAN</span>
-                <span class="trace-v">${esc(planLabel)}</span>
-              </div>
-              <span class="trace-arrow">→</span>
-              <div class="trace-node" title="${esc(t.agent?.transcriptPath || t.agent?.conversationId || '')}">
-                <span class="trace-k">SESSION</span>
-                <span class="trace-v mono">${esc(sessionLabel || '—')}</span>
-              </div>
-              <span class="trace-arrow">→</span>
-              <div class="trace-node" title="${esc(git.commit || '')}">
-                <span class="trace-k">COMMIT</span>
-                <span class="trace-v mono">${esc(commitLabel)}</span>
-              </div>
-              <span class="trace-arrow">→</span>
-              <div class="trace-node trace-verify">
-                <span class="trace-k">VERIFY</span>
-                <span class="trace-v">${verifHtml}</span>
-              </div>
+            <div class="trace-row">
+              <span class="trace-item" title="${esc(t.plan?.path || '')}">plan <strong>${esc(planLabel)}</strong></span>
+              <span class="trace-item" title="${esc(git.commit || '')}">commit <strong>${esc(commitLabel)}</strong></span>
+              ${sessionLabel ? `<span class="trace-item" title="${esc(t.agent?.transcriptPath || '')}">session <strong>${esc(sessionLabel)}</strong></span>` : ''}
+              ${verifHtml}
             </div>
             ${planDrawerHtml}
           </article>
@@ -165,7 +136,7 @@
       })
       .join('')}</div>`;
 
-    els.paneGrid.querySelectorAll('[data-plan-task]').forEach((btn) => {
+    els.stage.querySelectorAll('[data-plan-task]').forEach((btn) => {
       btn.addEventListener('click', () => toggleTaskPlan(btn.dataset.planTask));
     });
   }
@@ -186,12 +157,10 @@
         a.pwd,
         a.currentCmd,
         a.impliedObjective,
-        a.role,
         a.pPercent,
         a.s1Status,
         a.contextTokens,
         a.metrics?.steps,
-        a.metrics?.totalTokens,
         a.metrics?.cacheHitPct,
         a.impulse?.evaluatedAt,
         a.history?.length,
@@ -201,44 +170,54 @@
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
 
-    els.paneGrid.className = 'pane-grid completed-grid';
-
     if (activeAgents.length === 0) {
-      els.paneGrid.innerHTML = '<div class="agent-pane"><div class="session-header">No live agents running.</div></div>';
+      els.stage.innerHTML = '<div class="empty-note">No live agents running.</div>';
       return;
     }
 
-    els.paneGrid.innerHTML = `<div class="completed-list">${activeAgents
+    els.stage.innerHTML = `<div class="card-list">${activeAgents
       .map((a) => {
+        const hasScore = a.pPercent !== null && a.pPercent !== undefined;
+        const scoreColor = hasScore ? HUD.spectrumColor(a.pPercent) : 'var(--ink-muted)';
+        const pctText = hasScore ? `${a.pPercent}%` : a.s1Status === 'scoring' ? '…' : '—';
+
+        const pts = Array.isArray(a.history) ? a.history : [];
+        let deltaHtml = '';
+        if (pts.length >= 2) {
+          const diff = pts[pts.length - 1].p - pts[pts.length - 2].p;
+          if (diff !== 0) {
+            const sign = diff > 0 ? '+' : '';
+            deltaHtml = `<span class="card-delta ${diff > 0 ? 'is-up' : 'is-down'}">${sign}${diff}%</span>`;
+          }
+        }
+
+        const primaryText = a.impliedObjective || a.summary || '';
         const m = a.metrics || {};
-        const ctxStr = a.contextTokens ? `ctx ${formatTokens(a.contextTokens)} · ` : '';
-        const cacheStr =
-          m.cacheHitPct !== null && m.cacheHitPct !== undefined ? `cache ${m.cacheHitPct}%` : 'cache —';
-        const latStr = a.impulse?.latencyMs ? ` · s1 ${(a.impulse.latencyMs / 1000).toFixed(1)}s` : '';
-        const footerLeft = `${ctxStr}${cacheStr} · ${formatTokens(m.totalTokens)} tok · step ${m.steps || 0}${latStr}`;
+        const stats = [];
+        if (a.contextTokens) stats.push(`ctx ${formatTokens(a.contextTokens)}`);
+        if (m.cacheHitPct !== null && m.cacheHitPct !== undefined) stats.push(`cache ${m.cacheHitPct}%`);
+        if (m.steps) stats.push(`step ${m.steps}`);
+        if (a.impulse?.latencyMs) stats.push(`s1 ${(a.impulse.latencyMs / 1000).toFixed(1)}s`);
 
         return `
-          <article class="agent-pane" data-pane-agent="${esc(a.id)}">
-            <div class="left-col">
-              <div class="pane-head-row">
-                <h1 class="session-header" title="${esc(a.header)}">${esc(a.header)}</h1>
+          <article class="card" data-pane-agent="${esc(a.id)}">
+            <div class="card-head">
+              <div class="card-title-group">
+                <h1 class="card-title" title="${esc(a.header)}">${esc(a.header)}</h1>
+                ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
               </div>
-
-              <dl class="meta-list">
-                <div class="meta-row"><dt>Summary -</dt><dd title="${esc(a.summary)}">${esc(a.summary)}</dd></div>
-                <div class="meta-row"><dt>PWD -</dt><dd title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</dd></div>
-                <div class="meta-row"><dt>Current CMD -</dt><dd class="mono" title="${esc(a.currentCmd)}">${esc(a.currentCmd)}</dd></div>
-                <div class="meta-row"><dt>Implied Objective -</dt><dd title="${esc(a.impliedObjective)}">${esc(a.impliedObjective)}</dd></div>
-                <div class="meta-row"><dt>Role -</dt><dd>${esc(a.role)}</dd></div>
-              </dl>
-
-              ${HUD.renderConfidenceContextMonitor(a)}
+              <div class="card-score">
+                ${deltaHtml}
+                <span class="card-pct" style="color:${scoreColor}">${pctText}</span>
+              </div>
             </div>
 
-            <footer class="pane-footer">
-              <span>${footerLeft}</span>
-              <span>${esc(a.fileName || '')}</span>
-            </footer>
+            ${primaryText ? `<div class="card-objective" title="${esc(primaryText)}">${esc(primaryText)}</div>` : ''}
+            ${a.currentCmd ? `<div class="card-cmd" title="${esc(a.currentCmd)}">$ ${esc(a.currentCmd)}</div>` : ''}
+
+            ${HUD.renderConfidenceContextMonitor(a)}
+
+            ${stats.length > 0 ? `<div class="card-footer"><span>${esc(stats.join(' · '))}</span></div>` : ''}
           </article>
         `;
       })

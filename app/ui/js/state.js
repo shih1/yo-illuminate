@@ -2,24 +2,24 @@
   const byId = (id) => document.getElementById(id);
 
   const els = {
-    agentCountBadge: byId('agentCountBadge'),
     s1StatusBadge: byId('s1StatusBadge'),
+    s1StatusText: byId('s1StatusText'),
     s1ModelSelect: byId('s1ModelSelect'),
     closeBtn: byId('closeBtn'),
     agentList: byId('agentList'),
     viewList: byId('viewList'),
-    paneGrid: byId('paneGrid'),
+    stage: byId('stage'),
   };
 
   const PRESET_VIEWS = [
-    { id: 'preset:all', name: 'All Agents', sub: 'live ps processes' },
-    { id: 'preset:completed', name: 'Completed', sub: 'plan → session → commit' },
+    { id: 'preset:all', name: 'Live' },
+    { id: 'preset:completed', name: 'Completed' },
   ];
 
   const state = {
     latestPayload: { agents: [], completedTasks: [], liveCount: 0, s1Server: null, s1Models: null },
     selection: { type: 'view', id: 'preset:all' },
-    expandedPlans: new Map(), // taskId -> { open, loading, ok, path, title, content, error }
+    expandedPlans: new Map(),
     s1Busy: false,
   };
 

@@ -6,18 +6,19 @@
 
   function renderS1Badge() {
     const srv = state.latestPayload.s1Server;
-    if (!els.s1StatusBadge || !srv) return;
+    if (!els.s1StatusBadge || !els.s1StatusText || !srv) return;
     const st = srv.status || 'offline';
     els.s1StatusBadge.className = `s1-badge ${st}`;
+
     if (st === 'scoring') {
-      els.s1StatusBadge.textContent = `S1 · probing (${srv.queueDepth || 1})`;
+      els.s1StatusText.textContent = `S1 · probing (${srv.queueDepth || 1})`;
     } else if (st === 'starting' || st === 'restarting') {
-      els.s1StatusBadge.textContent = `S1 · ${st}…`;
+      els.s1StatusText.textContent = `S1 · ${st}…`;
     } else if (st === 'online') {
       const ms = srv.lastLatencyMs ? ` ${(srv.lastLatencyMs / 1000).toFixed(1)}s` : '';
-      els.s1StatusBadge.textContent = `S1 · online${ms}`;
+      els.s1StatusText.textContent = `S1 · online${ms}`;
     } else {
-      els.s1StatusBadge.textContent = `S1 · ${st}`;
+      els.s1StatusText.textContent = `S1 · ${st}`;
     }
     els.s1StatusBadge.title = srv.lastError ? `S1 error: ${srv.lastError}` : srv.endpoint || '';
   }
@@ -45,7 +46,6 @@
   }
 
   function renderAll(force = false) {
-    els.agentCountBadge.textContent = `${state.latestPayload.liveCount || 0} live`;
     renderS1Badge();
     renderS1ModelSelect();
     HUD.renderSidebar(force);

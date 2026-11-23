@@ -39,7 +39,7 @@ function createWindow() {
     transparent: false,
     resizable: true,
     alwaysOnTop: false,
-    backgroundColor: '#d9d9dd',
+    backgroundColor: '#f2f2f5',
     vibrancy: 'under-window',
     roundedCorners: true,
     hasShadow: true,

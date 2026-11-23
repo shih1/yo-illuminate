@@ -7,19 +7,18 @@
       content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Illuminate S1</title>
-    <link rel="stylesheet" href="styles/base.css" />
-    <link rel="stylesheet" href="styles/sidebar.css" />
-    <link rel="stylesheet" href="styles/stage.css" />
+    <title>Illuminate</title>
+    <link rel="stylesheet" href="styles/app.css" />
   </head>
   <body>
     <div class="shell">
       <header class="topbar">
-        <div class="live-indicator" title="Live S1 agent stream">
-          <span id="pulseDot" class="pulse-dot"></span>
-          <span class="brand">ILLUMINATE // S1</span>
-          <span id="agentCountBadge" class="count-badge">0 live</span>
-          <span id="s1StatusBadge" class="s1-badge offline">S1 · offline</span>
+        <div class="topbar-left">
+          <span class="brand">ILLUMINATE</span>
+          <span id="s1StatusBadge" class="s1-badge offline">
+            <span class="s1-dot"></span>
+            <span id="s1StatusText">S1 · offline</span>
+          </span>
           <select
             id="s1ModelSelect"
             class="s1-model-select"
@@ -27,31 +26,22 @@
             title="Hot-swap active System One model"
           ></select>
         </div>
-        <div class="topbar-actions">
-          <button id="closeBtn" class="micro-btn close-btn" title="Close HUD">×</button>
-        </div>
+        <button id="closeBtn" class="btn close-btn" title="Close">×</button>
       </header>
 
       <div class="workspace">
-        <aside class="sidebar" aria-label="Live Agents and Views">
+        <aside class="sidebar" aria-label="Navigation and Live Agents">
           <div class="side-section">
-            <div class="side-heading">
-              <span>AGENTS (PS)</span>
-            </div>
-            <div id="agentList" class="side-list"></div>
+            <div id="viewList" class="side-list"></div>
           </div>
 
-          <div class="side-section views-section">
-            <div class="side-heading">
-              <span>VIEWS</span>
-            </div>
-            <div id="viewList" class="side-list"></div>
+          <div class="side-section">
+            <div class="side-heading">AGENTS (PS)</div>
+            <div id="agentList" class="side-list"></div>
           </div>
         </aside>
 
-        <section id="stage" class="stage" aria-label="Active Stage">
-          <div id="paneGrid" class="pane-grid"></div>
-        </section>
+        <main id="stage" class="stage" aria-label="Active Stage"></main>
       </div>
     </div>
 

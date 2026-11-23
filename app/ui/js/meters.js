@@ -6,42 +6,30 @@
   function spectrumColor(pct, alpha = 1) {
     const p = Math.max(0, Math.min(100, Number(pct) || 0));
     const hue = p <= 50 ? (p / 50) * 42 : 42 + ((p - 50) / 50) * 90;
-    const sat = 86;
-    const light = p >= 70 ? 48 : 54;
+    const sat = 82;
+    const light = p >= 70 ? 40 : 46;
     return alpha < 1
       ? `hsla(${hue.toFixed(0)}, ${sat}%, ${light}%, ${alpha})`
       : `hsl(${hue.toFixed(0)}, ${sat}%, ${light}%)`;
   }
 
-  // Single unified meter: Godspeed Readiness vs Context curve.
   function renderConfidenceContextMonitor(agent) {
     const hasScore = agent.pPercent !== null && agent.pPercent !== undefined;
     const pts = Array.isArray(agent.history) ? agent.history : [];
 
     const strokeColor = hasScore ? spectrumColor(agent.pPercent) : 'rgba(255,255,255,0.35)';
-    const fillColor = hasScore ? spectrumColor(agent.pPercent, 0.2) : 'rgba(255,255,255,0.06)';
-
-    let deltaHtml = '';
-    if (pts.length >= 2) {
-      const diff = pts[pts.length - 1].p - pts[pts.length - 2].p;
-      if (diff !== 0) {
-        const sign = diff > 0 ? '+' : '';
-        const cls = diff > 0 ? 'is-up' : 'is-down';
-        deltaHtml = `<span class="ccm-delta ${cls}">${sign}${diff}%</span>`;
-      }
-    }
+    const fillColor = hasScore ? spectrumColor(agent.pPercent, 0.22) : 'rgba(255,255,255,0.06)';
 
     const latestTok =
       (pts.length > 0 && pts[pts.length - 1].contextTokens) || agent.contextTokens || 0;
     const tokLabel = latestTok > 0 ? `${formatTokens(latestTok)} tok` : '';
-    const pctText = hasScore ? `${agent.pPercent}%` : '—';
 
     const W = 280;
-    const H = 48;
+    const H = 44;
     const padL = 22;
     const padR = 6;
-    const padT = 6;
-    const padB = 13;
+    const padT = 5;
+    const padB = 12;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const baseY = padT + plotH;
@@ -51,9 +39,9 @@
     if (!hasScore || pts.length === 0) {
       const msg =
         agent.s1Status === 'scoring'
-          ? 'probing Clef-Flash…'
+          ? 'probing…'
           : agent.s1Status === 'offline'
-            ? 's1 offline (:8080)'
+            ? 's1 offline'
             : 'no context';
       svgInner = `<text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="8.5" font-family="SF Mono, monospace">${esc(msg)}</text>`;
     } else {
@@ -91,10 +79,10 @@
         ${pts.length > 1 ? `<polygon points="${areaPoints}" fill="${fillColor}" />` : ''}
         ${pts.length > 1 ? `<polyline points="${linePoints}" fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />` : ''}
         <circle cx="${lastX}" cy="${lastY}" r="2.6" fill="${strokeColor}" />
-        <text x="2" y="${padT + 5}" fill="rgba(255,255,255,0.48)" font-size="7" font-family="SF Mono, monospace">100</text>
-        <text x="10" y="${baseY}" fill="rgba(255,255,255,0.42)" font-size="7" font-family="SF Mono, monospace">0</text>
-        <text x="${padL}" y="${H - 2}" fill="rgba(255,255,255,0.48)" font-size="7" font-family="SF Mono, monospace">${esc(xStartLabel)}</text>
-        <text x="${W - padR}" y="${H - 2}" text-anchor="end" fill="rgba(255,255,255,0.48)" font-size="7" font-family="SF Mono, monospace">${esc(xEndLabel)}</text>
+        <text x="2" y="${padT + 5}" fill="rgba(255,255,255,0.45)" font-size="7" font-family="SF Mono, monospace">100</text>
+        <text x="10" y="${baseY}" fill="rgba(255,255,255,0.4)" font-size="7" font-family="SF Mono, monospace">0</text>
+        <text x="${padL}" y="${H - 1}" fill="rgba(255,255,255,0.45)" font-size="7" font-family="SF Mono, monospace">${esc(xStartLabel)}</text>
+        <text x="${W - padR}" y="${H - 1}" text-anchor="end" fill="rgba(255,255,255,0.45)" font-size="7" font-family="SF Mono, monospace">${esc(xEndLabel)}</text>
       `;
     }
 
@@ -103,12 +91,8 @@
     return `
       <div class="ccm-wrap" title="${esc(promptTip)}">
         <div class="ccm-head">
-          <span class="ccm-title">GODSPEED READINESS</span>
-          <span class="ccm-stats">
-            <strong style="color:${strokeColor}">${pctText}</strong>
-            ${deltaHtml}
-            ${tokLabel ? `<span class="ccm-tok">${esc(tokLabel)}</span>` : ''}
-          </span>
+          <span>GODSPEED</span>
+          <span>${esc(tokLabel)}</span>
         </div>
         <svg class="ccm-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${svgInner}</svg>
       </div>
