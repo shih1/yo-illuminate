@@ -1,45 +1,38 @@
-// lmao ok lts go for it. two skills 
-
-/pray and /godspeed. 
-
-
-
-
-# Godspeed Skill (`skills/godspeed/SKILL.md`)
+# Two-Phase Handoff: `/pray` & `/godspeed` (`skills/pray/SKILL.md`, `skills/godspeed/SKILL.md`)
 
 ## Concept
-**Godspeed** is the autonomous execution handoff: *"We have carefully crafted the plan and requirements — now execute end-to-end without stopping while I step away."*
+Standard `/plan` workflows often leak into premature code edits before requirements are actually locked down. Illuminate pairs two general, repo-agnostic skills into a clean **two-phase handoff**:
 
-> **Note:** Godspeed is a general execution skill and does **not** need to couple to `yo_commandments.MD`.
-
-## Two-Phase Flow (Craft First, Execute Second)
-A recurring failure mode of standard `/plan` workflows is that agents start doing real implementation work before requirements are actually locked down. Godspeed works best as a **two-phase workflow**:
-
-1. **Phase 1 — Pre-Godspeed Planning (Working Name: `/pray` or custom plan skill):**
-   - Strict rule: **do not start building yet — define requirements first.**
-   - Clarify the goal, scope, plan, and verification criteria until $P(\text{godspeed} \mid \text{context})$ is high.
-2. **Phase 2 — Godspeed Execution (`/godspeed`):**
+1. **Phase 1 — `/pray` (Pre-Godspeed Planning):**
+   - **Hard guardrail:** do **not** edit source files or start building yet — read-only inspection + planning only.
+   - Converge on a structured **Pre-Flight Spec** (goal, non-goals, exact files to touch, execution plan, local vs. human verification split, default assumptions).
+   - Ask only high-leverage clarifying questions (3–5 max) until $P(\text{godspeed} \mid \text{context})$ is high, then emit `Status: Ready for /godspeed`.
+2. **Phase 2 — `/godspeed` (Autonomous Execution Handoff):**
    - **No more questions:** Never call `ask_question` or pause for minor clarifications once invoked.
    - **Fill minor gaps sensibly:** Pick the cleanest, most reversible assumption.
-   - **Execute end-to-end:** Implement, run targeted checks, and fix failures before stopping.
+   - **Execute end-to-end:** Implement, run targeted local verification checks, and fix failures before stopping.
    - **Escalate only on irreversible external/destructive actions:** Deleting repos/data, spending real money, rotating credentials, or unrequested production pushes.
-   - **Leave a wake-up report:** Summarize what changed, what was checked, and every assumption made.
+   - **Leave a wake-up report:** Summarize what changed, what was checked (local vs. human), and every assumption made.
+
+> **Note:** Both skills are general-purpose and intentionally decoupled from `yo_commandments.MD`.
 
 ## Pre-Flight Requirements by Task Type
-What needs to be defined *before* invoking `/godspeed` depends on the kind of work:
 
-| Task Type | What Must Be Defined Before Godspeed | Maturity |
+| Task Type | What `/pray` Must Lock In Before `/godspeed` | Maturity |
 | :--- | :--- | :--- |
-| **Code-Monkey / Implementation** | 1. Clear goal<br>2. Actionable plan<br>3. Exact files to touch & what to change<br>4. Verification criteria: **which parts are testable locally vs. require human input** | Well-defined |
-| **UI Design** | Visual inspiration/reference, layout wireframe, interactive states, and how visual output will be verified | WIP — needs iteration |
-| **Data Workflows** | Large file ingestion/processing contracts, schemas, invariants, sample validation, and cascade dependencies | WIP — needs input from data engineers |
+| **Code / Implementation** | 1. Goal & finishing criteria (+ non-goals)<br>2. Exact files to touch & what changes<br>3. Ordered execution plan<br>4. **Verification split:** local automated checks vs. human checks | Live |
+| **UI / Design** | Visual reference/inspiration, ASCII layout wireframe, interactive states (empty/loading/error/ready), and visual verification method | Live v1 — iterate with use |
+| **Data Workflows** | Input sources & schemas, transformations, output contracts, sanity/validation invariants, and cascade dependencies | Live v1 — iterate with use |
+| **Parallel / Swarm Work** | Subsystem split, file-ownership boundaries, stacked vs. parallel PR order, and agent-to-agent contract handoffs | Live v1 |
 
 ## Knobs & Defaults
-- Repo source: `skills/godspeed/SKILL.md`.
-- Global skill installs: `~/.gemini/config/skills/godspeed/SKILL.md`, `~/.claude/skills/godspeed/SKILL.md`.
+- Repo sources:
+  - `skills/pray/SKILL.md`
+  - `skills/godspeed/SKILL.md`
+- Global skill installs (synced for both `agy` and `claude`):
+  - `~/.gemini/config/skills/pray/SKILL.md`, `~/.claude/skills/pray/SKILL.md`
+  - `~/.gemini/config/skills/godspeed/SKILL.md`, `~/.claude/skills/godspeed/SKILL.md`
 
 ## Open Questions
-1. **Pre-Godspeed skill name & boundary:** Should we add a companion skill (e.g., `/pray` or `/prep`) whose sole job is *"do not edit code yet; lock in the pre-flight checklist"*?
-2. **UI & Data workflow checklists:** What concrete pre-flight questions should `/pray` ask for UI design tasks and data ingestion/processing workflows?
-3. **Illuminate CTA handshake:** When Phase 1 completes, should the agent emit a structured marker in the transcript so Illuminate's CTA immediately flags the session as ready for `/godspeed`?
-4. **Decoupling from `yo_commandments.MD`:** Should we remove the `yo_commandments.MD` reference from `skills/godspeed/SKILL.md` now so the global skill stays repo-agnostic?
+1. **Illuminate CTA handshake:** Should `Status: Ready for /godspeed` in the transcript act as an explicit boost/marker for Illuminate's CTA, or should Clef-Flash remain purely semantic?
+2. **UI & Data workflow iteration:** As we use `/pray` on real UI design and data-pipeline tasks, refine the per-task checklist items based on what actually prevents mid-run stalls.
