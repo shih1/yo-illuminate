@@ -18,12 +18,11 @@ USAGE:
 
 COMMANDS:
   serve       Start local HTTP daemon + UI server (default 127.0.0.1:17171)
-  state       Print live agents, S1 status, and completed tasks as JSON (alias: agents)
+  state       Print live agents, Clef-Flash status, and completed tasks as JSON (alias: agents)
   procs       List detected live CLI agent PIDs and CWDs
-  models      List discovered S1 models or hot-swap active model
-  use <id>    Shortcut for `models use <id>`
   complete    Record a completed task for a conversation
   completed   List completed tasks (filterable by conversation/repo)
+  msg         Send or read agent-to-agent swarm messages (msg send|read)
 
 FLAGS (serve):
   --addr <host:port>   Listen address (default: 127.0.0.1:17171)
@@ -40,7 +39,6 @@ FLAGS (complete):
 EXAMPLES:
   illuminate serve --addr 127.0.0.1:17171
   illuminate procs
-  illuminate models use clef-flash-q4-k-m
   illuminate complete --title "Add CTA glow" --summary "Highlight ready agents" --verify "go test ./..."
 ```
 
@@ -51,8 +49,7 @@ The HTTP API (`127.0.0.1:17171`) exists to serve the UI and external integration
 ### 1. Monitor Agents (Live, In-Progress & Historical)
 - `GET /` — serves `ui/` static HTML/CSS/JS
 - `GET /api/health` — daemon liveness
-- `GET /api/state` — live CLI agents, in-progress telemetry (for parallel swarms), S1 status, and active model
-- `GET /api/s1/models` and `POST /api/s1/models/hot-swap` — model selector
+- `GET /api/state` — live CLI agents, in-progress telemetry (for parallel swarms), and Clef-Flash status
 - `GET /api/tasks/plan?id=<taskId>` — reads linked `implementation_plan.md` (explicit error if missing)
 - *(Target)* Per-conversation history endpoints to browse old conversations and inspect what each conversation completed.
 

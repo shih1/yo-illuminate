@@ -21,57 +21,26 @@ func NewServer() *Server {
 	return &Server{}
 }
 
-func mergeS1Status(probeStatus types.S1ServerBadgeStatus, s1Proc *types.ProcessInfo, active *types.ModelEntry) types.S1ServerBadgeStatus {
-	tr, lastErr := s1.GetLifecycleState()
+func mergeS1Status(probeStatus types.S1ServerBadgeStatus, s1Proc *types.ProcessInfo) types.S1ServerBadgeStatus {
 	out := probeStatus
-
-	if tr != "" {
-		out.Status = tr
-	} else if probeStatus.Status == "scoring" {
+	if probeStatus.Status == "scoring" {
 		out.Status = "scoring"
-	} else if s1Proc != nil {
+	} else if s1Proc != nil || probeStatus.Status == "online" {
 		out.Status = "online"
 		out.Running = true
-	} else if active != nil && active.Source == "external_http" && probeStatus.Status == "online" {
-		out.Status = "online"
-		out.Running = true
-	} else if probeStatus.Status != "online" {
+	} else {
 		out.Status = "offline"
 		out.Running = false
 	}
-
-	if active != nil {
-		id := active.ID
-		name := active.Name
-		out.ActiveModelID = &id
-		out.ActiveModelName = &name
-		out.Model = active.Name
-	}
 	if out.Model == "" {
 		out.Model = "Clef-Flash"
-	}
-	if lastErr != nil && *lastErr != "" {
-		out.LastError = lastErr
 	}
 	return out
 }
 
 func (s *Server) GetCurrentPayload() types.HudStatePayload {
-	active := s1.GetActiveModel()
 	activeEndpoint := s1.EffectiveDefaultS1URL()
 	activeAPIModel := "clef-flash"
-	modelKey := activeAPIModel
-	if active != nil {
-		if active.Endpoint != "" {
-			activeEndpoint = active.Endpoint
-		}
-		if active.APIModel != "" {
-			activeAPIModel = active.APIModel
-		}
-		if active.ID != "" {
-			modelKey = active.ID
-		}
-	}
 
 	completedTasks, _ := tasks.LoadCompleted(tasks.DefaultStorePath())
 	if completedTasks == nil {
@@ -83,7 +52,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	disc := agents.DiscoverAgents(agents.ScoreOptions{
 		S1Endpoint: activeEndpoint,
 		S1Model:    activeAPIModel,
-		S1ModelID:  modelKey,
+		S1ModelID:  activeAPIModel,
 	})
 
 	return types.HudStatePayload{
@@ -93,8 +62,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		Conversations:  conversations,
 		SwarmMessages:  swarmMessages,
 		LiveCount:      disc.LiveCount,
-		S1Server:       mergeS1Status(disc.S1Server, disc.S1Proc, active),
-		S1Models:       s1.GetRegistrySnapshot(disc.S1Proc, true),
+		S1Server:       mergeS1Status(disc.S1Server, disc.S1Proc),
 		UpdatedAt:      disc.UpdatedAt,
 	}
 }
@@ -179,18 +147,8 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "context is required"})
 			return
 		}
-		active := s1.GetActiveModel()
 		endpoint := s1.EffectiveDefaultS1URL()
-		model := "clef-flash"
-		if active != nil {
-			if active.Endpoint != "" {
-				endpoint = active.Endpoint
-			}
-			if active.APIModel != "" {
-				model = active.APIModel
-			}
-		}
-		res, err := s1.ProbeSystemOne(stateText, s1.ProbeOptions{Endpoint: endpoint, Model: model})
+		res, err := s1.ProbeSystemOne(stateText, s1.ProbeOptions{Endpoint: endpoint, Model: "clef-flash"})
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
 			return
@@ -207,19 +165,6 @@ func (s *Server) Handler() http.Handler {
 			"inputTokens":      res.InputTokens,
 			"latencyMs":        res.LatencyMs,
 		})
-	})
-
-	mux.HandleFunc("/api/s1/models", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, s1.GetRegistrySnapshot(nil, false))
-	})
-
-	mux.HandleFunc("/api/s1/models/hot-swap", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			ModelID string `json:"modelId"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		res := s1.HotSwapModel(body.ModelID, s1.DefaultSleepIdleSec)
-		writeJSON(w, http.StatusOK, res)
 	})
 
 	// Read-only GET for completed tasks (written to disk directly via CLI).

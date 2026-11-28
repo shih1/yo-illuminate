@@ -69,48 +69,15 @@ type HealthStatus struct {
 	Error      *string `json:"error"`
 }
 
-// S1ServerBadgeStatus is the compact S1 status summary included in every HUD state poll.
+// S1ServerBadgeStatus is the compact Clef-Flash status summary included in every HUD state poll.
 type S1ServerBadgeStatus struct {
-	Status          string  `json:"status"`
-	Running         bool    `json:"running"`
-	Endpoint        string  `json:"endpoint"`
-	Model           string  `json:"model"`
-	ActiveModelID   *string `json:"activeModelId"`
-	ActiveModelName *string `json:"activeModelName"`
-	LastLatencyMs   *int64  `json:"lastLatencyMs"`
-	QueueDepth      int     `json:"queueDepth"`
-	LastError       *string `json:"lastError"`
-}
-
-// ModelEntry represents one registered System One model profile in ~/.illuminate/s1-models.json.
-type ModelEntry struct {
-	ID               string  `json:"id"`
-	Name             string  `json:"name"`
-	Source           string  `json:"source"` // "local_gguf" | "hf_repo" | "external_http"
-	ModelPath        *string `json:"modelPath"`
-	HFRepo           *string `json:"hfRepo"`
-	LoraPath         *string `json:"loraPath"`
-	Endpoint         string  `json:"endpoint"`
-	APIModel         string  `json:"apiModel"`
-	BatchSize        int     `json:"batchSize"`
-	SleepIdleSeconds int     `json:"sleepIdleSeconds"`
-	Builtin          bool    `json:"builtin"`
-}
-
-// ModelEntryView enriches ModelEntry with live swapMode and disk status.
-type ModelEntryView struct {
-	ModelEntry
-	IsActive     bool   `json:"isActive"`
-	SwapMode     string `json:"swapMode"` // "instant" | "reload" | "start"
-	ExistsOnDisk bool   `json:"existsOnDisk"`
-}
-
-// RegistrySnapshot is the model registry state sent to the HUD model selector.
-type RegistrySnapshot struct {
-	ActiveID     string           `json:"activeId"`
-	Models       []ModelEntryView `json:"models"`
-	ModelsDir    string           `json:"modelsDir"`
-	RegistryPath string           `json:"registryPath"`
+	Status        string  `json:"status"`
+	Running       bool    `json:"running"`
+	Endpoint      string  `json:"endpoint"`
+	Model         string  `json:"model"`
+	LastLatencyMs *int64  `json:"lastLatencyMs"`
+	QueueDepth    int     `json:"queueDepth"`
+	LastError     *string `json:"lastError"`
 }
 
 // ProcessInfo represents a classified live OS process from `ps aux` + `lsof`.
@@ -216,6 +183,5 @@ type HudStatePayload struct {
 	SwarmMessages  []SwarmMessage      `json:"swarmMessages"`
 	LiveCount      int                 `json:"liveCount"`
 	S1Server       S1ServerBadgeStatus `json:"s1Server"`
-	S1Models       RegistrySnapshot    `json:"s1Models"`
 	UpdatedAt      string              `json:"updatedAt"`
 }

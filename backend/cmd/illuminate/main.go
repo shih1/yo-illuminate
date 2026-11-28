@@ -13,7 +13,6 @@ import (
 	"yo-illuminate/backend/internal/agents"
 	"yo-illuminate/backend/internal/comms"
 	"yo-illuminate/backend/internal/daemon"
-	"yo-illuminate/backend/internal/s1"
 	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
 )
@@ -37,10 +36,8 @@ func printMainHelp() {
 
 COMMANDS:
   serve       Start local HTTP daemon + UI server (default 127.0.0.1:17171)
-  state       Print live agents, S1 status, conversations, and swarm messages as JSON (alias: agents)
+  state       Print live agents, Clef-Flash status, conversations, and swarm messages as JSON (alias: agents)
   procs       List detected live CLI agent PIDs and CWDs
-  models      List discovered S1 models or hot-swap active model (models [list|use <id>])
-  use <id>    Shortcut for 'models use <id>'
   complete    Record a completed task for an agent conversation (writes directly to disk)
   completed   List completed tasks [--conversation <id>]
   msg         Send or read agent-to-agent swarm messages (msg send|read)
@@ -68,7 +65,6 @@ FLAGS (msg send / read):
 EXAMPLES:
   illuminate serve --addr 127.0.0.1:17171
   illuminate procs
-  illuminate models use clef-flash-godspeed
   illuminate complete --title "Add CTA glow" --summary "Highlight ready agents" --verify "go test ./..."
   illuminate msg send --swarm pr-stack --from api --to ui --kind contract "schema locked"
   illuminate msg read --swarm pr-stack --to ui
@@ -213,37 +209,6 @@ func main() {
 			printJSON(msgs)
 		default:
 			fmt.Fprintf(os.Stderr, "unknown msg subcommand %q (expected send or read)\n", sub)
-			os.Exit(1)
-		}
-
-	case "models":
-		sub := "list"
-		var arg string
-		if len(args) > 1 {
-			sub = args[1]
-		}
-		if len(args) > 2 {
-			arg = args[2]
-		}
-		switch sub {
-		case "use":
-			res := s1.HotSwapModel(arg, s1.DefaultSleepIdleSec)
-			printJSON(res)
-			if !res.OK {
-				os.Exit(1)
-			}
-		default:
-			printJSON(s1.GetRegistrySnapshot(nil, false))
-		}
-
-	case "use":
-		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: illuminate use <model-id>")
-			os.Exit(1)
-		}
-		res := s1.HotSwapModel(args[1], s1.DefaultSleepIdleSec)
-		printJSON(res)
-		if !res.OK {
 			os.Exit(1)
 		}
 

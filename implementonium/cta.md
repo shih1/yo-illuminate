@@ -23,8 +23,9 @@ It lets you prep a batch of prompts/sessions until each reaches high $P(\text{go
 - **Coalescing single-worker queue:** Deduplicates evaluations by SHA-1 of serialized state; records `{turn, p, contextTokens, stateChars}` into per-agent history whenever `stateHash` changes.
 
 ## Knobs & Defaults
-- Probe bank: `godspeed` (1 prompt).
-- `maxStateChars = 6400` runes (~1,600 tokens).
+- Probe bank: `godspeed` (1 prompt, hyper-optimized for Clef-Flash).
+- `maxStateChars = 2200` runes (~450–550 tokens).
+- CTA ready threshold: `CTAReadyPct = 75`.
 - Queue limits: `offlineBackoffMs = 5000`, `maxHistoryPoints = 40`.
 
 ## Open Questions (Needs Human Input)

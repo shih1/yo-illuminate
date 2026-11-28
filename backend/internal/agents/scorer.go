@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	maxStateChars    = 6400
-	CTAReadyPct      = 75
+	// Hyper-optimized for Clef-Flash realtime prefill (~450-550 tokens -> ~1.5-3s on Apple Silicon).
+	maxStateChars = 2200
+	CTAReadyPct   = 75
 )
 
 var (
@@ -124,36 +125,36 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		"Evaluation Focus: Assess whether this context is ready for Godspeed (autonomous end-to-end execution while the user steps away).",
 	}
 
-	// 1. User Requirements & Decisions (initial + intermediate history + latest instruction)
+	// 1. User Requirements & Decisions (bounded for Clef-Flash realtime speed)
 	if len(parsed.UserPrompts) == 1 {
-		parts = append(parts, "User Requirements & Decisions:\n"+CompressPrompt(rootPrompt, 1800))
+		parts = append(parts, "User Requirements:\n"+CompressPrompt(rootPrompt, 900))
 	} else {
-		parts = append(parts, "Initial User Request (U1):\n"+CompressPrompt(rootPrompt, 1100))
+		parts = append(parts, "Initial Request (U1):\n"+CompressPrompt(rootPrompt, 450))
 		if len(parsed.UserPrompts) > 2 {
 			mid := parsed.UserPrompts[1 : len(parsed.UserPrompts)-1]
 			startIdx := 2
-			if len(mid) > 6 {
-				startIdx += len(mid) - 6
-				mid = mid[len(mid)-6:]
+			if len(mid) > 3 {
+				startIdx += len(mid) - 3
+				mid = mid[len(mid)-3:]
 			}
 			var midLines []string
 			for i, p := range mid {
-				midLines = append(midLines, fmt.Sprintf("- U%d: %s", startIdx+i, CompressPrompt(p, 360)))
+				midLines = append(midLines, fmt.Sprintf("- U%d: %s", startIdx+i, CompressPrompt(p, 160)))
 			}
-			parts = append(parts, "Intermediate User Prompts:\n"+strings.Join(midLines, "\n"))
+			parts = append(parts, "Recent Context:\n"+strings.Join(midLines, "\n"))
 		}
-		parts = append(parts, fmt.Sprintf("Latest User Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 1400)))
+		parts = append(parts, fmt.Sprintf("Latest Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 650)))
 	}
 
-	// 2. Agent Activity — Whole-Session File Footprint
+	// 2. High-signal file footprint & last 4 actions (drops verbose multi-turn slop)
 	if len(parsed.UniqueFilesWritten) > 0 || len(parsed.UniqueFilesRead) > 0 {
 		written := parsed.UniqueFilesWritten
-		if len(written) > 18 {
-			written = written[len(written)-18:]
+		if len(written) > 10 {
+			written = written[len(written)-10:]
 		}
 		read := parsed.UniqueFilesRead
-		if len(read) > 18 {
-			read = read[len(read)-18:]
+		if len(read) > 10 {
+			read = read[len(read)-10:]
 		}
 		var fpParts []string
 		if len(written) > 0 {
@@ -162,35 +163,20 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		if len(read) > 0 {
 			fpParts = append(fpParts, "read=["+strings.Join(read, ", ")+"]")
 		}
-		parts = append(parts, "Agent Activity — Files Touched: "+strings.Join(fpParts, " | "))
+		parts = append(parts, "Files: "+strings.Join(fpParts, " | "))
 	}
 
-	// 3. Agent Activity — Compressed Trajectory Spine across the whole session (Turn 1 .. Turn N)
-	if len(parsed.TurnDigest) > 0 {
-		digest := parsed.TurnDigest
-		var shown []string
-		if len(digest) <= 14 {
-			shown = digest
-		} else {
-			shown = append(shown, digest[:4]...)
-			shown = append(shown, fmt.Sprintf("… (%d intermediate turns compressed) …", len(digest)-12))
-			shown = append(shown, digest[len(digest)-8:]...)
-		}
-		parts = append(parts, "Agent Activity — Trajectory Digest:\n- "+strings.Join(shown, "\n- "))
-	}
-
-	// 4. Detailed Recent Actions
 	if len(parsed.RecentTrace) > 0 {
 		trace := parsed.RecentTrace
-		if len(trace) > 8 {
-			trace = trace[len(trace)-8:]
+		if len(trace) > 4 {
+			trace = trace[len(trace)-4:]
 		}
 		parts = append(parts, "Recent Actions:\n- "+strings.Join(trace, "\n- "))
 	}
 
-	// 5. Latest Agent Note (only included pre-edit so confident post-edit self-summaries cannot inflate S1)
+	// 3. Latest Agent Note (only pre-edit so post-edit prose cannot inflate S1)
 	if parsed.LatestAssistantNote != "" && len(parsed.UniqueFilesWritten) == 0 {
-		parts = append(parts, "Latest Agent Plan/Note:\n"+CompressPrompt(parsed.LatestAssistantNote, 600))
+		parts = append(parts, "Agent Plan:\n"+CompressPrompt(parsed.LatestAssistantNote, 300))
 	}
 
 	cacheStr := "n/a"

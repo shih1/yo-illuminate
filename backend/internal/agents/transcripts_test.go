@@ -48,15 +48,14 @@ func TestBuildSystemOneStateIncludesCompressedWholeContext(t *testing.T) {
 	}
 	state := buildSystemOneState("Gemini", "yo-illuminate", parsed)
 	for _, want := range []string{
-		"Initial User Request (U1):",
-		"Intermediate User Prompts:",
+		"Initial Request (U1):",
+		"Recent Context:",
 		"Second prompt: wire hot-swapper",
-		"Latest User Instruction (U3):",
+		"Latest Instruction (U3):",
 		"Third prompt: clean up code into folders",
-		"Agent Activity — Files Touched: edited=[transcripts.go, explainer.go] | read=[probes.go, scorer.go]",
-		"Agent Activity — Trajectory Digest:",
-		"T1: [read probes.go]",
-		"T2: [edit transcripts.go]",
+		"Files: edited=[transcripts.go, explainer.go] | read=[probes.go, scorer.go]",
+		"Recent Actions:",
+		`edit_file: "edit transcripts.go"`,
 	} {
 		if !strings.Contains(state, want) {
 			t.Fatalf("expected compressed full context to contain %q, got:\n%s", want, state)

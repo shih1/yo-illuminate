@@ -14,6 +14,16 @@ import (
 
 const DefaultRequestTimeout = 30 * time.Second
 
+// Shared HTTP client with keep-alive pooling for Clef-Flash.
+var s1HTTPClient = &http.Client{
+	Timeout: DefaultRequestTimeout,
+	Transport: &http.Transport{
+		MaxIdleConns:        8,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     90 * time.Second,
+	},
+}
+
 type ProbeOptions struct {
 	Endpoint string
 	Model    string
@@ -73,7 +83,10 @@ func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: timeout}
+	client := s1HTTPClient
+	if timeout != DefaultRequestTimeout {
+		client = &http.Client{Timeout: timeout, Transport: s1HTTPClient.Transport}
+	}
 	t0 := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {

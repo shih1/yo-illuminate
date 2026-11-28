@@ -4,7 +4,6 @@
   const els = {
     s1StatusBadge: byId('s1StatusBadge'),
     s1StatusText: byId('s1StatusText'),
-    s1ModelSelect: byId('s1ModelSelect'),
     agentList: byId('agentList'),
     viewList: byId('viewList'),
     stage: byId('stage'),
@@ -23,12 +22,10 @@
       swarmMessages: [],
       liveCount: 0,
       s1Server: null,
-      s1Models: null,
     },
     selection: { type: 'view', id: 'preset:all' },
     selectedConversationId: null,
     expandedPlans: new Map(),
-    s1Busy: false,
   };
 
   function esc(str) {
