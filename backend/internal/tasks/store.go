@@ -270,7 +270,61 @@ func RecordCompleted(storePath, brainDir string, in RecordInput) (types.Complete
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		return types.CompletedTask{}, err
 	}
+
+	// Also mirror per-conversation JSON file under ~/.illuminate/conversations/<convID>.json
+	if convID != "" && s1.AppPaths.ConversationsDir != "" {
+		_ = appendConversationRecord(s1.AppPaths.ConversationsDir, convID, rec)
+	}
 	return rec, nil
+}
+
+func appendConversationRecord(convDir, convID string, rec types.CompletedTask) error {
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		return err
+	}
+	p := filepath.Join(convDir, filepath.Base(convID)+".json")
+	var list []types.CompletedTask
+	if raw, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(raw, &list)
+	}
+	list = append([]types.CompletedTask{rec}, list...)
+	out, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, out, 0o644)
+}
+
+// GroupByConversation groups completed tasks (already newest-first) by originating conversation ID.
+func GroupByConversation(list []types.CompletedTask) []types.ConversationGroup {
+	idxByKey := make(map[string]int)
+	var groups []types.ConversationGroup
+	for _, t := range list {
+		key := strings.TrimSpace(t.Agent.ConversationID)
+		if key == "" {
+			if t.Repo != "" {
+				key = "repo:" + t.Repo
+			} else {
+				key = "unassigned"
+			}
+		}
+		if idx, ok := idxByKey[key]; ok {
+			groups[idx].Tasks = append(groups[idx].Tasks, t)
+		} else {
+			idxByKey[key] = len(groups)
+			groups = append(groups, types.ConversationGroup{
+				ConversationID: key,
+				AgentKind:      t.Agent.Kind,
+				Repo:           t.Repo,
+				LastCompleted:  t.CompletedAt,
+				Tasks:          []types.CompletedTask{t},
+			})
+		}
+	}
+	if groups == nil {
+		groups = []types.ConversationGroup{}
+	}
+	return groups
 }
 
 // LoadCompleted reads all completed task records from storePath, newest first.

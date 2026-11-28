@@ -505,3 +505,175 @@ body {
   font-size: 10.5px;
   color: #f87171;
 }
+
+/* CTA Ready Visual Glow */
+.side-item.cta-ready {
+  background: rgba(22, 163, 74, 0.12);
+  border-left: 3px solid #16a34a;
+  padding-left: 5px;
+}
+
+.status-dot.cta {
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.24);
+}
+
+.cta-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, 0.1);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+  color: #15803d;
+  font-size: 11px;
+}
+
+.cta-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  flex-shrink: 0;
+}
+
+.cta-banner-list {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+.card.card-cta-ready {
+  border-color: rgba(22, 163, 74, 0.45);
+  box-shadow: 0 1px 4px rgba(22, 163, 74, 0.12);
+}
+
+.cta-chip {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(22, 163, 74, 0.15);
+  color: #15803d;
+  flex-shrink: 0;
+}
+
+/* Split-screen grid for parallel swarm agents */
+.card-list.split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+/* Vertical Audio VU Meter + Sparkline Row */
+.meter-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.meter-chart {
+  flex: 1;
+  min-width: 0;
+}
+
+.vu-meter {
+  width: 24px;
+  padding: 5px 4px 4px;
+  border-radius: 7px;
+  background: var(--plot-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.vu-bars {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.vu-seg {
+  display: block;
+  width: 100%;
+  height: 3.5px;
+  border-radius: 1.5px;
+}
+
+.vu-label {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 7.5px;
+  color: rgba(255, 255, 255, 0.5);
+  letter-spacing: 0.04em;
+}
+
+/* Per-Conversation History Filter Bar */
+.conv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.conv-pill {
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--ink-muted);
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.conv-pill.active {
+  background: var(--ink);
+  color: #ffffff;
+  border-color: var(--ink);
+}
+
+/* Swarm Comms Panel */
+.swarm-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--plot-bg);
+  color: #e4e4ec;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.swarm-head {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.swarm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.swarm-tag {
+  color: #60a5fa;
+}
+
+.swarm-kind {
+  color: #fbbf24;
+}

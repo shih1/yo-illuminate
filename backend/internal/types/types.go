@@ -18,11 +18,15 @@ type HistoryPoint struct {
 	ContextTokens int `json:"contextTokens"`
 }
 
-// AgentMetrics holds token, cache, and step telemetry rendered in an agent card.
+// AgentMetrics holds token, cache, step, and signal telemetry rendered in an agent card.
 type AgentMetrics struct {
-	Steps         int  `json:"steps"`
-	CacheHitPct   *int `json:"cacheHitPct"`
-	ContextTokens int  `json:"contextTokens"`
+	Steps            int  `json:"steps"`
+	CacheHitPct      *int `json:"cacheHitPct"`
+	ContextTokens    int  `json:"contextTokens"`
+	HumanPhraseCount int  `json:"humanPhraseCount"`
+	AgentSignalChars int  `json:"agentSignalChars"`
+	FilesTouched     int  `json:"filesTouched"`
+	ErrorCount       int  `json:"errorCount"`
 }
 
 // AgentCard is the canonical per-agent payload rendered by the HUD.
@@ -32,6 +36,8 @@ type AgentCard struct {
 	PID              *int           `json:"pid"`
 	IsLive           bool           `json:"isLive"`
 	Kind             string         `json:"kind"`
+	ModelProvider    string         `json:"modelProvider"`
+	ConversationID   string         `json:"conversationId,omitempty"`
 	FilePath         *string        `json:"filePath"`
 	FileName         string         `json:"fileName"`
 	Repo             string         `json:"repo"`
@@ -43,6 +49,7 @@ type AgentCard struct {
 	CurrentCmd       string         `json:"currentCmd"`
 	ImpliedObjective string         `json:"impliedObjective"`
 	PPercent         *int           `json:"pPercent"`
+	CTAReady         bool           `json:"ctaReady"`
 	Impulse          *ImpulseResult `json:"impulse"`
 	S1Status         string         `json:"s1Status"`
 	S1Error          *string        `json:"s1Error"`
@@ -179,11 +186,34 @@ type CompletedTaskPlanResponse struct {
 	Error   string `json:"error,omitempty"`
 }
 
+// SwarmMessage is a single agent-to-agent message stored in ~/.illuminate/swarms/<swarm-id>/bus.jsonl.
+type SwarmMessage struct {
+	ID        string   `json:"id"`
+	SwarmID   string   `json:"swarmId"`
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	Kind      string   `json:"kind"` // contract | handoff | blocker | done | note
+	Body      string   `json:"body"`
+	Artifacts []string `json:"artifacts,omitempty"`
+	Timestamp string   `json:"ts"`
+}
+
+// ConversationGroup groups completed tasks by originating agent conversation for time-travel browsing.
+type ConversationGroup struct {
+	ConversationID string          `json:"conversationId"`
+	AgentKind      string          `json:"agentKind"`
+	Repo           string          `json:"repo"`
+	LastCompleted  string          `json:"lastCompleted"`
+	Tasks          []CompletedTask `json:"tasks"`
+}
+
 // HudStatePayload is the top-level state object pushed to the HUD on every poll.
 type HudStatePayload struct {
 	OK             bool                `json:"ok"`
 	Agents         []AgentCard         `json:"agents"`
 	CompletedTasks []CompletedTask     `json:"completedTasks"`
+	Conversations  []ConversationGroup `json:"conversations"`
+	SwarmMessages  []SwarmMessage      `json:"swarmMessages"`
 	LiveCount      int                 `json:"liveCount"`
 	S1Server       S1ServerBadgeStatus `json:"s1Server"`
 	S1Models       RegistrySnapshot    `json:"s1Models"`

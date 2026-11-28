@@ -58,9 +58,17 @@
   }
 
   function renderCompletedStage(force = false) {
-    const tasks = state.latestPayload.completedTasks || [];
+    const allTasks = state.latestPayload.completedTasks || [];
+    const convs = state.latestPayload.conversations || [];
+    const selConv = state.selectedConversationId;
+    const tasks = selConv
+      ? allTasks.filter((t) => (t.agent?.conversationId || (t.repo ? `repo:${t.repo}` : 'unassigned')) === selConv)
+      : allTasks;
+
     const sig = JSON.stringify({
       view: 'preset:completed',
+      selConv,
+      convCount: convs.length,
       tasks: tasks.map((t) => [t.id, t.completedAt, t.title, t.git?.shortSha, t.plan?.path]),
       plans: tasks.map((t) => {
         const p = state.expandedPlans.get(t.id);
@@ -70,13 +78,24 @@
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
 
-    if (tasks.length === 0) {
+    if (allTasks.length === 0) {
       els.stage.innerHTML =
         '<div class="empty-note">No completed tasks logged yet. Run <code>illuminate complete --title "..." --summary "..."</code>.</div>';
       return;
     }
 
-    els.stage.innerHTML = `<div class="card-list">${tasks
+    const convPills = [
+      `<button type="button" class="conv-pill ${!selConv ? 'active' : ''}" data-conv-id="">All (${allTasks.length})</button>`,
+      ...convs.map((c) => {
+        const label = c.conversationId.startsWith('repo:')
+          ? c.conversationId.slice(5)
+          : `${c.agentKind || 'agent'} #${c.conversationId.slice(0, 8)}`;
+        const active = selConv === c.conversationId ? 'active' : '';
+        return `<button type="button" class="conv-pill ${active}" data-conv-id="${esc(c.conversationId)}" title="${esc(c.conversationId)}">${esc(label)} (${(c.tasks || []).length})</button>`;
+      }),
+    ].join('');
+
+    const cardsHtml = tasks
       .map((t) => {
         const planState = state.expandedPlans.get(t.id);
         const isOpen = Boolean(planState?.open);
@@ -135,7 +154,16 @@
           </article>
         `;
       })
-      .join('')}</div>`;
+      .join('');
+
+    els.stage.innerHTML = `<div class="conv-bar">${convPills}</div><div class="card-list">${cardsHtml}</div>`;
+
+    els.stage.querySelectorAll('[data-conv-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedConversationId = btn.dataset.convId || null;
+        renderCompletedStage(true);
+      });
+    });
 
     els.stage.querySelectorAll('[data-plan-task]').forEach((btn) => {
       btn.addEventListener('click', () => toggleTaskPlan(btn.dataset.planTask));
@@ -149,8 +177,11 @@
     }
 
     const activeAgents = getActiveAgents();
+    const swarmMsgs = state.latestPayload.swarmMessages || [];
     const sig = JSON.stringify({
       sel: state.selection,
+      swarmLen: swarmMsgs.length,
+      lastSwarmId: swarmMsgs.length ? swarmMsgs[swarmMsgs.length - 1].id : null,
       agents: activeAgents.map((a) => [
         a.id,
         a.header,
@@ -159,10 +190,14 @@
         a.currentCmd,
         a.impliedObjective,
         a.pPercent,
+        a.ctaReady,
         a.s1Status,
         a.contextTokens,
         a.metrics?.steps,
         a.metrics?.cacheHitPct,
+        a.metrics?.humanPhraseCount,
+        a.metrics?.filesTouched,
+        a.metrics?.errorCount,
         a.impulse?.evaluatedAt,
         a.history?.length,
         a.history?.length ? a.history[a.history.length - 1].p : null,
@@ -176,7 +211,18 @@
       return;
     }
 
-    els.stage.innerHTML = `<div class="card-list">${activeAgents
+    const readyAgents = activeAgents.filter((a) => a.ctaReady);
+    const ctaBannerHtml =
+      readyAgents.length > 0
+        ? `<div class="cta-banner">
+             <span class="cta-banner-dot"></span>
+             <strong>${readyAgents.length} ready for Godspeed</strong>
+             <span class="cta-banner-list">${esc(readyAgents.map((a) => a.repo).join(' · '))}</span>
+           </div>`
+        : '';
+
+    const gridCls = activeAgents.length > 1 ? 'card-list split-grid' : 'card-list';
+    const cardsHtml = activeAgents
       .map((a) => {
         const hasScore = a.pPercent !== null && a.pPercent !== undefined;
         const scoreColor = hasScore ? HUD.spectrumColor(a.pPercent) : 'var(--ink-muted)';
@@ -195,16 +241,20 @@
         const primaryText = a.impliedObjective || a.summary || '';
         const m = a.metrics || {};
         const stats = [];
+        if (m.humanPhraseCount) stats.push(`phrases ${m.humanPhraseCount}`);
+        if (m.filesTouched) stats.push(`files ${m.filesTouched}`);
+        if (m.errorCount) stats.push(`errs ${m.errorCount}`);
         if (a.contextTokens) stats.push(`ctx ${formatTokens(a.contextTokens)}`);
         if (m.cacheHitPct !== null && m.cacheHitPct !== undefined) stats.push(`cache ${m.cacheHitPct}%`);
         if (m.steps) stats.push(`step ${m.steps}`);
         if (a.impulse?.latencyMs) stats.push(`s1 ${(a.impulse.latencyMs / 1000).toFixed(1)}s`);
 
         return `
-          <article class="card" data-pane-agent="${esc(a.id)}">
+          <article class="card ${a.ctaReady ? 'card-cta-ready' : ''}" data-pane-agent="${esc(a.id)}">
             <div class="card-head">
               <div class="card-title-group">
                 <h1 class="card-title" title="${esc(a.header)}">${esc(a.header)}</h1>
+                ${a.ctaReady ? '<span class="cta-chip">READY</span>' : ''}
                 ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
               </div>
               <div class="card-score">
@@ -216,13 +266,34 @@
             ${primaryText ? `<div class="card-objective" title="${esc(primaryText)}">${esc(primaryText)}</div>` : ''}
             ${a.currentCmd ? `<div class="card-cmd" title="${esc(a.currentCmd)}">$ ${esc(a.currentCmd)}</div>` : ''}
 
-            ${HUD.renderConfidenceContextMonitor(a)}
+            <div class="meter-row">
+              ${HUD.renderVUMeter(a)}
+              <div class="meter-chart">${HUD.renderConfidenceContextMonitor(a)}</div>
+            </div>
 
             ${stats.length > 0 ? `<div class="card-footer"><span>${esc(stats.join(' · '))}</span></div>` : ''}
           </article>
         `;
       })
-      .join('')}</div>`;
+      .join('');
+
+    const swarmHtml =
+      swarmMsgs.length > 0
+        ? `<section class="swarm-panel">
+             <div class="swarm-head">SWARM COMMS (${swarmMsgs.length})</div>
+             <div class="swarm-list">
+               ${swarmMsgs
+                 .slice(-6)
+                 .map(
+                   (m) =>
+                     `<div class="swarm-row"><span class="swarm-tag">${esc(m.swarmId)}</span> <strong>${esc(m.from)} → ${esc(m.to)}</strong> <span class="swarm-kind">[${esc(m.kind)}]</span> ${esc(m.body)}</div>`
+                 )
+                 .join('')}
+             </div>
+           </section>`
+        : '';
+
+    els.stage.innerHTML = `${ctaBannerHtml}<div class="${gridCls}">${cardsHtml}</div>${swarmHtml}`;
   }
 
   HUD.renderStage = renderStage;

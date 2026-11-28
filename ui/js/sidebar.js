@@ -11,7 +11,7 @@
     const sig = JSON.stringify({
       sel: state.selection,
       completedCount,
-      agents: agents.map((a) => [a.id, a.sidebarLabel, a.repo, a.pPercent, a.s1Status]),
+      agents: agents.map((a) => [a.id, a.sidebarLabel, a.repo, a.pPercent, a.s1Status, a.ctaReady]),
     });
     if (!force && sig === lastSidebarSig) return;
     lastSidebarSig = sig;
@@ -43,14 +43,15 @@
           const hasScore = a.pPercent !== null && a.pPercent !== undefined;
           const badgeText = hasScore ? `${a.pPercent}%` : a.s1Status === 'scoring' ? '…' : '—';
           const badgeStyle = hasScore ? `style="color:${HUD.spectrumColor(a.pPercent)}"` : '';
+          const ctaCls = a.ctaReady ? 'cta-ready' : '';
           return `
-            <div class="side-item ${isSelected ? 'active' : ''}" data-agent-id="${esc(a.id)}">
+            <div class="side-item ${isSelected ? 'active' : ''} ${ctaCls}" data-agent-id="${esc(a.id)}">
               <div class="side-item-main">
                 <div class="side-item-top">
-                  <span class="status-dot ${a.isLive ? 'live' : ''}"></span>
+                  <span class="status-dot ${a.ctaReady ? 'cta' : a.isLive ? 'live' : ''}"></span>
                   <span class="side-title">${esc(a.sidebarLabel)}</span>
                 </div>
-                <span class="side-sub">${esc(a.repo)}</span>
+                <span class="side-sub">${a.ctaReady ? 'READY · ' : ''}${esc(a.repo)}</span>
               </div>
               <span class="side-count" ${badgeStyle}>${badgeText}</span>
             </div>

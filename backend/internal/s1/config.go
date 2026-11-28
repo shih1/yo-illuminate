@@ -20,6 +20,8 @@ type Paths struct {
 	ModelsDir          string
 	RegistryPath       string
 	CompletedTasksPath string
+	ConversationsDir   string
+	SwarmsDir          string
 	LogPath            string
 	HFHubDir           string
 	HFClefSnapshotsDir string
@@ -40,6 +42,8 @@ func initPaths() Paths {
 		ModelsDir:          filepath.Join(illum, "models"),
 		RegistryPath:       filepath.Join(illum, "s1-models.json"),
 		CompletedTasksPath: filepath.Join(illum, "completed-tasks.jsonl"),
+		ConversationsDir:   filepath.Join(illum, "conversations"),
+		SwarmsDir:          filepath.Join(illum, "swarms"),
 		LogPath:            filepath.Join(illum, "s1-server.log"),
 		HFHubDir:           hfHub,
 		HFClefSnapshotsDir: filepath.Join(hfHub, "models--ggml-org--Clef-Flash-GGUF", "snapshots"),

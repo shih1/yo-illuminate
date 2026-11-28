@@ -12,12 +12,21 @@
 
   const PRESET_VIEWS = [
     { id: 'preset:all', name: 'Live' },
-    { id: 'preset:completed', name: 'Completed' },
+    { id: 'preset:completed', name: 'History' },
   ];
 
   const state = {
-    latestPayload: { agents: [], completedTasks: [], liveCount: 0, s1Server: null, s1Models: null },
+    latestPayload: {
+      agents: [],
+      completedTasks: [],
+      conversations: [],
+      swarmMessages: [],
+      liveCount: 0,
+      s1Server: null,
+      s1Models: null,
+    },
     selection: { type: 'view', id: 'preset:all' },
+    selectedConversationId: null,
     expandedPlans: new Map(),
     s1Busy: false,
   };

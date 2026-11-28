@@ -99,8 +99,30 @@
     `;
   }
 
+  function renderVUMeter(agent) {
+    const hasScore = agent.pPercent !== null && agent.pPercent !== undefined;
+    const pct = hasScore ? Math.max(0, Math.min(100, Number(agent.pPercent) || 0)) : 0;
+    const segments = 10;
+    const litCount = hasScore ? Math.round((pct / 100) * segments) : 0;
+    const bars = [];
+    for (let i = segments; i >= 1; i--) {
+      const segPct = (i / segments) * 100;
+      const isLit = i <= litCount;
+      const bg = isLit ? spectrumColor(segPct) : 'rgba(255,255,255,0.1)';
+      const glow = isLit && agent.ctaReady ? `box-shadow:0 0 6px ${spectrumColor(segPct, 0.7)};` : '';
+      bars.push(`<span class="vu-seg" style="background:${bg};${glow}"></span>`);
+    }
+    return `
+      <div class="vu-meter ${agent.ctaReady ? 'cta-ready' : ''}" title="P(godspeed | context): ${hasScore ? `${pct}%` : agent.s1Status || '—'}">
+        <div class="vu-bars">${bars.join('')}</div>
+        <span class="vu-label">VU</span>
+      </div>
+    `;
+  }
+
   Object.assign(HUD, {
     spectrumColor,
     renderConfidenceContextMonitor,
+    renderVUMeter,
   });
 })();

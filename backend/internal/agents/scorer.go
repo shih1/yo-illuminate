@@ -15,9 +15,65 @@ import (
 	"yo-illuminate/backend/internal/types"
 )
 
-const maxStateChars = 6400
+const (
+	maxStateChars    = 6400
+	CTAReadyPct      = 75
+)
 
-var repoExtractRe = regexp.MustCompile(`^/Users/[^/]+/([^/.][^/]*)(?:/|$)`)
+var (
+	repoExtractRe   = regexp.MustCompile(`^/Users/[^/]+/([^/.][^/]*)(?:/|$)`)
+	phraseSplitRe   = regexp.MustCompile(`[\n.!?;]+`)
+	agyConvPathRe   = regexp.MustCompile(`/brain/([^/]+)/`)
+)
+
+// CountHumanPhrases estimates "how much has the human talked to the agent?"
+// by counting distinct semantic phrases/clauses (>= 2 words) across user prompts.
+func CountHumanPhrases(prompts []string) int {
+	total := 0
+	for _, p := range prompts {
+		for _, seg := range phraseSplitRe.Split(p, -1) {
+			fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(seg), "-*•0123456789.) "))
+			if len(fields) >= 2 {
+				total++
+			}
+		}
+	}
+	return total
+}
+
+// CountAgentSignalChars measures high-signal filtered agent output (files touched,
+// turn milestone spine, recent tool actions) while dropping verbose assistant prose.
+func CountAgentSignalChars(parsed *ParsedTranscript) int {
+	if parsed == nil {
+		return 0
+	}
+	n := 0
+	for _, s := range parsed.TurnDigest {
+		n += len([]rune(s))
+	}
+	for _, s := range parsed.RecentTrace {
+		n += len([]rune(s))
+	}
+	for _, s := range parsed.UniqueFilesWritten {
+		n += len([]rune(s))
+	}
+	return n
+}
+
+// ExtractConversationID derives the conversation/session ID from an agy or claude transcript path.
+func ExtractConversationID(filePath string) string {
+	if filePath == "" {
+		return ""
+	}
+	if m := agyConvPathRe.FindStringSubmatch(filePath); len(m) >= 2 {
+		return m[1]
+	}
+	base := filepath.Base(filePath)
+	if strings.HasSuffix(base, ".jsonl") && base != "transcript_full.jsonl" {
+		return strings.TrimSuffix(base, ".jsonl")
+	}
+	return ""
+}
 
 func humanizeModel(raw, fallback string) string {
 	if raw == "" {
@@ -301,10 +357,17 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 
 	res := lookup.Result
 	var pPercent *int
+	ctaReady := false
 	if res != nil {
 		pPct := res.PPercent
 		pPercent = &pPct
+		ctaReady = pPct >= CTAReadyPct
 	}
+
+	humanPhrases := CountHumanPhrases(parsed.UserPrompts)
+	agentSignalChars := CountAgentSignalChars(parsed)
+	filesTouched := len(parsed.UniqueFilesWritten) + len(parsed.UniqueFilesRead)
+	convID := ExtractConversationID(filePath)
 
 	sumRaw := parsed.LatestSummary
 	if sumRaw == "" {
@@ -342,6 +405,8 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		PID:              pidPtr,
 		IsLive:           proc != nil,
 		Kind:             kind,
+		ModelProvider:    agentLabel,
+		ConversationID:   convID,
 		FilePath:         &fp,
 		FileName:         filepath.Base(filePath),
 		Repo:             repo,
@@ -353,6 +418,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		CurrentCmd:       curCmd,
 		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
 		PPercent:         pPercent,
+		CTAReady:         ctaReady,
 		Impulse:          res,
 		S1Status:         lookup.Status,
 		S1Error:          lookup.Error,
@@ -360,9 +426,13 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		LastActiveMs:     parsed.FileMtimeMs,
 		ContextTokens:    parsed.LastTurnContextTokens,
 		Metrics: types.AgentMetrics{
-			Steps:         parsed.StepsCount,
-			CacheHitPct:   cacheHitPct,
-			ContextTokens: parsed.LastTurnContextTokens,
+			Steps:            parsed.StepsCount,
+			CacheHitPct:      cacheHitPct,
+			ContextTokens:    parsed.LastTurnContextTokens,
+			HumanPhraseCount: humanPhrases,
+			AgentSignalChars: agentSignalChars,
+			FilesTouched:     filesTouched,
+			ErrorCount:       parsed.ErrorCount,
 		},
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
