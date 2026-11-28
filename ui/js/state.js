@@ -19,6 +19,7 @@
       agents: [],
       completedTasks: [],
       conversations: [],
+      godspeedRuns: [],
       liveCount: 0,
       s1Server: null,
     },

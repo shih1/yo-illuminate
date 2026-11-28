@@ -1,7 +1,12 @@
-# Two-Phase Handoff: `/pray` & `/godspeed` (`skills/pray/SKILL.md`, `skills/godspeed/SKILL.md`)
+# Three-Phase Lifecycle: `/pray` → `/godspeed` → `/fin` (`skills/{pray,godspeed,fin}/SKILL.md`)
 
 ## Concept
-Standard `/plan` workflows often leak into premature code edits before requirements are actually locked down. Illuminate pairs two general, repo-agnostic skills into a clean **two-phase handoff**:
+Illuminate turns autonomous execution into a crisp **3-step loop**:
+1. **Phase 1 — `/pray`:** Lock in the Pre-Flight Spec until $P(\text{godspeed} \mid \text{context}) \ge 75\%$ (left panel turns green).
+2. **Phase 2 — Click `⚡ Godspeed` (`/godspeed` → `/fin`):** Illuminate dispatches `/godspeed` + `/fin` to the live `agy` conversation (`POST /api/agent/godspeed` → `agy --resume <id> --print ...`), which executes end-to-end, records completion, and terminates cleanly.
+3. **Phase 3 — `FIN` State (`View Results` + `Continue`):**
+   - **View Results:** Opens the PR URL (via `gh pr view`) or GitHub commit URL in the browser (falls back to the local Trace Viewer).
+   - **Continue:** Launches a fresh interactive `agy` agent in Terminal (`POST /api/agent/continue` → `agy -i "<seeded context>"`) pre-loaded with the finished Godspeed task's summary, repo, and result link so you can ask follow-up questions from a known-good context.
 
 1. **Phase 1 — `/pray` (Pre-Godspeed Planning):**
    - **Hard guardrail:** do **not** edit source files or start building yet — read-only inspection + planning only.

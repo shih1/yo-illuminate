@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -58,6 +59,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		Agents:         disc.Agents,
 		CompletedTasks: completedTasks,
 		Conversations:  conversations,
+		GodspeedRuns:   ListGodspeedRuns(),
 		LiveCount:      disc.LiveCount,
 		S1Server:       mergeS1Status(disc.S1Server, disc.S1Proc),
 		UpdatedAt:      disc.UpdatedAt,
@@ -246,6 +248,79 @@ func (s *Server) Handler() http.Handler {
 			trace.Repo = repo
 		}
 		writeJSON(w, http.StatusOK, trace)
+	})
+
+	// Launch /godspeed -> /fin for an active agy conversation.
+	mux.HandleFunc("/api/agent/godspeed", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			PID            int    `json:"pid"`
+			ConversationID string `json:"conversationId"`
+			Repo           string `json:"repo"`
+			CWD            string `json:"cwd"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		run, err := LaunchGodspeed(req.PID, req.ConversationID, req.Repo, req.CWD)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": run})
+	})
+
+	// Launch a new interactive agy agent seeded with the finished /godspeed + /fin context.
+	mux.HandleFunc("/api/agent/continue", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ConversationID string `json:"conversationId"`
+			Repo           string `json:"repo"`
+			CWD            string `json:"cwd"`
+			Summary        string `json:"summary"`
+			ResultURL      string `json:"resultUrl"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if err := LaunchContinueAgent(req.ConversationID, req.Repo, req.CWD, req.Summary, req.ResultURL); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	// Open a PR / commit URL in the default browser (used by View Results in WKWebView).
+	mux.HandleFunc("/api/open-url", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		u := strings.TrimSpace(req.URL)
+		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "valid http(s) url required"})
+			return
+		}
+		if err := exec.Command("open", u).Run(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
 	if uiDir := resolveUIDir(); uiDir != "" {

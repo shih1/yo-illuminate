@@ -320,6 +320,7 @@
                 ${t.repo ? `<span class="repo-tag">${esc(t.repo)}</span>` : ''}
                 <span class="time-tag">${esc(fmtDateTime(t.completedAt))}</span>
                 ${convId ? `<button class="btn" type="button" data-trace-conv="${esc(convId)}">Trace</button>` : ''}
+                ${convId ? `<button class="btn btn-continue" type="button" data-continue-task="${esc(t.id)}">Continue</button>` : ''}
                 <button class="btn" type="button" data-plan-task="${esc(t.id)}">
                   ${isOpen ? 'Hide Plan' : 'Plan'}
                 </button>
@@ -357,7 +358,134 @@
         openTrace(`conv:${cid}`, `conversation=${encodeURIComponent(cid)}`);
       });
     });
+    els.stage.querySelectorAll('[data-continue-task]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = tasks.find((x) => x.id === btn.dataset.continueTask);
+        if (t) {
+          launchContinue({
+            conversationId: t.agent?.conversationId || '',
+            repo: t.repo || '',
+            cwd: t.cwd || '',
+            summary: t.summary || t.title || '',
+            resultUrl: '',
+          });
+        }
+      });
+    });
     bindTraceViewerEvents();
+  }
+
+  async function launchGodspeed(agent) {
+    if (!agent || !agent.conversationId) return;
+    try {
+      const resp = await fetch('/api/agent/godspeed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pid: agent.pid || 0,
+          conversationId: agent.conversationId,
+          repo: agent.repo || '',
+          cwd: agent.cwdFull || '',
+        }),
+      });
+      const res = await resp.json();
+      if (res.ok && res.run) {
+        state.latestPayload.godspeedRuns = [res.run, ...(state.latestPayload.godspeedRuns || [])];
+        renderStage(true);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  async function launchContinue(payload) {
+    try {
+      await fetch('/api/agent/continue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  async function openResultURL(url, fallbackConvId) {
+    if (url) {
+      try {
+        await fetch('/api/open-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        });
+        return;
+      } catch {
+        // fall through to local trace viewer
+      }
+    }
+    if (fallbackConvId) {
+      openTrace(`conv:${fallbackConvId}`, `conversation=${encodeURIComponent(fallbackConvId)}`);
+    }
+  }
+
+  function renderFinRunsStrip() {
+    const runs = (state.latestPayload.godspeedRuns || []).slice(0, 4);
+    if (runs.length === 0) return '';
+    return `
+      <section class="fin-strip">
+        ${runs
+          .map((r) => {
+            const isFin = r.status === 'fin';
+            const isRunning = r.status === 'running';
+            const badge = isFin ? 'FIN' : isRunning ? 'GODSPEED → /fin…' : 'ERROR';
+            const cls = isFin ? 'is-fin' : isRunning ? 'is-running' : 'is-err';
+            const actions = isFin
+              ? `
+                <div class="fin-actions">
+                  <button type="button" class="btn btn-primary" data-fin-results="${esc(r.id)}">View Results</button>
+                  <button type="button" class="btn btn-continue" data-fin-continue="${esc(r.id)}">Continue</button>
+                </div>
+              `
+              : '';
+            return `
+              <div class="fin-row ${cls}">
+                <div class="fin-info">
+                  <span class="fin-badge ${cls}">${badge}</span>
+                  <strong>${esc(r.repo || 'agy')}</strong>
+                  <span class="time-tag">#${esc((r.conversationId || '').slice(0, 8))}</span>
+                  ${r.error ? `<span class="plan-error">${esc(r.error)}</span>` : ''}
+                </div>
+                ${actions}
+              </div>
+            `;
+          })
+          .join('')}
+      </section>
+    `;
+  }
+
+  function bindFinStripEvents() {
+    const runs = state.latestPayload.godspeedRuns || [];
+    els.stage.querySelectorAll('[data-fin-results]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const r = runs.find((x) => x.id === btn.dataset.finResults);
+        if (r) openResultURL(r.resultUrl, r.conversationId);
+      });
+    });
+    els.stage.querySelectorAll('[data-fin-continue]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const r = runs.find((x) => x.id === btn.dataset.finContinue);
+        if (r) {
+          launchContinue({
+            conversationId: r.conversationId,
+            repo: r.repo,
+            cwd: r.cwd,
+            summary: r.summary,
+            resultUrl: r.resultUrl,
+          });
+        }
+      });
+    });
   }
 
   function renderStage(force = false) {
@@ -367,8 +495,10 @@
     }
 
     const activeAgents = getActiveAgents();
+    const runs = state.latestPayload.godspeedRuns || [];
     const sig = JSON.stringify({
       sel: state.selection,
+      runs: runs.slice(0, 4).map((r) => [r.id, r.status, r.resultUrl, r.error]),
       trace: [state.trace.open, state.trace.loading, state.trace.key, state.trace.turnIdx, state.trace.error],
       agents: activeAgents.map((a) => [
         a.id,
@@ -442,6 +572,13 @@
             ? `<button type="button" class="btn" data-trace-pid="${a.pid}">${state.trace.open && state.trace.key === `pid:${a.pid}` ? 'Hide Trace' : 'Trace'}</button>`
             : '';
 
+        const activeRun = runs.find((r) => r.conversationId === a.conversationId && r.status === 'running');
+        const godspeedBtn = a.conversationId
+          ? activeRun
+            ? `<button type="button" class="btn btn-godspeed running" disabled>Running /fin…</button>`
+            : `<button type="button" class="btn btn-godspeed ${a.ctaReady ? 'is-ready' : ''}" data-godspeed-agent="${esc(a.id)}" title="Launch /godspeed and apply /fin at the end">⚡ Godspeed</button>`
+          : '';
+
         return `
           <article class="card ${a.ctaReady ? 'card-cta-ready' : ''}" data-pane-agent="${esc(a.id)}">
             <div class="card-head">
@@ -451,6 +588,7 @@
                 ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
               </div>
               <div class="card-score">
+                ${godspeedBtn}
                 ${traceBtn}
                 ${deltaHtml}
                 <span class="card-pct" style="color:${scoreColor}">${pctText}</span>
@@ -471,14 +609,21 @@
       })
       .join('');
 
-    els.stage.innerHTML = `${ctaBannerHtml}<div class="${gridCls}">${cardsHtml}</div>${renderTraceViewer()}`;
+    els.stage.innerHTML = `${ctaBannerHtml}${renderFinRunsStrip()}<div class="${gridCls}">${cardsHtml}</div>${renderTraceViewer()}`;
 
+    els.stage.querySelectorAll('[data-godspeed-agent]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ag = activeAgents.find((x) => x.id === btn.dataset.godspeedAgent);
+        if (ag) launchGodspeed(ag);
+      });
+    });
     els.stage.querySelectorAll('[data-trace-pid]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const pid = btn.dataset.tracePid;
         openTrace(`pid:${pid}`, `pid=${encodeURIComponent(pid)}`);
       });
     });
+    bindFinStripEvents();
     bindTraceViewerEvents();
   }
 

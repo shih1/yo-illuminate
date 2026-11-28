@@ -215,12 +215,29 @@ type ConversationGroup struct {
 	Tasks          []CompletedTask `json:"tasks"`
 }
 
+// GodspeedRun tracks a launched `/godspeed` -> `/fin` run so the HUD can show View Results & Continue.
+type GodspeedRun struct {
+	ID             string `json:"id"`
+	PID            int    `json:"pid,omitempty"`
+	ConversationID string `json:"conversationId"`
+	Repo           string `json:"repo"`
+	CWD            string `json:"cwd,omitempty"`
+	Status         string `json:"status"` // "running" | "fin" | "error"
+	StartedAt      string `json:"startedAt"`
+	FinishedAt     string `json:"finishedAt,omitempty"`
+	ResultURL      string `json:"resultUrl,omitempty"`
+	CommitSHA      string `json:"commitSha,omitempty"`
+	Summary        string `json:"summary,omitempty"`
+	Error          string `json:"error,omitempty"`
+}
+
 // HudStatePayload is the top-level state object pushed to the HUD on every poll.
 type HudStatePayload struct {
 	OK             bool                `json:"ok"`
 	Agents         []AgentCard         `json:"agents"`
 	CompletedTasks []CompletedTask     `json:"completedTasks"`
 	Conversations  []ConversationGroup `json:"conversations"`
+	GodspeedRuns   []GodspeedRun       `json:"godspeedRuns"`
 	LiveCount      int                 `json:"liveCount"`
 	S1Server       S1ServerBadgeStatus `json:"s1Server"`
 	UpdatedAt      string              `json:"updatedAt"`
