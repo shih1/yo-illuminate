@@ -1,8 +1,6 @@
-// lets deprio this subsystem for now. lets focus on calculating godsped percentage for now 
+# Agent-to-Agent Communication (Deprioritized / Removed)
 
-# Agent-to-Agent Communication (`backend/internal/comms/bus.go`)
-
-> **Status:** Live v1 — append-only `bus.jsonl` + `illuminate msg send|read` CLI + `GET /api/swarm/messages` + HUD swarm strip.
+> **Status:** Deprioritized & removed from `backend/` and `ui/` per Commandment 1 — focus strictly on calculating accurate Godspeed `%` first. Design notes preserved below for when swarm execution resumes.
 
 ## Purpose
 Illuminate's secondary purpose is **managing agent swarms and parallelizing tasks for speed and cost savings**.

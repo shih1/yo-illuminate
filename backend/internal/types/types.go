@@ -153,16 +153,57 @@ type CompletedTaskPlanResponse struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// SwarmMessage is a single agent-to-agent message stored in ~/.illuminate/swarms/<swarm-id>/bus.jsonl.
-type SwarmMessage struct {
-	ID        string   `json:"id"`
-	SwarmID   string   `json:"swarmId"`
-	From      string   `json:"from"`
-	To        string   `json:"to"`
-	Kind      string   `json:"kind"` // contract | handoff | blocker | done | note
-	Body      string   `json:"body"`
-	Artifacts []string `json:"artifacts,omitempty"`
-	Timestamp string   `json:"ts"`
+// TraceToolSpan is a single tool call + output preview inside a turn (local Braintrust-style trace).
+type TraceToolSpan struct {
+	Name          string `json:"name"`
+	Summary       string `json:"summary"`
+	ArgsPreview   string `json:"argsPreview,omitempty"`
+	OutputPreview string `json:"outputPreview,omitempty"`
+	Status        string `json:"status"`
+	StartedAt     string `json:"startedAt,omitempty"`
+	CompletedAt   string `json:"completedAt,omitempty"`
+}
+
+// TraceTurn groups one user prompt, model response(s), tool spans, and token usage.
+type TraceTurn struct {
+	TurnIndex       int             `json:"turnIndex"`
+	Timestamp       string          `json:"timestamp,omitempty"`
+	UserPrompt      string          `json:"userPrompt"`
+	Model           string          `json:"model,omitempty"`
+	InputTokens     int             `json:"inputTokens"`
+	CacheReadTokens int             `json:"cacheReadTokens"`
+	OutputTokens    int             `json:"outputTokens"`
+	ToolSpans       []TraceToolSpan `json:"toolSpans"`
+	AssistantOutput string          `json:"assistantOutput"`
+	ErrorCount      int             `json:"errorCount"`
+}
+
+// TraceResponse is returned by GET /api/trace?pid=<pid>|conversation=<id>.
+type TraceResponse struct {
+	OK             bool        `json:"ok"`
+	PID            *int        `json:"pid,omitempty"`
+	ConversationID string      `json:"conversationId,omitempty"`
+	TranscriptPath string      `json:"transcriptPath,omitempty"`
+	Repo           string      `json:"repo,omitempty"`
+	Turns          []TraceTurn `json:"turns"`
+	Error          string      `json:"error,omitempty"`
+}
+
+// PIDScoreResult is returned by `illuminate <pid>` synchronous local Clef-Flash evaluation.
+type PIDScoreResult struct {
+	OK               bool    `json:"ok"`
+	PID              int     `json:"pid"`
+	Repo             string  `json:"repo"`
+	ConversationID   string  `json:"conversationId,omitempty"`
+	PPercent         int     `json:"pPercent"`
+	PConfidence      float64 `json:"pConfidence"`
+	CTAReady         bool    `json:"ctaReady"`
+	Model            string  `json:"model"`
+	InputTokens      *int    `json:"inputTokens,omitempty"`
+	LatencyMs        *int64  `json:"latencyMs,omitempty"`
+	StateChars       int     `json:"stateChars"`
+	HumanPhraseCount int     `json:"humanPhraseCount"`
+	Error            string  `json:"error,omitempty"`
 }
 
 // ConversationGroup groups completed tasks by originating agent conversation for time-travel browsing.
@@ -180,7 +221,6 @@ type HudStatePayload struct {
 	Agents         []AgentCard         `json:"agents"`
 	CompletedTasks []CompletedTask     `json:"completedTasks"`
 	Conversations  []ConversationGroup `json:"conversations"`
-	SwarmMessages  []SwarmMessage      `json:"swarmMessages"`
 	LiveCount      int                 `json:"liveCount"`
 	S1Server       S1ServerBadgeStatus `json:"s1Server"`
 	UpdatedAt      string              `json:"updatedAt"`

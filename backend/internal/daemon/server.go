@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"yo-illuminate/backend/internal/agents"
-	"yo-illuminate/backend/internal/comms"
 	"yo-illuminate/backend/internal/s1"
 	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
@@ -47,7 +46,6 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		completedTasks = []types.CompletedTask{}
 	}
 	conversations := tasks.GroupByConversation(completedTasks)
-	swarmMessages := comms.ListRecentAcrossSwarms(comms.DefaultSwarmsDir(), 20)
 
 	disc := agents.DiscoverAgents(agents.ScoreOptions{
 		S1Endpoint: activeEndpoint,
@@ -60,7 +58,6 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		Agents:         disc.Agents,
 		CompletedTasks: completedTasks,
 		Conversations:  conversations,
-		SwarmMessages:  swarmMessages,
 		LiveCount:      disc.LiveCount,
 		S1Server:       mergeS1Status(disc.S1Server, disc.S1Proc),
 		UpdatedAt:      disc.UpdatedAt,
@@ -207,21 +204,48 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, res)
 	})
 
-	mux.HandleFunc("/api/swarm/messages", func(w http.ResponseWriter, r *http.Request) {
-		swarmID := strings.TrimSpace(r.URL.Query().Get("swarm"))
-		toFilter := strings.TrimSpace(r.URL.Query().Get("to"))
-		var msgs []types.SwarmMessage
-		var err error
-		if swarmID != "" {
-			msgs, err = comms.Read(comms.DefaultSwarmsDir(), swarmID, toFilter, 50)
+	// Local Braintrust-style turn trace viewer endpoint: GET /api/trace?pid=<pid> or ?conversation=<id>
+	mux.HandleFunc("/api/trace", func(w http.ResponseWriter, r *http.Request) {
+		pidStr := strings.TrimSpace(r.URL.Query().Get("pid"))
+		convID := strings.TrimSpace(r.URL.Query().Get("conversation"))
+		var filePath string
+		var pidPtr *int
+		var repo string
+
+		if pidStr != "" {
+			pid, err := strconv.Atoi(pidStr)
+			if err != nil || pid <= 0 {
+				writeJSON(w, http.StatusBadRequest, types.TraceResponse{OK: false, Error: "invalid pid"})
+				return
+			}
+			pidPtr = &pid
+			fp, proc := agents.FindTranscriptForPID(pid)
+			filePath = fp
+			if proc != nil && proc.RepoFromCWD != nil {
+				repo = *proc.RepoFromCWD
+			}
+		} else if convID != "" {
+			filePath = agents.ResolveTranscriptByConversation(convID)
 		} else {
-			msgs = comms.ListRecentAcrossSwarms(comms.DefaultSwarmsDir(), 50)
-		}
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			writeJSON(w, http.StatusBadRequest, types.TraceResponse{OK: false, Error: "pid or conversation is required"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "messages": msgs})
+
+		if filePath == "" {
+			writeJSON(w, http.StatusNotFound, types.TraceResponse{OK: false, PID: pidPtr, ConversationID: convID, Error: "transcript not found"})
+			return
+		}
+
+		trace, err := agents.LoadTurnTrace(filePath)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, types.TraceResponse{OK: false, PID: pidPtr, Error: err.Error()})
+			return
+		}
+		trace.PID = pidPtr
+		if trace.Repo == "" && repo != "" {
+			trace.Repo = repo
+		}
+		writeJSON(w, http.StatusOK, trace)
 	})
 
 	if uiDir := resolveUIDir(); uiDir != "" {

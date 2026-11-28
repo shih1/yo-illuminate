@@ -1,8 +1,7 @@
-the most basci cli shoud be 
-
-illuminate <pid> and it shoudl run the lcoal model calculatin. 
-
 # Daemon & API (`backend/cmd/illuminate/main.go`, `backend/internal/daemon/server.go`, `backend/internal/tasks/store.go`)
+
+## Most Basic CLI
+- **`illuminate <pid>`:** Resolves the live `agy` PID, extracts its transcript + Clef-Flash context, runs the local Clef-Flash calculation synchronously, and prints JSON (`pPercent`, `pConfidence`, `ctaReady`, `latencyMs`, `inputTokens`, `stateChars`, `humanPhraseCount`).
 
 ## Behavior & Invariants
 - **One canonical backend (Commandment 1):** A single zero-dependency Go binary (`backend/bin/illuminate`) powers the HTTP server, static `ui/` serving, and terminal CLI.

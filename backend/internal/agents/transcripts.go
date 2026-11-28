@@ -14,11 +14,10 @@ import (
 )
 
 type TranscriptMeta struct {
-	Kind             string
-	FilePath         string
-	SessionID        string
-	MtimeMs          int64
-	ClaudeProjectDir string
+	Kind      string
+	FilePath  string
+	SessionID string
+	MtimeMs   int64
 }
 
 type ParsedTranscript struct {
@@ -37,6 +36,7 @@ type ParsedTranscript struct {
 	LatestCmd             string
 	LatestSummary         string
 	LatestAssistantNote   string
+	LastTurnWroteFiles    bool
 	ErrorCount            int
 	ConsecutiveErrors     int
 	RepeatedCmds          int
@@ -47,7 +47,6 @@ type ParsedTranscript struct {
 	LastCacheHitRate      *float64
 	LastStepIndex         int
 	LastStepType          string
-	ClaudeCWD             string
 }
 
 var (
@@ -243,36 +242,6 @@ func DiscoverAllTranscripts() []TranscriptMeta {
 		}
 	}
 
-	if projs, err := os.ReadDir(s1.AppPaths.ClaudeDir); err == nil {
-		for _, p := range projs {
-			if !p.IsDir() {
-				continue
-			}
-			pDir := filepath.Join(s1.AppPaths.ClaudeDir, p.Name())
-			files, err := os.ReadDir(pDir)
-			if err != nil {
-				continue
-			}
-			for _, f := range files {
-				if f.IsDir() || !strings.HasSuffix(f.Name(), ".jsonl") {
-					continue
-				}
-				fp := filepath.Join(pDir, f.Name())
-				st, err := os.Stat(fp)
-				if err != nil {
-					continue
-				}
-				found = append(found, TranscriptMeta{
-					Kind:             "Claude",
-					FilePath:         fp,
-					SessionID:        strings.TrimSuffix(f.Name(), ".jsonl"),
-					MtimeMs:          st.ModTime().UnixMilli(),
-					ClaudeProjectDir: p.Name(),
-				})
-			}
-		}
-	}
-
 	sort.Slice(found, func(i, j int) bool { return found[i].MtimeMs > found[j].MtimeMs })
 	return found
 }
@@ -365,6 +334,7 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 	var curTurnTools []string
 	var curTurnNote string
 	var curTurnErr bool
+	var curTurnWroteFiles bool
 
 	flushTurn := func() {
 		if len(curTurnTools) == 0 && curTurnNote == "" {
@@ -405,6 +375,7 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 		curTurnTools = nil
 		curTurnNote = ""
 		curTurnErr = false
+		curTurnWroteFiles = false
 	}
 
 	lines := strings.Split(string(raw), "\n")
@@ -424,18 +395,8 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 		if t := strField(step, "type"); t != "" {
 			out.LastStepType = t
 		}
-		if cwd := strField(step, "cwd"); cwd != "" {
-			out.ClaudeCWD = cwd
-		}
 		if m := strField(step, "model"); m != "" {
 			out.LatestModel = m
-		}
-
-		msg, _ := step["message"].(map[string]any)
-		if msg != nil {
-			if m := strField(msg, "model"); m != "" {
-				out.LatestModel = m
-			}
 		}
 
 		status := strField(step, "status")
@@ -462,48 +423,11 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 			}
 		}
 
-		// Claude Code usage fields
-		if msg != nil {
-			if usage, ok := msg["usage"].(map[string]any); ok {
-				cInp, hasCInp := numField(usage, "input_tokens")
-				cCache, hasCCache := numField(usage, "cache_read_input_tokens")
-				cOut, _ := numField(usage, "output_tokens")
-				if hasCInp || hasCCache {
-					out.TotalInput += cInp
-					out.TotalCacheRead += cCache
-					out.TotalOutput += cOut
-					denom := cInp + cCache
-					if denom > 0 {
-						rate := float64(cCache) / float64(denom)
-						out.LastCacheHitRate = &rate
-						out.LastTurnContextTokens = denom
-					}
-				}
-			}
-		}
-
 		stepType := strField(step, "type")
 		if stepType == "USER_INPUT" {
 			flushTurn()
 			if c := CleanUserPrompt(strField(step, "content")); c != "" {
 				out.UserPrompts = append(out.UserPrompts, c)
-			}
-		} else if stepType == "user" && msg != nil {
-			if cStr, ok := msg["content"].(string); ok {
-				if c := CleanUserPrompt(cStr); c != "" {
-					flushTurn()
-					out.UserPrompts = append(out.UserPrompts, c)
-				}
-			} else if cArr, ok := msg["content"].([]any); ok {
-				for _, item := range cArr {
-					if blk, ok := item.(map[string]any); ok && strField(blk, "type") == "text" {
-						if txt := CleanUserPrompt(strField(blk, "text")); txt != "" {
-							flushTurn()
-							out.UserPrompts = append(out.UserPrompts, txt)
-							break
-						}
-					}
-				}
 			}
 		}
 
@@ -512,27 +436,6 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 			if note := strings.TrimSpace(strField(step, "content")); note != "" {
 				out.LatestAssistantNote = note
 				curTurnNote = note
-			}
-		} else if stepType == "assistant" {
-			out.AssistantTurns++
-			if msg != nil {
-				if cStr, ok := msg["content"].(string); ok && strings.TrimSpace(cStr) != "" {
-					out.LatestAssistantNote = strings.TrimSpace(cStr)
-					curTurnNote = out.LatestAssistantNote
-				} else if cArr, ok := msg["content"].([]any); ok {
-					var parts []string
-					for _, item := range cArr {
-						if blk, ok := item.(map[string]any); ok && strField(blk, "type") == "text" {
-							if t := strings.TrimSpace(strField(blk, "text")); t != "" {
-								parts = append(parts, t)
-							}
-						}
-					}
-					if len(parts) > 0 {
-						out.LatestAssistantNote = strings.Join(parts, " ")
-						curTurnNote = out.LatestAssistantNote
-					}
-				}
 			}
 		}
 
@@ -560,6 +463,7 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 					out.SeenPaths = append(out.SeenPaths, p)
 					base := filepath.Base(p)
 					if name == "write_file" || name == "edit_file" {
+						curTurnWroteFiles = true
 						if !seenWritten[base] {
 							seenWritten[base] = true
 							filesWrittenOrder = append(filesWrittenOrder, base)
@@ -601,56 +505,9 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 				}
 			}
 		}
-
-		// Claude Code assistant tool_use blocks
-		if msg != nil {
-			if cArr, ok := msg["content"].([]any); ok {
-				for _, item := range cArr {
-					blk, ok := item.(map[string]any)
-					if !ok || strField(blk, "type") != "tool_use" {
-						continue
-					}
-					name := strField(blk, "name")
-					out.ToolNames = append(out.ToolNames, name)
-					inp, _ := blk["input"].(map[string]any)
-					fp := strField(inp, "file_path")
-					if fp != "" {
-						out.SeenPaths = append(out.SeenPaths, fp)
-						base := filepath.Base(fp)
-						if name == "Write" || name == "Edit" || name == "MultiEdit" {
-							if !seenWritten[base] {
-								seenWritten[base] = true
-								filesWrittenOrder = append(filesWrittenOrder, base)
-							}
-						} else if name == "Read" {
-							if !seenRead[base] {
-								seenRead[base] = true
-								filesReadOrder = append(filesReadOrder, base)
-							}
-						}
-					}
-					var cmdStr string
-					if cmd := strField(inp, "command"); cmd != "" {
-						cmdStr = `"` + Truncate(cmd, 34) + `"`
-					} else if fp != "" {
-						cmdStr = `"` + strings.ToLower(name) + " " + filepath.Base(fp) + `"`
-					} else {
-						cmdStr = `"` + name + `"`
-					}
-					out.LatestCmd = cmdStr
-					out.CmdHistory = append(out.CmdHistory, cmdStr)
-					curTurnTools = append(curTurnTools, strings.Trim(cmdStr, `"`))
-					recentTrace = append(recentTrace, name+": "+cmdStr)
-					if name == "Bash" {
-						if cmd := strings.TrimSpace(strField(inp, "command")); cmd != "" {
-							shellCmdHistory = append(shellCmdHistory, cmd)
-						}
-					}
-				}
-			}
-		}
 	}
 
+	out.LastTurnWroteFiles = curTurnWroteFiles
 	flushTurn()
 	out.TurnDigest = turnDigest
 	out.UniqueFilesRead = filesReadOrder

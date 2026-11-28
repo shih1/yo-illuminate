@@ -1,6 +1,8 @@
-// let sremove the ambiguity and be specific. when goddspeed thershold is reached then we will change panel to green. super simple to start. 
-
 # CTA — Call to Action (`backend/internal/s1/probes.go`, `client.go`, `queue.go`, `backend/internal/agents/scorer.go`)
+
+## Simple Trigger Rule (Locked In)
+- **Threshold:** `CTAReadyPct = 75` (`P >= 75%`).
+- **Visual cue:** When any live `agy` agent reaches `>= 75%`, the **left sidebar panel turns green** (`.sidebar-cta-ready`) and the ready agent row lights up green with a `READY` indicator. Super simple, zero ambiguity.
 
 ## Purpose & Metaphor
 If Illuminate is a quiet **Oura ring** running in the background, **CTA** is its **human-to-machine notification interface**.

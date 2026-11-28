@@ -10,10 +10,10 @@ Illuminate has two purposes:
 
 | Module | Status | Code |
 | :--- | :--- | :--- |
-| [discovery.md](./discovery.md) | Live + Evolving | `backend/internal/agents/{processes,transcripts}.go` |
-| [cta.md](./cta.md) | Live + Evolving | `backend/internal/s1/probes.go`, `backend/internal/agents/scorer.go` |
-| [s1-runtime.md](./s1-runtime.md) | Live + Evolving | `backend/internal/s1/{config,client,queue,server,models}.go` |
-| [daemon-cli.md](./daemon-cli.md) | Live + Evolving | `backend/cmd/illuminate/main.go`, `backend/internal/daemon/server.go`, `backend/internal/tasks/store.go` |
-| [hud.md](./hud.md) | Live + Evolving | `mac/main.swift`, `ui/` |
-| [godspeed.md](./godspeed.md) | Live + Evolving | `skills/godspeed/SKILL.md` |
-| [agent-comms.md](./agent-comms.md) | Live (v1) | `backend/internal/comms/bus.go`, `backend/cmd/illuminate/main.go` |
+| [discovery.md](./discovery.md) | Live (`agy`-only) | `backend/internal/agents/{processes,transcripts,trace}.go` |
+| [cta.md](./cta.md) | Live (green panel) | `backend/internal/s1/probes.go`, `backend/internal/agents/scorer.go` |
+| [s1-runtime.md](./s1-runtime.md) | Live (Clef-Flash) | `backend/internal/s1/{config,client,queue,server}.go` |
+| [daemon-cli.md](./daemon-cli.md) | Live (`illuminate <pid>`) | `backend/cmd/illuminate/main.go`, `backend/internal/daemon/server.go`, `backend/internal/tasks/store.go` |
+| [hud.md](./hud.md) | Live (VU + Trace Viewer) | `mac/main.swift`, `ui/` |
+| [godspeed.md](./godspeed.md) | Live (`/pray` + `/godspeed`) | `skills/pray/SKILL.md`, `skills/godspeed/SKILL.md` |
+| [agent-comms.md](./agent-comms.md) | Deprioritized / Removed | *(removed — focus on Godspeed `%` first)* |

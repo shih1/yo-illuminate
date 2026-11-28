@@ -7,11 +7,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"yo-illuminate/backend/internal/agents"
-	"yo-illuminate/backend/internal/comms"
 	"yo-illuminate/backend/internal/daemon"
 	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
@@ -32,15 +32,16 @@ func printJSON(v any) {
 
 func printMainHelp() {
 	fmt.Print(`USAGE:
+  illuminate <pid>
   illuminate <command> [flags]
 
 COMMANDS:
+  <pid>       Run local Clef-Flash Godspeed calculation for a live agy PID
   serve       Start local HTTP daemon + UI server (default 127.0.0.1:17171)
-  state       Print live agents, Clef-Flash status, conversations, and swarm messages as JSON (alias: agents)
-  procs       List detected live CLI agent PIDs and CWDs
+  state       Print live agy agents, Clef-Flash status, and history as JSON (alias: agents)
+  procs       List detected live agy PIDs and CWDs
   complete    Record a completed task for an agent conversation (writes directly to disk)
   completed   List completed tasks [--conversation <id>]
-  msg         Send or read agent-to-agent swarm messages (msg send|read)
   help        Show this help message
 
 FLAGS (serve):
@@ -55,19 +56,11 @@ FLAGS (complete):
   --commit <sha>       Git commit SHA or ref (defaults to HEAD)
   --verify <check>     Verification check run (repeatable)
 
-FLAGS (msg send / read):
-  --swarm <id>         Swarm ID (default: default)
-  --from <agent>       Sender agent label (send)
-  --to <agent|all>     Recipient agent label or 'all' (default: all)
-  --kind <kind>        Message kind: contract | handoff | blocker | done | note (send)
-  --limit <n>          Max recent messages to return (read, default: 20)
-
 EXAMPLES:
-  illuminate serve --addr 127.0.0.1:17171
+  illuminate 1850
   illuminate procs
-  illuminate complete --title "Add CTA glow" --summary "Highlight ready agents" --verify "go test ./..."
-  illuminate msg send --swarm pr-stack --from api --to ui --kind contract "schema locked"
-  illuminate msg read --swarm pr-stack --to ui
+  illuminate serve --addr 127.0.0.1:17171
+  illuminate complete --title "Add green CTA" --summary "Turn left panel green at 75%" --verify "go test ./..."
 `)
 }
 
@@ -78,6 +71,17 @@ func main() {
 		return
 	}
 	cmd := args[0]
+
+	// Most basic CLI: `illuminate <pid>` runs the local Clef-Flash calculation directly.
+	if pid, err := strconv.Atoi(cmd); err == nil && pid > 0 {
+		res, err := agents.ScorePIDSync(pid)
+		if err != nil {
+			printJSON(types.PIDScoreResult{OK: false, PID: pid, Error: err.Error()})
+			os.Exit(1)
+		}
+		printJSON(res)
+		return
+	}
 
 	switch cmd {
 	case "-h", "--help", "help":
@@ -171,46 +175,6 @@ func main() {
 			list = filtered
 		}
 		printJSON(list)
-
-	case "msg":
-		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: illuminate msg <send|read> [flags] [body]")
-			os.Exit(1)
-		}
-		sub := args[1]
-		switch sub {
-		case "send":
-			fs := flag.NewFlagSet("msg send", flag.ExitOnError)
-			swarmID := fs.String("swarm", "default", "Swarm ID")
-			from := fs.String("from", "agent", "Sender agent label")
-			to := fs.String("to", "all", "Recipient agent label or 'all'")
-			kind := fs.String("kind", "note", "Message kind: contract|handoff|blocker|done|note")
-			var artifacts stringSliceFlag
-			fs.Var(&artifacts, "artifact", "Linked file path or commit ref (repeatable)")
-			_ = fs.Parse(args[2:])
-			body := strings.Join(fs.Args(), " ")
-			msg, err := comms.Send(comms.DefaultSwarmsDir(), *swarmID, *from, *to, *kind, body, artifacts)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "illuminate msg send error: %v\n", err)
-				os.Exit(1)
-			}
-			printJSON(msg)
-		case "read":
-			fs := flag.NewFlagSet("msg read", flag.ExitOnError)
-			swarmID := fs.String("swarm", "default", "Swarm ID")
-			to := fs.String("to", "", "Filter messages addressed to this agent (includes 'all')")
-			limit := fs.Int("limit", 20, "Max recent messages")
-			_ = fs.Parse(args[2:])
-			msgs, err := comms.Read(comms.DefaultSwarmsDir(), *swarmID, *to, *limit)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "illuminate msg read error: %v\n", err)
-				os.Exit(1)
-			}
-			printJSON(msgs)
-		default:
-			fmt.Fprintf(os.Stderr, "unknown msg subcommand %q (expected send or read)\n", sub)
-			os.Exit(1)
-		}
 
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)

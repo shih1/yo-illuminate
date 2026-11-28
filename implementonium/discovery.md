@@ -1,11 +1,7 @@
-too ambgious. hyper optimize for agy for now. 
-
-
-
-# Discovery (`backend/internal/agents/{processes,transcripts}.go`)
+# Discovery — Hyper-Optimized for `agy` (`backend/internal/agents/{processes,transcripts,trace}.go`)
 
 ## Behavior & Invariants
-- **Strictly live `ps aux` CLI processes (Commandment 1):** `FindAgents()` runs `ps aux` + `lsof -d cwd` and returns only running CLI coding agents (`agy`, `claude`, `codex`, `aider`, `openhands`). If none are running, the live list is empty — never backfilled from closed transcripts.
+- **Strictly live `agy` processes (Commandment 1):** `FindAgents()` runs `ps aux` + `lsof -d cwd` and returns only running `agy` CLI sessions (multi-harness parsers removed to keep discovery lean and exact). If none are running, the live list is empty — never backfilled from closed transcripts.
 - **2-pass PID-to-transcript matching:** Matches exact `repo` from CWD first, then assigns remaining unclaimed transcripts by agent kind.
 - **Transcript parsing:** Tails on-disk JSONL transcripts with `(filePath, mtimeMs, size)` caching.
 - **Live PIDs vs. Historical Conversations:** Live `AGENTS (PS)` strictly reflects running PIDs. Old/closed conversations on disk remain separately browsable so the user can go back in time and inspect what each conversation completed without polluting the live process list.

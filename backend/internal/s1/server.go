@@ -12,8 +12,7 @@ import (
 )
 
 var (
-	psRowRe   = regexp.MustCompile(`^(\S+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$`)
-	aiderPyRe = regexp.MustCompile(`\bpython[\d.]*\s+.*\baider\b`)
+	psRowRe = regexp.MustCompile(`^(\S+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$`)
 )
 
 func ParsePsAux(stdout string) []types.ProcessInfo {
@@ -91,32 +90,13 @@ func ClassifyProcess(row types.ProcessInfo) *types.ProcessInfo {
 	out := row
 	out.Bin = bin
 
+	// Hyper-optimized for agy CLI sessions only.
 	if bin == "agy" {
 		if strings.Contains(cmdLower, "remote-control") || strings.Contains(cmdLower, "mic-serve") {
 			return nil
 		}
 		out.Category = "cli_agent"
 		out.Kind = "AGY"
-		return &out
-	}
-	if bin == "claude" && !strings.Contains(cmdLower, "claude.app") {
-		out.Category = "cli_agent"
-		out.Kind = "Claude"
-		return &out
-	}
-	if bin == "codex" {
-		out.Category = "cli_agent"
-		out.Kind = "Codex"
-		return &out
-	}
-	if bin == "aider" || aiderPyRe.MatchString(cmdLower) {
-		out.Category = "cli_agent"
-		out.Kind = "Aider"
-		return &out
-	}
-	if strings.Contains(cmdLower, "openhands") {
-		out.Category = "cli_agent"
-		out.Kind = "OpenHands"
 		return &out
 	}
 

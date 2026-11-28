@@ -43,6 +43,7 @@ func TestBuildSystemOneStateIncludesCompressedWholeContext(t *testing.T) {
 		TurnDigest:            []string{"T1: [read probes.go] -> Audited 8-probe bank", "T2: [edit transcripts.go] -> Added full context compression"},
 		RecentTrace:           []string{`edit_file: "edit transcripts.go"`, `run_command: "npm run check"`},
 		LatestAssistantNote:   "All checks passed.",
+		LastTurnWroteFiles:    true,
 		LastTurnContextTokens: 48200,
 		LastCacheHitRate:      &rate,
 	}
@@ -63,6 +64,15 @@ func TestBuildSystemOneStateIncludesCompressedWholeContext(t *testing.T) {
 	}
 	if strings.Contains(state, "All checks passed.") {
 		t.Fatalf("expected post-edit LatestAssistantNote to be omitted, got:\n%s", state)
+	}
+
+	// When the latest turn did NOT edit files (e.g., /pray Pre-Flight Spec or confirmation),
+	// Agent Response must be included even if earlier turns edited files.
+	parsed.LastTurnWroteFiles = false
+	parsed.LatestAssistantNote = "Yes — Pre-Flight Spec locked. Status: Ready for /godspeed."
+	stateWithPlan := buildSystemOneState("Gemini", "yo-illuminate", parsed)
+	if !strings.Contains(stateWithPlan, "Agent Response:") || !strings.Contains(stateWithPlan, "Ready for /godspeed") {
+		t.Fatalf("expected non-edit Agent Response to be preserved, got:\n%s", stateWithPlan)
 	}
 }
 

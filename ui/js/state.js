@@ -19,13 +19,21 @@
       agents: [],
       completedTasks: [],
       conversations: [],
-      swarmMessages: [],
       liveCount: 0,
       s1Server: null,
     },
     selection: { type: 'view', id: 'preset:all' },
     selectedConversationId: null,
     expandedPlans: new Map(),
+    trace: {
+      open: false,
+      loading: false,
+      key: null,
+      query: null,
+      data: null,
+      turnIdx: 0,
+      error: null,
+    },
   };
 
   function esc(str) {

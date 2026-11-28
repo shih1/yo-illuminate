@@ -16,6 +16,12 @@
     if (!force && sig === lastSidebarSig) return;
     lastSidebarSig = sig;
 
+    const anyReady = agents.some((a) => a.ctaReady);
+    const sidebarEl = els.agentList && els.agentList.closest('.sidebar');
+    if (sidebarEl) {
+      sidebarEl.classList.toggle('sidebar-cta-ready', anyReady);
+    }
+
     els.viewList.innerHTML = PRESET_VIEWS.map((p) => {
       const isSelected = state.selection.type === 'view' && state.selection.id === p.id;
       const count = p.id === 'preset:completed' ? completedCount : agents.length;

@@ -174,9 +174,10 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		parts = append(parts, "Recent Actions:\n- "+strings.Join(trace, "\n- "))
 	}
 
-	// 3. Latest Agent Note (only pre-edit so post-edit prose cannot inflate S1)
-	if parsed.LatestAssistantNote != "" && len(parsed.UniqueFilesWritten) == 0 {
-		parts = append(parts, "Agent Plan:\n"+CompressPrompt(parsed.LatestAssistantNote, 300))
+	// 3. Latest Agent Response / Plan (included whenever the latest turn didn't just edit files
+	// so Clef-Flash sees answers and /pray Pre-Flight Specs in multi-task sessions too)
+	if parsed.LatestAssistantNote != "" && !parsed.LastTurnWroteFiles {
+		parts = append(parts, "Agent Response:\n"+CompressPrompt(parsed.LatestAssistantNote, 650))
 	}
 
 	cacheStr := "n/a"
@@ -294,9 +295,6 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	}
 
 	repoFromFile := extractRepoFromPaths(parsed.SeenPaths)
-	if repoFromFile == "" && parsed.ClaudeCWD != "" {
-		repoFromFile = filepath.Base(parsed.ClaudeCWD)
-	}
 	repo := repoFromFile
 	if proc != nil && proc.RepoFromCWD != nil && *proc.RepoFromCWD != "" {
 		repo = *proc.RepoFromCWD
@@ -362,9 +360,6 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	var cwdFull *string
 	if proc != nil && proc.CWD != nil {
 		cwdFull = proc.CWD
-	} else if parsed.ClaudeCWD != "" {
-		c := parsed.ClaudeCWD
-		cwdFull = &c
 	}
 	curCmd := parsed.LatestCmd
 	if curCmd == "" {
@@ -512,4 +507,28 @@ func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
 		S1Server:  s1.GetQueueServerStatus(),
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+// FindTranscriptForPID resolves the live ProcessInfo and matched agy transcript path for a PID.
+func FindTranscriptForPID(pid int) (string, *types.ProcessInfo) {
+	disc := DiscoverAgents(ScoreOptions{SkipS1: true})
+	procs := FindAgents()
+	var matchedProc *types.ProcessInfo
+	for i := range procs {
+		if procs[i].PID == pid {
+			p := procs[i]
+			matchedProc = &p
+			break
+		}
+	}
+	for _, a := range disc.Agents {
+		if a.PID != nil && *a.PID == pid {
+			fp := ""
+			if a.FilePath != nil {
+				fp = *a.FilePath
+			}
+			return fp, matchedProc
+		}
+	}
+	return "", matchedProc
 }

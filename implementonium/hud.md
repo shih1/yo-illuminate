@@ -1,12 +1,10 @@
-// go ahead and steal braintrust's trace viewer and let me step through each turn but just locally. 
-
-
 # UI (`mac/main.swift`, `ui/`)
 
 ## Visual Inspiration
-Illuminate borrows from two familiar interfaces:
-1. **Modern Chat App Layout:** Left sidebar = list of agents/conversations. Right stage = split-screenable monitor.
-2. **Audio Voltage / VU Meter:** $P(\text{godspeed} \mid \text{context})$ is a **vertical meter** that gradually fills up over time as context and clarity accumulate — readable in peripheral vision like an audio level meter.
+Illuminate borrows from three familiar interfaces:
+1. **Modern Chat App Layout:** Left sidebar = list of live `agy` agents (turns green when `P >= 75%`). Right stage = split-screenable monitor.
+2. **Audio Voltage / VU Meter:** $P(\text{godspeed} \mid \text{context})$ is a **vertical 10-segment LED meter** that gradually fills up over time.
+3. **Local Braintrust-Style Trace Viewer:** Click **Trace** on any live `agy` card or completed conversation to step through each turn (`← Prev` / `Next →` or click any turn in the left rail) and inspect User Input, Tool Spans + outputs, token/cache chips, and Assistant Output — 100% locally from on-disk transcripts (`GET /api/trace?pid=<pid>|conversation=<id>`).
 
 ## Wireframes
 
