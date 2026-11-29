@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -394,19 +395,31 @@ func (s *Server) Handler() http.Handler {
 
 	if uiDir := resolveUIDir(); uiDir != "" {
 		mux.Handle("/", http.FileServer(http.Dir(uiDir)))
+	} else {
+		fmt.Fprintln(os.Stderr, "illuminate warning: ui/ directory not found; serving API only (set ILLUMINATE_UI_DIR to override)")
 	}
 
 	return mux
 }
 
 func resolveUIDir() string {
-	candidates := []string{"ui", "../ui"}
+	var candidates []string
+	if envDir := strings.TrimSpace(os.Getenv("ILLUMINATE_UI_DIR")); envDir != "" {
+		candidates = append(candidates, envDir)
+	}
+	candidates = append(candidates, "ui", "../ui")
 	if exe, err := os.Executable(); err == nil {
-		exeDir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(exeDir, "..", "..", "ui"),
-			filepath.Join(exeDir, "..", "ui"),
-		)
+		exePaths := []string{exe}
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != exe {
+			exePaths = append([]string{resolved}, exePaths...)
+		}
+		for _, p := range exePaths {
+			exeDir := filepath.Dir(p)
+			candidates = append(candidates,
+				filepath.Join(exeDir, "..", "..", "ui"),
+				filepath.Join(exeDir, "..", "ui"),
+			)
+		}
 	}
 	for _, c := range candidates {
 		if st, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !st.IsDir() {

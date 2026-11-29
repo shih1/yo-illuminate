@@ -1,14 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"yo-illuminate/backend/internal/agents"
@@ -93,20 +97,41 @@ func main() {
 		watchStdin := fs.Bool("watch-stdin", false, "Exit automatically when stdin closes")
 		_ = fs.Parse(args[1:])
 
-		if *watchStdin {
-			go func() {
-				_, _ = io.Copy(io.Discard, os.Stdin)
-				os.Exit(0)
-			}()
+		ln, err := net.Listen("tcp", *addr)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate daemon error: %v\n", err)
+			os.Exit(1)
 		}
+
 		srv := daemon.NewServer()
 		httpSrv := &http.Server{
 			Addr:              *addr,
 			Handler:           srv.Handler(),
 			ReadHeaderTimeout: 5 * time.Second,
 		}
-		fmt.Fprintf(os.Stderr, "illuminate serving http://%s\n", *addr)
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+
+		shutdown := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = httpSrv.Shutdown(ctx)
+		}
+
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+		go func() {
+			<-sigCh
+			shutdown()
+		}()
+
+		if *watchStdin {
+			go func() {
+				_, _ = io.Copy(io.Discard, os.Stdin)
+				shutdown()
+			}()
+		}
+
+		fmt.Fprintf(os.Stderr, "illuminate serving http://%s\n", ln.Addr().String())
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			fmt.Fprintf(os.Stderr, "illuminate daemon error: %v\n", err)
 			os.Exit(1)
 		}

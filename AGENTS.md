@@ -154,18 +154,21 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   3. **System 1** (`backend/internal/s1/`) — purge dead telemetry (`GetTelemetrySnapshot`, `PingSystemOne`, p95/ring buffer), multi-probe bank scaffolding, and unused `AddModel`/`RemoveModel`.
 - **Why:** Eliminates ~300 MB Chromium/Electron bloat and ~1,700 lines of dead code/scaffolding while keeping every live workflow intact under 5,000 prod LOC.
 
+### ADR-022: Unified Root `Makefile` Launch Point & Hardened Native Startup
+- **Decision:** Add a zero-dependency root `Makefile` (`make` / `make start`, `make serve`, `make build`, `make test`, `make s1`, `make install`, `make clean`) as the canonical entrypoint replacing `npm start`. Harden `illuminate serve` (`net.Listen` before ready log, graceful `SIGINT`/`SIGTERM` shutdown, symlink-safe `resolveUIDir()` with `ILLUMINATE_UI_DIR` override and missing-UI warning) and `mac/main.swift` (symlink-safe daemon lookup, short-timeout health probe, inline dark-mode HTML error screen in `WKWebView` when startup fails).
+- **Why:** Prevents stale-binary runs, silent blank windows, misleading port-conflict logs, and broken `ui/` resolution when `illuminate` is symlinked onto `PATH`.
+
 ---
 
 ## 4. Quick Verification Commands
 
 ```bash
 # Build Go daemon + native macOS WKWebView launcher
-go -C backend build -o bin/illuminate ./cmd/illuminate
-swiftc -O -framework Cocoa -framework WebKit mac/main.swift -o mac/illuminate-hud
+make build
 
 # Verify Go backend + tests + UI JS syntax + subsystem bloat
-go -C backend vet ./... && go -C backend test ./... && for f in ui/js/*.js; do node --check "$f" || exit 1; done && ./scripts/bloat.sh
+make test && make bloat
 
-# Launch native macOS HUD
-./mac/illuminate-hud
+# Launch native macOS HUD (auto-rebuilds if stale)
+make start
 ```
