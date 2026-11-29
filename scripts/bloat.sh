@@ -24,6 +24,7 @@ s_backend=$(loc \
   backend/cmd/illuminate/main.go \
   backend/internal/daemon/server.go \
   backend/internal/daemon/godspeed.go \
+  backend/internal/daemon/fin_hook.go \
   backend/internal/types/types.go \
   backend/internal/agents/processes.go \
   backend/internal/agents/transcripts.go \
@@ -41,6 +42,7 @@ s_s1=$(loc \
 s_tests=$(loc \
   backend/internal/agents/scorer_test.go \
   backend/internal/agents/transcripts_test.go \
+  backend/internal/daemon/fin_hook_test.go \
   backend/internal/s1/probes_test.go \
   backend/internal/tasks/store_test.go)
 

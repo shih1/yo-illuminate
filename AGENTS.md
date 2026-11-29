@@ -158,6 +158,13 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 - **Decision:** Add a zero-dependency root `Makefile` (`make` / `make start`, `make serve`, `make build`, `make test`, `make s1`, `make install`, `make clean`) as the canonical entrypoint replacing `npm start`. Harden `illuminate serve` (`net.Listen` before ready log, graceful `SIGINT`/`SIGTERM` shutdown, symlink-safe `resolveUIDir()` with `ILLUMINATE_UI_DIR` override and missing-UI warning) and `mac/main.swift` (symlink-safe daemon lookup, short-timeout health probe, inline dark-mode HTML error screen in `WKWebView` when startup fails).
 - **Why:** Prevents stale-binary runs, silent blank windows, misleading port-conflict logs, and broken `ui/` resolution when `illuminate` is symlinked onto `PATH`.
 
+### ADR-023: Packaged Antigravity Plugin (`.agents/plugins/illuminate/`) & `/fin` Callback Hook (`illuminate hook`)
+- **Decision:** Package `/pray`, `/godspeed`, and `/fin` together with `hooks.json` as a native Antigravity plugin at `.agents/plugins/illuminate/` (installed globally to `~/.gemini/config/plugins/illuminate` by `make install`). Implement `illuminate hook` (`backend/internal/daemon/fin_hook.go`) + `POST /api/agent/fin`:
+  - `illuminate complete --conversation <id>` writes `~/.illuminate/fin-pending/<id>`.
+  - `PreToolUse` hook denies further tool calls while `fin-pending` is armed, forcing the agent to print its wake-up report and stop.
+  - `Stop` hook clears `fin-pending`, marks the conversation `fin` in `~/.illuminate/godspeed-runs.json`, and POSTs the callback to `http://127.0.0.1:17171/api/agent/fin`.
+- **Why:** Turns `/fin` from advisory prompt prose into an enforced stop guard + deterministic HUD callback packaged directly with Illuminate.
+
 ---
 
 ## 4. Quick Verification Commands

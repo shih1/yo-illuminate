@@ -34,10 +34,10 @@ Run `make bloat` (or `./scripts/bloat.sh`) anytime to track LOC per subsystem.
 
 | # | Subsystem | Paths | LOC | Share | What Lives Here |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 2,217 | 37.3% | Native macOS `WKWebView` launcher (~90 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
-| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 2,888 | 48.5% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, transcript/trace parser, scorer, Godspeed runner, completed task log. |
-| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 846 | 14.2% | Single Godspeed prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, Clef-Flash process detection. |
-| — | **Total (prod)** | *+ 289 LOC Go tests* | **5,951** | **100%** | — |
+| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 2,217 | 35.9% | Native macOS `WKWebView` launcher (~90 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
+| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 3,105 | 50.3% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, transcript/trace parser, scorer, Godspeed runner, `/fin` hook callback, completed task log. |
+| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 846 | 13.7% | Single Godspeed prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, Clef-Flash process detection. |
+| — | **Total (prod)** | *+ 363 LOC Go tests* | **6,168** | **100%** | — |
 
 ---
 
@@ -59,7 +59,7 @@ make build
 # Verify Go backend + tests + UI JS syntax
 make test
 
-# Symlink illuminate & illuminate-hud into ~/.local/bin (works from any directory)
+# Install illuminate binaries (~/.local/bin) + agy plugin (pray/godspeed/fin skills + /fin Stop/PreToolUse hooks)
 make install
 
 # Monitor code bloat per subsystem

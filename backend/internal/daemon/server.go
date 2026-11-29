@@ -344,6 +344,29 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": run})
 	})
 
+	// Callback endpoint invoked by the /fin Stop hook when an agent finishes cleanly.
+	mux.HandleFunc("/api/agent/fin", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ConversationID string `json:"conversationId"`
+			CWD            string `json:"cwd"`
+			Reason         string `json:"reason"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.ConversationID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "conversationId is required"})
+			return
+		}
+		run := MarkConversationFin(req.ConversationID, req.CWD, req.Reason)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": run})
+	})
+
 	// Launch a new interactive agy agent seeded with the finished /godspeed + /fin context.
 	mux.HandleFunc("/api/agent/continue", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

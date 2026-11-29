@@ -1,10 +1,12 @@
 .DEFAULT_GOAL := start
 
-GO_BIN  := backend/bin/illuminate
-HUD_BIN := mac/illuminate-hud
-GO_SRCS := $(shell find backend -name '*.go' -not -name '*_test.go')
-PREFIX  ?= $(HOME)/.local
-ADDR    ?= 127.0.0.1:17171
+GO_BIN      := backend/bin/illuminate
+HUD_BIN     := mac/illuminate-hud
+PLUGIN_SRC  := .agents/plugins/illuminate
+PLUGIN_DEST := $(HOME)/.gemini/config/plugins/illuminate
+GO_SRCS     := $(shell find backend -name '*.go' -not -name '*_test.go')
+PREFIX      ?= $(HOME)/.local
+ADDR        ?= 127.0.0.1:17171
 
 .PHONY: start serve build test s1 bloat install uninstall clean help
 
@@ -55,15 +57,20 @@ s1: ## Start local Clef-Flash System-1 server (llama serve on :8080)
 bloat: ## Print LOC and % share per subsystem
 	./scripts/bloat.sh
 
-install: build ## Symlink illuminate and illuminate-hud into $(PREFIX)/bin
-	@mkdir -p $(PREFIX)/bin
+install: build ## Install illuminate binaries (~/.local/bin) and agy plugin (skills + /fin hook)
+	@mkdir -p "$(PREFIX)/bin" "$(dir $(PLUGIN_DEST))"
 	ln -sf "$(CURDIR)/$(GO_BIN)" "$(PREFIX)/bin/illuminate"
 	ln -sf "$(CURDIR)/$(HUD_BIN)" "$(PREFIX)/bin/illuminate-hud"
-	@echo "Installed to $(PREFIX)/bin/illuminate and $(PREFIX)/bin/illuminate-hud"
+	rm -rf "$(PLUGIN_DEST)"
+	ln -s "$(CURDIR)/$(PLUGIN_SRC)" "$(PLUGIN_DEST)"
+	rm -rf "$(HOME)/.gemini/config/skills/pray" "$(HOME)/.gemini/config/skills/godspeed" "$(HOME)/.gemini/config/skills/fin"
+	@echo "Installed binaries to $(PREFIX)/bin/illuminate{,-hud}"
+	@echo "Installed agy plugin (pray, godspeed, fin + Stop/PreToolUse hooks) to $(PLUGIN_DEST)"
 
-uninstall: ## Remove symlinks from $(PREFIX)/bin
+uninstall: ## Remove installed illuminate binaries and agy plugin symlinks
 	rm -f "$(PREFIX)/bin/illuminate" "$(PREFIX)/bin/illuminate-hud"
-	@echo "Removed illuminate symlinks from $(PREFIX)/bin"
+	rm -rf "$(PLUGIN_DEST)"
+	@echo "Removed illuminate binaries and agy plugin"
 
 clean: ## Remove compiled binaries
 	rm -rf backend/bin $(HUD_BIN)

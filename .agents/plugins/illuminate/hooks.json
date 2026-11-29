@@ -1,0 +1,23 @@
+{
+  "illuminate-fin": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v illuminate >/dev/null 2>&1 && exec illuminate hook || exec \"$HOME/.local/bin/illuminate\" hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "command -v illuminate >/dev/null 2>&1 && exec illuminate hook || exec \"$HOME/.local/bin/illuminate\" hook",
+        "timeout": 5
+      }
+    ]
+  }
+}

@@ -46,6 +46,7 @@ COMMANDS:
   procs       List detected live agy PIDs and CWDs
   complete    Record a completed task for an agent conversation (writes directly to disk)
   completed   List completed tasks [--conversation <id>]
+  hook        Handle Antigravity lifecycle hook JSON on stdin (PreToolUse / Stop)
   help        Show this help message
 
 FLAGS (serve):
@@ -176,7 +177,16 @@ func main() {
 			fmt.Fprintf(os.Stderr, "illuminate complete error: %v\n", err)
 			os.Exit(1)
 		}
+		if rec.Agent.ConversationID != "" {
+			daemon.MarkFinPending(rec.Agent.ConversationID, rec.ID)
+		}
 		printJSON(rec)
+
+	case "hook":
+		if err := daemon.HandleHook(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate hook error: %v\n", err)
+			os.Exit(1)
+		}
 
 	case "completed":
 		fs := flag.NewFlagSet("completed", flag.ExitOnError)
