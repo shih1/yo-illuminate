@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"yo-illuminate/backend/internal/agents"
 	"yo-illuminate/backend/internal/s1"
@@ -54,12 +55,80 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		S1ModelID:  activeAPIModel,
 	})
 
+	godspeedRuns := ListGodspeedRuns()
+
+	// Reconcile live agents with completed tasks / fin runs:
+	// if a conversation was completed at or after its latest user prompt, mark it COMPLETE (not READY).
+	latestDoneByConv := make(map[string]types.CompletedTask)
+	for _, t := range completedTasks {
+		cid := strings.TrimSpace(t.Agent.ConversationID)
+		if cid == "" {
+			continue
+		}
+		if _, exists := latestDoneByConv[cid]; !exists {
+			latestDoneByConv[cid] = t
+		}
+	}
+	latestFinByConv := make(map[string]types.GodspeedRun)
+	for _, r := range godspeedRuns {
+		if r.Status == "fin" && r.ConversationID != "" {
+			if _, exists := latestFinByConv[r.ConversationID]; !exists {
+				latestFinByConv[r.ConversationID] = r
+			}
+		}
+	}
+
+	for i := range disc.Agents {
+		ag := &disc.Agents[i]
+		if ag.ConversationID == "" {
+			continue
+		}
+		var doneMs int64
+		var doneAt, taskID, resURL, taskCWD string
+
+		if t, ok := latestDoneByConv[ag.ConversationID]; ok {
+			if ts, err := time.Parse(time.RFC3339, t.CompletedAt); err == nil {
+				doneMs = ts.UnixMilli()
+				doneAt = t.CompletedAt
+				taskID = t.ID
+				taskCWD = t.CWD
+			}
+		}
+		if r, ok := latestFinByConv[ag.ConversationID]; ok && r.FinishedAt != "" {
+			if ts, err := time.Parse(time.RFC3339, r.FinishedAt); err == nil && ts.UnixMilli() >= doneMs {
+				doneMs = ts.UnixMilli()
+				doneAt = r.FinishedAt
+				resURL = r.ResultURL
+				if taskCWD == "" {
+					taskCWD = r.CWD
+				}
+			}
+		}
+
+		if doneMs > 0 && (ag.LastUserPromptMs == 0 || doneMs+5000 >= ag.LastUserPromptMs) {
+			ag.IsCompleted = true
+			ag.CTAReady = false
+			ag.CompletedAt = doneAt
+			ag.CompletedTaskID = taskID
+			if resURL == "" {
+				cwd := taskCWD
+				if cwd == "" && ag.CWDFull != nil {
+					cwd = *ag.CWDFull
+				}
+				if u, _ := resolveResultURL(cwd); u != "" {
+					resURL = u
+				}
+			}
+			ag.ResultURL = resURL
+		}
+	}
+
 	return types.HudStatePayload{
 		OK:             true,
 		Agents:         disc.Agents,
 		CompletedTasks: completedTasks,
 		Conversations:  conversations,
-		GodspeedRuns:   ListGodspeedRuns(),
+		GodspeedRuns:   godspeedRuns,
 		LiveCount:      disc.LiveCount,
 		S1Server:       mergeS1Status(disc.S1Server, disc.S1Proc),
 		UpdatedAt:      disc.UpdatedAt,

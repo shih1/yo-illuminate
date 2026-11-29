@@ -11,12 +11,12 @@
     const sig = JSON.stringify({
       sel: state.selection,
       completedCount,
-      agents: agents.map((a) => [a.id, a.sidebarLabel, a.repo, a.pPercent, a.s1Status, a.ctaReady]),
+      agents: agents.map((a) => [a.id, a.sidebarLabel, a.repo, a.pPercent, a.s1Status, a.ctaReady, a.isCompleted]),
     });
     if (!force && sig === lastSidebarSig) return;
     lastSidebarSig = sig;
 
-    const anyReady = agents.some((a) => a.ctaReady);
+    const anyReady = agents.some((a) => a.ctaReady && !a.isCompleted);
     const sidebarEl = els.agentList && els.agentList.closest('.sidebar');
     if (sidebarEl) {
       sidebarEl.classList.toggle('sidebar-cta-ready', anyReady);
@@ -47,17 +47,23 @@
         .map((a) => {
           const isSelected = state.selection.type === 'agent' && state.selection.id === a.id;
           const hasScore = a.pPercent !== null && a.pPercent !== undefined;
-          const badgeText = hasScore ? `${a.pPercent}%` : a.s1Status === 'scoring' ? '…' : '—';
-          const badgeStyle = hasScore ? `style="color:${HUD.spectrumColor(a.pPercent)}"` : '';
-          const ctaCls = a.ctaReady ? 'cta-ready' : '';
+          const badgeText = a.isCompleted ? 'DONE' : hasScore ? `${a.pPercent}%` : a.s1Status === 'scoring' ? '…' : '—';
+          const badgeStyle = a.isCompleted
+            ? 'style="color:#0369a1;font-weight:700"'
+            : hasScore
+              ? `style="color:${HUD.spectrumColor(a.pPercent)}"`
+              : '';
+          const ctaCls = a.isCompleted ? 'is-completed' : a.ctaReady ? 'cta-ready' : '';
+          const subPrefix = a.isCompleted ? 'COMPLETE · ' : a.ctaReady ? 'READY · ' : '';
+          const dotCls = a.isCompleted ? 'done' : a.ctaReady ? 'cta' : a.isLive ? 'live' : '';
           return `
             <div class="side-item ${isSelected ? 'active' : ''} ${ctaCls}" data-agent-id="${esc(a.id)}">
               <div class="side-item-main">
                 <div class="side-item-top">
-                  <span class="status-dot ${a.ctaReady ? 'cta' : a.isLive ? 'live' : ''}"></span>
+                  <span class="status-dot ${dotCls}"></span>
                   <span class="side-title">${esc(a.sidebarLabel)}</span>
                 </div>
-                <span class="side-sub">${a.ctaReady ? 'READY · ' : ''}${esc(a.repo)}</span>
+                <span class="side-sub">${subPrefix}${esc(a.repo)}</span>
               </div>
               <span class="side-count" ${badgeStyle}>${badgeText}</span>
             </div>

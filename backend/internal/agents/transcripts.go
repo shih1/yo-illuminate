@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"yo-illuminate/backend/internal/s1"
 )
@@ -47,6 +48,7 @@ type ParsedTranscript struct {
 	LastCacheHitRate      *float64
 	LastStepIndex         int
 	LastStepType          string
+	LastUserPromptMs      int64
 }
 
 var (
@@ -428,6 +430,11 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 			flushTurn()
 			if c := CleanUserPrompt(strField(step, "content")); c != "" {
 				out.UserPrompts = append(out.UserPrompts, c)
+				if ts := strField(step, "created_at"); ts != "" {
+					if parsedTs, err := time.Parse(time.RFC3339, ts); err == nil {
+						out.LastUserPromptMs = parsedTs.UnixMilli()
+					}
+				}
 			}
 		}
 

@@ -400,6 +400,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
 		PPercent:         pPercent,
 		CTAReady:         ctaReady,
+		LastUserPromptMs: parsed.LastUserPromptMs,
 		Impulse:          res,
 		S1Status:         lookup.Status,
 		S1Error:          lookup.Error,

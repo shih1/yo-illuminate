@@ -509,6 +509,8 @@
         a.impliedObjective,
         a.pPercent,
         a.ctaReady,
+        a.isCompleted,
+        a.resultUrl,
         a.s1Status,
         a.contextTokens,
         a.metrics?.steps,
@@ -529,7 +531,7 @@
       return;
     }
 
-    const readyAgents = activeAgents.filter((a) => a.ctaReady);
+    const readyAgents = activeAgents.filter((a) => a.ctaReady && !a.isCompleted);
     const ctaBannerHtml =
       readyAgents.length > 0
         ? `<div class="cta-banner">
@@ -573,25 +575,37 @@
             : '';
 
         const activeRun = runs.find((r) => r.conversationId === a.conversationId && r.status === 'running');
-        const godspeedBtn = a.conversationId
-          ? activeRun
+        let actionBtns = '';
+        if (a.isCompleted) {
+          actionBtns = `
+            <button type="button" class="btn btn-primary" data-card-results="${esc(a.id)}">View Results</button>
+            <button type="button" class="btn btn-continue" data-card-continue="${esc(a.id)}">Continue</button>
+          `;
+        } else if (a.conversationId) {
+          actionBtns = activeRun
             ? `<button type="button" class="btn btn-godspeed running" disabled>Running /fin…</button>`
-            : `<button type="button" class="btn btn-godspeed ${a.ctaReady ? 'is-ready' : ''}" data-godspeed-agent="${esc(a.id)}" title="Launch /godspeed and apply /fin at the end">⚡ Godspeed</button>`
-          : '';
+            : `<button type="button" class="btn btn-godspeed ${a.ctaReady ? 'is-ready' : ''}" data-godspeed-agent="${esc(a.id)}" title="Launch /godspeed and apply /fin at the end">⚡ Godspeed</button>`;
+        }
+
+        const statusChip = a.isCompleted
+          ? '<span class="complete-chip">COMPLETE</span>'
+          : a.ctaReady
+            ? '<span class="cta-chip">READY</span>'
+            : '';
 
         return `
-          <article class="card ${a.ctaReady ? 'card-cta-ready' : ''}" data-pane-agent="${esc(a.id)}">
+          <article class="card ${a.isCompleted ? 'card-completed' : a.ctaReady ? 'card-cta-ready' : ''}" data-pane-agent="${esc(a.id)}">
             <div class="card-head">
               <div class="card-title-group">
                 <h1 class="card-title" title="${esc(a.header)}">${esc(a.header)}</h1>
-                ${a.ctaReady ? '<span class="cta-chip">READY</span>' : ''}
+                ${statusChip}
                 ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
               </div>
               <div class="card-score">
-                ${godspeedBtn}
+                ${actionBtns}
                 ${traceBtn}
                 ${deltaHtml}
-                <span class="card-pct" style="color:${scoreColor}">${pctText}</span>
+                <span class="card-pct" style="color:${a.isCompleted ? '#0369a1' : scoreColor}">${a.isCompleted ? 'DONE' : pctText}</span>
               </div>
             </div>
 
@@ -615,6 +629,26 @@
       btn.addEventListener('click', () => {
         const ag = activeAgents.find((x) => x.id === btn.dataset.godspeedAgent);
         if (ag) launchGodspeed(ag);
+      });
+    });
+    els.stage.querySelectorAll('[data-card-results]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ag = activeAgents.find((x) => x.id === btn.dataset.cardResults);
+        if (ag) openResultURL(ag.resultUrl, ag.conversationId);
+      });
+    });
+    els.stage.querySelectorAll('[data-card-continue]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ag = activeAgents.find((x) => x.id === btn.dataset.cardContinue);
+        if (ag) {
+          launchContinue({
+            conversationId: ag.conversationId || '',
+            repo: ag.repo || '',
+            cwd: ag.cwdFull || '',
+            summary: ag.summary || ag.impliedObjective || '',
+            resultUrl: ag.resultUrl || '',
+          });
+        }
       });
     });
     els.stage.querySelectorAll('[data-trace-pid]').forEach((btn) => {
