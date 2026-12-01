@@ -1,692 +1,412 @@
 (() => {
   const HUD = window.HUD;
-  const { els, state, esc, formatTokens } = HUD;
+  const {
+    els,
+    state,
+    esc,
+    formatTokens,
+    formatElapsed,
+    agentPhase,
+    unlockedTabsForPhase,
+    toggleHumanCheck,
+    buildTraceGroups,
+    renderPrayHtml,
+    renderGodspeedHtml,
+    renderFinHtml,
+    openResultUrl,
+  } = HUD;
+
+  const TAB_LABELS = {
+    trace: 'Trace',
+    telemetry: 'Telemetry',
+    pray: 'Pray',
+    godspeed: 'Godspeed',
+    fin: 'Fin',
+  };
 
   let lastStageSig = '';
+  let bound = false;
 
-  function fmtDateTime(iso) {
-    if (!iso) return '—';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso;
-    return `${d.toISOString().slice(0, 10)} ${d.toTimeString().slice(0, 5)}`;
-  }
-
-  function basename(p) {
-    if (!p) return '';
-    const parts = String(p).split(/[\\/]/);
-    return parts[parts.length - 1] || p;
-  }
-
-  function getActiveAgents() {
+  function getSelectedAgent() {
     const agents = state.latestPayload.agents || [];
-    if (state.selection.type === 'agent' && state.selection.id) {
-      const found = agents.find((a) => a.id === state.selection.id);
-      if (found) return [found];
+    if (agents.length === 0) return null;
+    if (state.selectedId) {
+      const found = agents.find((a) => a.id === state.selectedId);
+      if (found) return found;
     }
-    return agents;
+    return agents[0];
   }
 
-  async function openTrace(key, query) {
-    if (state.trace.open && state.trace.key === key && !state.trace.loading) {
-      state.trace.open = false;
+  function traceQueryForAgent(agent) {
+    if (!agent) return '';
+    if (agent.pid) return `pid=${encodeURIComponent(String(agent.pid))}`;
+    if (agent.conversationId) return `conversation=${encodeURIComponent(agent.conversationId)}`;
+    return '';
+  }
+
+  async function loadTraceForSelected(force = false) {
+    const agent = getSelectedAgent();
+    if (!agent) {
+      state.trace = {
+        agentId: null,
+        loading: false,
+        data: null,
+        error: null,
+        selectedSpanIdx: 0,
+        godspeedSpanIdx: 0,
+        lastFetchedAt: 0,
+      };
+      return;
+    }
+
+    const query = traceQueryForAgent(agent);
+    if (!query) {
+      state.trace = {
+        agentId: agent.id,
+        loading: false,
+        data: null,
+        error: 'no transcript yet',
+        selectedSpanIdx: 0,
+        godspeedSpanIdx: 0,
+        lastFetchedAt: Date.now(),
+      };
       renderStage(true);
       return;
     }
-    state.trace = {
-      open: true,
-      loading: true,
-      key,
-      query,
-      data: null,
-      turnIdx: 0,
-      error: null,
-    };
-    renderStage(true);
+
+    const sameAgent = state.trace.agentId === agent.id;
+    const age = Date.now() - (state.trace.lastFetchedAt || 0);
+    if (!force && sameAgent && (state.trace.loading || age < 3500)) {
+      return;
+    }
+
+    const targetAgentId = agent.id;
+    state.trace.agentId = targetAgentId;
+    if (!sameAgent) {
+      state.trace.loading = true;
+      state.trace.data = null;
+      state.trace.error = null;
+      state.trace.selectedSpanIdx = 0;
+      state.trace.godspeedSpanIdx = 0;
+      renderStage(true);
+    }
 
     try {
       const resp = await fetch(`/api/trace?${query}`);
       const res = await resp.json();
+      if (state.trace.agentId !== targetAgentId) return;
+      state.trace.loading = false;
+      state.trace.lastFetchedAt = Date.now();
       if (!res.ok) {
-        state.trace.loading = false;
-        state.trace.error = res.error || 'Failed to load trace';
+        state.trace.data = null;
+        state.trace.error = res.error || 'transcript not found';
       } else {
-        const turns = Array.isArray(res.turns) ? res.turns : [];
-        state.trace.loading = false;
         state.trace.data = res;
-        state.trace.turnIdx = Math.max(0, turns.length - 1);
+        state.trace.error = null;
       }
     } catch (err) {
+      if (state.trace.agentId !== targetAgentId) return;
       state.trace.loading = false;
+      state.trace.lastFetchedAt = Date.now();
       state.trace.error = err.message || String(err);
     }
     renderStage(true);
   }
 
-  function renderTraceViewer() {
+  // Estimate USD cost from trace turns (or blended context token fallback).
+  function computeTelemetry(agent) {
+    const tr = state.trace.agentId === agent.id ? state.trace.data : null;
+    const turns = Array.isArray(tr?.turns) ? tr.turns : [];
+
+    let totalInput = 0;
+    let totalCache = 0;
+    let totalOutput = 0;
+    turns.forEach((t) => {
+      totalInput += Number(t.inputTokens) || 0;
+      totalCache += Number(t.cacheReadTokens) || 0;
+      totalOutput += Number(t.outputTokens) || 0;
+    });
+
+    const traceTokens = totalInput + totalOutput;
+    const tokens = traceTokens > 0 ? traceTokens : Number(agent.contextTokens) || 0;
+
+    // Approximate blended cost: $3 / 1M uncached input, $0.30 / 1M cached read, $15 / 1M output.
+    let estUsd = 0;
+    if (traceTokens > 0) {
+      const uncachedIn = Math.max(0, totalInput - totalCache);
+      estUsd = (uncachedIn * 3.0 + totalCache * 0.3 + totalOutput * 15.0) / 1_000_000;
+    } else if (tokens > 0) {
+      estUsd = (tokens * 4.5) / 1_000_000;
+    }
+
+    return {
+      tokens: formatTokens(tokens),
+      elapsed: formatElapsed(agent.elapsed),
+      cost: `$${estUsd.toFixed(2)}`,
+    };
+  }
+
+  function renderTelemetryHtml(agent) {
+    const t = computeTelemetry(agent);
+    return `
+      <div class="hud-telemetry">
+        <div class="hud-telem-grid">
+          <div class="hud-telem-cell">
+            <span class="hud-telem-label">TOKENS</span>
+            <span class="hud-telem-val">${esc(t.tokens)}</span>
+          </div>
+          <div class="hud-telem-cell">
+            <span class="hud-telem-label">ELAPSED</span>
+            <span class="hud-telem-val">${esc(t.elapsed)}</span>
+          </div>
+          <div class="hud-telem-cell">
+            <span class="hud-telem-label">EST. COST</span>
+            <span class="hud-telem-val">${esc(t.cost)}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTraceHtml(agent) {
     const tr = state.trace;
-    if (!tr || !tr.open) return '';
-
-    if (tr.loading) {
-      return `<section class="trace-viewer"><div class="trace-viewer-head"><strong>LOCAL TRACE</strong><button type="button" class="btn" data-trace-close>Close</button></div><div class="empty-note">Loading local transcript trace…</div></section>`;
+    if (tr.loading && tr.agentId === agent.id) {
+      return '<div class="hud-empty">loading trace…</div>';
     }
-    if (tr.error || !tr.data) {
-      return `<section class="trace-viewer"><div class="trace-viewer-head"><strong>LOCAL TRACE</strong><button type="button" class="btn" data-trace-close>Close</button></div><div class="plan-error">${esc(tr.error || 'No trace data')}</div></section>`;
+    if (tr.error && tr.agentId === agent.id && !tr.data) {
+      return `<div class="hud-empty">${esc(tr.error.toLowerCase())}</div>`;
     }
 
-    const turns = Array.isArray(tr.data.turns) ? tr.data.turns : [];
+    const turns = Array.isArray(tr.data?.turns) ? tr.data.turns : [];
     if (turns.length === 0) {
-      return `<section class="trace-viewer"><div class="trace-viewer-head"><strong>LOCAL TRACE</strong><button type="button" class="btn" data-trace-close>Close</button></div><div class="empty-note">No turns recorded in this transcript yet.</div></section>`;
+      return '<div class="hud-empty">no turns recorded yet</div>';
     }
 
-    const idx = Math.max(0, Math.min(turns.length - 1, tr.turnIdx));
-    const cur = turns[idx];
-    const spans = Array.isArray(cur.toolSpans) ? cur.toolSpans : [];
+    const { flat, groups } = buildTraceGroups(turns);
+    const idx = Math.max(0, Math.min(flat.length - 1, tr.selectedSpanIdx || 0));
+    const cur = flat[idx];
 
-    const treeHtml = turns
-      .map((t, i) => {
-        const active = i === idx ? 'active' : '';
-        const errDot = t.errorCount > 0 ? '<span class="trace-err-dot" title="Contains errors"></span>' : '';
-        const preview = (t.userPrompt || '').replace(/\s+/g, ' ').slice(0, 42);
+    const railHtml = groups
+      .map((g) => {
+        const expandKey = `${agent.id}:${g.key}`;
+        const isCollapsed = !state.expandedPrompts.has(expandKey);
+        const hasChildren = g.children.length > 0;
+
+        const childrenHtml =
+          isCollapsed || !hasChildren
+            ? ''
+            : `<div class="hud-prompt-children">
+                ${g.children
+                  .map(({ span, idx: childIdx }) => {
+                    const kindCls = `kind-${span.kind.toLowerCase()}`;
+                    return `
+                      <button type="button" class="hud-span-row ${childIdx === idx ? 'active' : ''}" data-span-idx="${childIdx}">
+                        <div class="hud-span-top">
+                          <div class="hud-span-left">
+                            <span class="hud-span-kind ${kindCls}">${esc(span.kind)}</span>
+                            <span class="hud-span-title">${esc(span.title)}</span>
+                          </div>
+                        </div>
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>`;
+
         return `
-          <button type="button" class="trace-turn-btn ${active}" data-trace-turn="${i}">
-            <div class="trace-turn-top">
-              <span class="trace-turn-num">T${t.turnIndex}</span>
-              ${errDot}
-              <span class="trace-span-count">${(t.toolSpans || []).length} spans</span>
-            </div>
-            <div class="trace-turn-preview">${esc(preview || '—')}</div>
-          </button>
-        `;
-      })
-      .join('');
-
-    const spansHtml =
-      spans.length === 0
-        ? '<div class="trace-muted">No tool spans in this turn.</div>'
-        : spans
-            .map(
-              (sp) => `
-                <div class="trace-span-card ${sp.status === 'ERROR' ? 'is-err' : ''}">
-                  <div class="trace-span-head">
-                    <span class="trace-span-name">${esc(sp.name)}</span>
-                    <span class="trace-span-sum">${esc(sp.summary || '')}</span>
-                    <span class="trace-span-status">${esc(sp.status || 'DONE')}</span>
+          <div class="hud-prompt-group">
+            <div class="hud-prompt-head">
+              <button type="button" class="hud-collapse-btn" data-collapse="${esc(expandKey)}" title="${isCollapsed ? 'Expand subtasks' : 'Collapse subtasks'}" ${hasChildren ? '' : 'disabled'}>
+                ${hasChildren ? (isCollapsed ? '▸' : '▾') : '·'}
+              </button>
+              <button type="button" class="hud-span-row ${g.head.idx === idx ? 'active' : ''}" data-span-idx="${g.head.idx}">
+                <div class="hud-span-top">
+                  <div class="hud-span-left">
+                    <span class="hud-span-title">${esc(g.head.span.title)}</span>
                   </div>
-                  ${sp.outputPreview ? `<pre class="trace-span-out">${esc(sp.outputPreview)}</pre>` : ''}
+                  <span class="hud-span-dur">${g.children.length}</span>
                 </div>
-              `
-            )
-            .join('');
-
-    return `
-      <section class="trace-viewer">
-        <div class="trace-viewer-head">
-          <div class="trace-viewer-title">
-            <strong>TRACE</strong>
-            <span class="repo-tag">${esc(tr.data.repo || 'agy')}</span>
-            <span class="time-tag">Turn ${idx + 1} / ${turns.length}</span>
+              </button>
+            </div>
+            ${childrenHtml}
           </div>
-          <div class="trace-viewer-controls">
-            <button type="button" class="btn" data-trace-prev ${idx <= 0 ? 'disabled' : ''}>← Prev</button>
-            <button type="button" class="btn" data-trace-next ${idx >= turns.length - 1 ? 'disabled' : ''}>Next →</button>
-            <button type="button" class="btn" data-trace-refresh>Refresh</button>
-            <button type="button" class="btn" data-trace-close>Close</button>
-          </div>
-        </div>
-        <div class="trace-viewer-body">
-          <aside class="trace-rail">${treeHtml}</aside>
-          <div class="trace-detail">
-            <div class="trace-meta-chips">
-              ${cur.model ? `<span class="verify-chip">${esc(cur.model)}</span>` : ''}
-              <span class="verify-chip">in ${formatTokens(cur.inputTokens || 0)}</span>
-              <span class="verify-chip">cache ${formatTokens(cur.cacheReadTokens || 0)}</span>
-              <span class="verify-chip">out ${formatTokens(cur.outputTokens || 0)}</span>
-              ${cur.timestamp ? `<span class="time-tag">${esc(fmtDateTime(cur.timestamp))}</span>` : ''}
-            </div>
-            <div class="trace-section">
-              <div class="trace-label">USER INPUT</div>
-              <pre class="trace-pre">${esc(cur.userPrompt || '')}</pre>
-            </div>
-            <div class="trace-section">
-              <div class="trace-label">TOOL SPANS (${spans.length})</div>
-              <div class="trace-spans">${spansHtml}</div>
-            </div>
-            ${
-              cur.assistantOutput
-                ? `<div class="trace-section">
-                     <div class="trace-label">ASSISTANT OUTPUT</div>
-                     <pre class="trace-pre">${esc(cur.assistantOutput)}</pre>
-                   </div>`
-                : ''
-            }
-          </div>
-        </div>
-      </section>
-    `;
-  }
-
-  function bindTraceViewerEvents() {
-    const prevBtn = els.stage.querySelector('[data-trace-prev]');
-    const nextBtn = els.stage.querySelector('[data-trace-next]');
-    const closeBtn = els.stage.querySelector('[data-trace-close]');
-    const refreshBtn = els.stage.querySelector('[data-trace-refresh]');
-
-    if (prevBtn) {
-      prevBtn.addEventListener('click', () => {
-        state.trace.turnIdx = Math.max(0, state.trace.turnIdx - 1);
-        renderStage(true);
-      });
-    }
-    if (nextBtn) {
-      nextBtn.addEventListener('click', () => {
-        const maxIdx = Math.max(0, (state.trace.data?.turns?.length || 1) - 1);
-        state.trace.turnIdx = Math.min(maxIdx, state.trace.turnIdx + 1);
-        renderStage(true);
-      });
-    }
-    if (closeBtn) {
-      closeBtn.addEventListener('click', () => {
-        state.trace.open = false;
-        renderStage(true);
-      });
-    }
-    if (refreshBtn && state.trace.query) {
-      refreshBtn.addEventListener('click', () => {
-        const { key, query } = state.trace;
-        state.trace.open = false;
-        openTrace(key, query);
-      });
-    }
-    els.stage.querySelectorAll('[data-trace-turn]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.trace.turnIdx = Number(btn.dataset.traceTurn) || 0;
-        renderStage(true);
-      });
-    });
-  }
-
-  async function toggleTaskPlan(taskId) {
-    const existing = state.expandedPlans.get(taskId);
-    if (existing?.open) {
-      state.expandedPlans.set(taskId, { ...existing, open: false });
-      renderStage(true);
-      return;
-    }
-    if (existing && existing.ok && existing.content !== undefined) {
-      state.expandedPlans.set(taskId, { ...existing, open: true });
-      renderStage(true);
-      return;
-    }
-
-    state.expandedPlans.set(taskId, { open: true, loading: true });
-    renderStage(true);
-
-    try {
-      const resp = await fetch(`/api/tasks/plan?id=${encodeURIComponent(String(taskId || ''))}`);
-      const res = await resp.json();
-      state.expandedPlans.set(taskId, { ...res, open: true, loading: false });
-    } catch (err) {
-      state.expandedPlans.set(taskId, {
-        open: true,
-        loading: false,
-        ok: false,
-        error: err.message || String(err),
-      });
-    }
-    renderStage(true);
-  }
-
-  function renderCompletedStage(force = false) {
-    const allTasks = state.latestPayload.completedTasks || [];
-    const convs = state.latestPayload.conversations || [];
-    const selConv = state.selectedConversationId;
-    const tasks = selConv
-      ? allTasks.filter((t) => (t.agent?.conversationId || (t.repo ? `repo:${t.repo}` : 'unassigned')) === selConv)
-      : allTasks;
-
-    const sig = JSON.stringify({
-      view: 'preset:completed',
-      selConv,
-      convCount: convs.length,
-      trace: [state.trace.open, state.trace.loading, state.trace.key, state.trace.turnIdx, state.trace.error],
-      tasks: tasks.map((t) => [t.id, t.completedAt, t.title, t.git?.shortSha, t.plan?.path]),
-      plans: tasks.map((t) => {
-        const p = state.expandedPlans.get(t.id);
-        return p ? [t.id, p.open, p.loading, p.ok, p.error || '', p.content?.length || 0] : [t.id, false];
-      }),
-    });
-    if (!force && sig === lastStageSig) return;
-    lastStageSig = sig;
-
-    if (allTasks.length === 0) {
-      els.stage.innerHTML =
-        '<div class="empty-note">No completed tasks logged yet. Run <code>illuminate complete --title "..." --summary "..."</code>.</div>';
-      return;
-    }
-
-    const convPills = [
-      `<button type="button" class="conv-pill ${!selConv ? 'active' : ''}" data-conv-id="">All (${allTasks.length})</button>`,
-      ...convs.map((c) => {
-        const label = c.conversationId.startsWith('repo:')
-          ? c.conversationId.slice(5)
-          : `${c.agentKind || 'agy'} #${c.conversationId.slice(0, 8)}`;
-        const active = selConv === c.conversationId ? 'active' : '';
-        return `<button type="button" class="conv-pill ${active}" data-conv-id="${esc(c.conversationId)}" title="${esc(c.conversationId)}">${esc(label)} (${(c.tasks || []).length})</button>`;
-      }),
-    ].join('');
-
-    const cardsHtml = tasks
-      .map((t) => {
-        const planState = state.expandedPlans.get(t.id);
-        const isOpen = Boolean(planState?.open);
-        const planLabel = t.plan?.title || basename(t.plan?.path) || '—';
-        const convId = t.agent?.conversationId || '';
-        const convShort = convId ? convId.slice(0, 8) : '';
-        const sessionLabel = [t.agent?.kind, convShort ? `#${convShort}` : ''].filter(Boolean).join(' ');
-
-        const git = t.git || {};
-        const diffStat =
-          git.filesChanged || git.insertions || git.deletions
-            ? ` ${git.filesChanged || 0}f +${git.insertions || 0}/-${git.deletions || 0}`
-            : '';
-        const commitLabel = git.shortSha ? `${git.shortSha}${diffStat}` : '—';
-
-        const verif = Array.isArray(t.verification) ? t.verification : [];
-        const verifHtml = verif.map((v) => `<span class="verify-chip">${esc(v)}</span>`).join('');
-
-        let planDrawerHtml = '';
-        if (isOpen) {
-          if (planState.loading) {
-            planDrawerHtml = '<div class="plan-drawer"><div class="plan-meta">Loading plan…</div></div>';
-          } else if (!planState.ok) {
-            planDrawerHtml = `<div class="plan-drawer"><div class="plan-error">${esc(planState.error || 'Failed to load plan.')}</div></div>`;
-          } else {
-            planDrawerHtml = `
-              <div class="plan-drawer">
-                <div class="plan-meta">${esc(planState.path || t.plan?.path || '')}</div>
-                <pre class="plan-markdown">${esc(planState.content || '')}</pre>
-              </div>
-            `;
-          }
-        }
-
-        return `
-          <article class="card" data-task-id="${esc(t.id)}">
-            <div class="card-head">
-              <div class="card-title-group">
-                <h2 class="card-title" title="${esc(t.title)}">${esc(t.title)}</h2>
-              </div>
-              <div class="completed-meta">
-                ${t.repo ? `<span class="repo-tag">${esc(t.repo)}</span>` : ''}
-                <span class="time-tag">${esc(fmtDateTime(t.completedAt))}</span>
-                ${convId ? `<button class="btn" type="button" data-trace-conv="${esc(convId)}">Trace</button>` : ''}
-                ${convId ? `<button class="btn btn-continue" type="button" data-continue-task="${esc(t.id)}">Continue</button>` : ''}
-                <button class="btn" type="button" data-plan-task="${esc(t.id)}">
-                  ${isOpen ? 'Hide Plan' : 'Plan'}
-                </button>
-              </div>
-            </div>
-            ${t.summary ? `<p class="completed-summary">${esc(t.summary)}</p>` : ''}
-            <div class="trace-row">
-              <span class="trace-item" title="${esc(t.plan?.path || '')}">plan <strong>${esc(planLabel)}</strong></span>
-              <span class="trace-item" title="${esc(git.commit || '')}">commit <strong>${esc(commitLabel)}</strong></span>
-              ${sessionLabel ? `<span class="trace-item" title="${esc(t.agent?.transcriptPath || '')}">session <strong>${esc(sessionLabel)}</strong></span>` : ''}
-              ${verifHtml}
-            </div>
-            ${planDrawerHtml}
-          </article>
         `;
       })
       .join('');
 
-    els.stage.innerHTML = `<div class="conv-bar">${convPills}</div>${renderTraceViewer()}<div class="card-list">${cardsHtml}</div>`;
-
-    els.stage.querySelectorAll('[data-conv-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.selectedConversationId = btn.dataset.convId || null;
-        renderCompletedStage(true);
-      });
-    });
-
-    els.stage.querySelectorAll('[data-plan-task]').forEach((btn) => {
-      btn.addEventListener('click', () => toggleTaskPlan(btn.dataset.planTask));
-    });
-
-    els.stage.querySelectorAll('[data-trace-conv]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cid = btn.dataset.traceConv;
-        openTrace(`conv:${cid}`, `conversation=${encodeURIComponent(cid)}`);
-      });
-    });
-    els.stage.querySelectorAll('[data-continue-task]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const t = tasks.find((x) => x.id === btn.dataset.continueTask);
-        if (t) {
-          launchContinue({
-            conversationId: t.agent?.conversationId || '',
-            repo: t.repo || '',
-            cwd: t.cwd || '',
-            summary: t.summary || t.title || '',
-            resultUrl: '',
-          });
-        }
-      });
-    });
-    bindTraceViewerEvents();
-  }
-
-  async function launchGodspeed(agent) {
-    if (!agent || !agent.conversationId) return;
-    try {
-      const resp = await fetch('/api/agent/godspeed', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          pid: agent.pid || 0,
-          conversationId: agent.conversationId,
-          repo: agent.repo || '',
-          cwd: agent.cwdFull || '',
-        }),
-      });
-      const res = await resp.json();
-      if (res.ok && res.run) {
-        state.latestPayload.godspeedRuns = [res.run, ...(state.latestPayload.godspeedRuns || [])];
-        renderStage(true);
-      }
-    } catch {
-      // ignore transient error
-    }
-  }
-
-  async function launchContinue(payload) {
-    try {
-      await fetch('/api/agent/continue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      // ignore transient error
-    }
-  }
-
-  async function openResultURL(url, fallbackConvId) {
-    if (url) {
-      try {
-        await fetch('/api/open-url', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url }),
-        });
-        return;
-      } catch {
-        // fall through to local trace viewer
-      }
-    }
-    if (fallbackConvId) {
-      openTrace(`conv:${fallbackConvId}`, `conversation=${encodeURIComponent(fallbackConvId)}`);
-    }
-  }
-
-  function renderFinRunsStrip() {
-    const runs = (state.latestPayload.godspeedRuns || []).slice(0, 4);
-    if (runs.length === 0) return '';
     return `
-      <section class="fin-strip">
-        ${runs
-          .map((r) => {
-            const isFin = r.status === 'fin';
-            const isRunning = r.status === 'running';
-            const badge = isFin ? 'FIN' : isRunning ? 'GODSPEED → /fin…' : 'ERROR';
-            const cls = isFin ? 'is-fin' : isRunning ? 'is-running' : 'is-err';
-            const actions = isFin
-              ? `
-                <div class="fin-actions">
-                  <button type="button" class="btn btn-primary" data-fin-results="${esc(r.id)}">View Results</button>
-                  <button type="button" class="btn btn-continue" data-fin-continue="${esc(r.id)}">Continue</button>
-                </div>
-              `
-              : '';
-            return `
-              <div class="fin-row ${cls}">
-                <div class="fin-info">
-                  <span class="fin-badge ${cls}">${badge}</span>
-                  <strong>${esc(r.repo || 'agy')}</strong>
-                  <span class="time-tag">#${esc((r.conversationId || '').slice(0, 8))}</span>
-                  ${r.error ? `<span class="plan-error">${esc(r.error)}</span>` : ''}
-                </div>
-                ${actions}
-              </div>
-            `;
-          })
-          .join('')}
-      </section>
+      <div class="hud-trace-body">
+        <div class="hud-trace-rail">${railHtml}</div>
+        <div class="hud-trace-pane">
+          <div>
+            <div class="hud-section-label">${cur.kind === 'USER' ? 'user input' : esc(cur.name)}</div>
+            <pre class="hud-pre">${esc(cur.input)}</pre>
+          </div>
+          <div>
+            <div class="hud-section-label">output</div>
+            <pre class="hud-pre">${esc(cur.output)}</pre>
+          </div>
+        </div>
+      </div>
     `;
   }
 
-  function bindFinStripEvents() {
-    const runs = state.latestPayload.godspeedRuns || [];
-    els.stage.querySelectorAll('[data-fin-results]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const r = runs.find((x) => x.id === btn.dataset.finResults);
-        if (r) openResultURL(r.resultUrl, r.conversationId);
-      });
-    });
-    els.stage.querySelectorAll('[data-fin-continue]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const r = runs.find((x) => x.id === btn.dataset.finContinue);
-        if (r) {
-          launchContinue({
-            conversationId: r.conversationId,
-            repo: r.repo,
-            cwd: r.cwd,
-            summary: r.summary,
-            resultUrl: r.resultUrl,
-          });
+  function bindStageEventsOnce() {
+    if (bound || !els.stage) return;
+    bound = true;
+
+    els.stage.addEventListener('click', (e) => {
+      const tabBtn = e.target.closest('[data-tab]');
+      if (tabBtn) {
+        state.activeTab = tabBtn.dataset.tab;
+        renderStage(true);
+        return;
+      }
+
+      const collapseBtn = e.target.closest('[data-collapse]');
+      if (collapseBtn && !collapseBtn.disabled) {
+        const key = collapseBtn.dataset.collapse;
+        if (state.expandedPrompts.has(key)) {
+          state.expandedPrompts.delete(key);
+        } else {
+          state.expandedPrompts.add(key);
         }
-      });
+        renderStage(true);
+        return;
+      }
+
+      const openBtn = e.target.closest('[data-open-url]');
+      if (openBtn) {
+        openResultUrl(openBtn.dataset.openUrl);
+        return;
+      }
+
+      const drawerBtn = e.target.closest('[data-drawer]');
+      if (drawerBtn) {
+        const key = drawerBtn.dataset.drawer;
+        if (state.expandedDrawers.has(key)) {
+          state.expandedDrawers.delete(key);
+        } else {
+          state.expandedDrawers.add(key);
+        }
+        renderStage(true);
+        return;
+      }
+
+      const humanChk = e.target.closest('[data-human-check]');
+      if (humanChk) {
+        toggleHumanCheck(humanChk.dataset.humanCheck);
+        renderStage(true);
+        return;
+      }
+
+      const jumpBtn = e.target.closest('[data-jump-span]');
+      if (jumpBtn) {
+        const spanIdx = Number(jumpBtn.dataset.jumpSpan) || 0;
+        const expandKey = jumpBtn.dataset.jumpExpand;
+        if (expandKey) state.expandedPrompts.add(expandKey);
+        state.trace.selectedSpanIdx = spanIdx;
+        state.activeTab = 'trace';
+        renderStage(true);
+        return;
+      }
+
+      const gsSpanBtn = e.target.closest('[data-gs-span-idx]');
+      if (gsSpanBtn) {
+        state.trace.godspeedSpanIdx = Number(gsSpanBtn.dataset.gsSpanIdx) || 0;
+        renderStage(true);
+        return;
+      }
+
+      const spanBtn = e.target.closest('[data-span-idx]');
+      if (spanBtn) {
+        state.trace.selectedSpanIdx = Number(spanBtn.dataset.spanIdx) || 0;
+        renderStage(true);
+      }
     });
   }
 
   function renderStage(force = false) {
-    if (state.selection.type === 'view' && state.selection.id === 'preset:completed') {
-      renderCompletedStage(force);
+    bindStageEventsOnce();
+    if (!els.stage) return;
+
+    const agent = getSelectedAgent();
+    if (!agent) {
+      const emptySig = 'empty';
+      if (!force && lastStageSig === emptySig) return;
+      lastStageSig = emptySig;
+      els.stage.innerHTML = '<div class="hud-detail"><div class="hud-empty">no live agents</div></div>';
       return;
     }
 
-    const activeAgents = getActiveAgents();
-    const runs = state.latestPayload.godspeedRuns || [];
+    const phase = agentPhase(agent);
+    const tabs = unlockedTabsForPhase(phase);
+    if (!tabs.includes(state.activeTab)) {
+      state.activeTab = phase === 'fin' ? 'fin' : 'trace';
+    }
+
+    const tr = state.trace;
+    const turns = Array.isArray(tr.data?.turns) ? tr.data.turns : [];
+    const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
+    const completedCount = (state.latestPayload.completedTasks || []).length;
     const sig = JSON.stringify({
-      sel: state.selection,
-      charts: [...state.expandedCharts].sort(),
-      runs: runs.slice(0, 4).map((r) => [r.id, r.status, r.resultUrl, r.error]),
-      trace: [state.trace.open, state.trace.loading, state.trace.key, state.trace.turnIdx, state.trace.error],
-      agents: activeAgents.map((a) => [
-        a.id,
-        a.header,
-        a.summary,
-        a.pwd,
-        a.currentCmd,
-        a.impliedObjective,
-        a.pPercent,
-        a.ctaReady,
-        a.isCompleted,
-        a.resultUrl,
-        a.s1Status,
-        a.contextTokens,
-        a.metrics?.steps,
-        a.metrics?.cacheHitPct,
-        a.metrics?.humanPhraseCount,
-        a.metrics?.filesTouched,
-        a.metrics?.errorCount,
-        a.impulse?.evaluatedAt,
-        a.history?.length,
-        a.history?.length ? a.history[a.history.length - 1].p : null,
-      ]),
+      agentId: agent.id,
+      phase,
+      tab: state.activeTab,
+      tabs,
+      contextTokens: agent.contextTokens,
+      elapsed: agent.elapsed,
+      completedTaskId: agent.completedTaskId || '',
+      completedAt: agent.completedAt || '',
+      resultUrl: agent.resultUrl || '',
+      completedCount,
+      loading: tr.loading,
+      error: tr.error,
+      selectedSpanIdx: tr.selectedSpanIdx,
+      godspeedSpanIdx: tr.godspeedSpanIdx,
+      expanded: Array.from(state.expandedPrompts),
+      drawers: Array.from(state.expandedDrawers),
+      humanChecks: Array.from(state.checkedHuman),
+      turnCount: turns.length,
+      lastTurnSpans: lastTurn ? (lastTurn.toolSpans || []).length : 0,
+      lastTurnOutLen: lastTurn ? (lastTurn.assistantOutput || '').length : 0,
     });
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
 
-    if (activeAgents.length === 0) {
-      els.stage.innerHTML = '<div class="empty-note">No live agy agents running.</div>';
-      return;
+    let panelBody = '';
+    if (state.activeTab === 'telemetry') {
+      panelBody = renderTelemetryHtml(agent);
+    } else if (state.activeTab === 'pray') {
+      panelBody = renderPrayHtml(agent);
+    } else if (state.activeTab === 'godspeed') {
+      panelBody = renderGodspeedHtml(agent);
+    } else if (state.activeTab === 'fin') {
+      panelBody = renderFinHtml(agent);
+    } else {
+      panelBody = renderTraceHtml(agent);
     }
 
-    const readyAgents = activeAgents.filter((a) => a.ctaReady && !a.isCompleted);
-    const ctaBannerHtml =
-      readyAgents.length > 0
-        ? `<div class="cta-banner">
-             <span class="cta-banner-dot"></span>
-             <strong>${readyAgents.length} ready for Godspeed</strong>
-             <span class="cta-banner-list">${esc(readyAgents.map((a) => a.repo).join(' · '))}</span>
-           </div>`
-        : '';
-
-    const gridCls = activeAgents.length > 1 ? 'card-list split-grid' : 'card-list';
-    const cardsHtml = activeAgents
-      .map((a) => {
-        const hasScore = a.pPercent !== null && a.pPercent !== undefined;
-        const scoreColor = hasScore ? HUD.spectrumColor(a.pPercent) : 'var(--ink-muted)';
-        const pctText = hasScore ? `${a.pPercent}%` : a.s1Status === 'scoring' ? '…' : '—';
-
-        const pts = Array.isArray(a.history) ? a.history : [];
-        let deltaHtml = '';
-        if (pts.length >= 2) {
-          const diff = pts[pts.length - 1].p - pts[pts.length - 2].p;
-          if (diff !== 0) {
-            const sign = diff > 0 ? '+' : '';
-            deltaHtml = `<span class="card-delta ${diff > 0 ? 'is-up' : 'is-down'}">${sign}${diff}%</span>`;
-          }
-        }
-
-        const primaryText = a.impliedObjective || a.summary || '';
-        const m = a.metrics || {};
-        const stats = [];
-        if (m.humanPhraseCount) stats.push(`phrases ${m.humanPhraseCount}`);
-        if (m.filesTouched) stats.push(`files ${m.filesTouched}`);
-        if (m.errorCount) stats.push(`errs ${m.errorCount}`);
-        if (a.contextTokens) stats.push(`ctx ${formatTokens(a.contextTokens)}`);
-        if (m.cacheHitPct !== null && m.cacheHitPct !== undefined) stats.push(`cache ${m.cacheHitPct}%`);
-        if (m.steps) stats.push(`step ${m.steps}`);
-        if (a.impulse?.latencyMs) stats.push(`s1 ${(a.impulse.latencyMs / 1000).toFixed(1)}s`);
-
-        const traceBtn =
-          a.pid !== null && a.pid !== undefined
-            ? `<button type="button" class="btn" data-trace-pid="${a.pid}">${state.trace.open && state.trace.key === `pid:${a.pid}` ? 'Hide Trace' : 'Trace'}</button>`
-            : '';
-
-        const activeRun = runs.find((r) => r.conversationId === a.conversationId && r.status === 'running');
-        let actionBtns = '';
-        if (a.isCompleted) {
-          actionBtns = `
-            <button type="button" class="btn btn-primary" data-card-results="${esc(a.id)}">View Results</button>
-            <button type="button" class="btn btn-continue" data-card-continue="${esc(a.id)}">Continue</button>
-          `;
-        } else if (a.conversationId) {
-          actionBtns = activeRun
-            ? `<button type="button" class="btn btn-godspeed running" disabled>Running /fin…</button>`
-            : `<button type="button" class="btn btn-godspeed ${a.ctaReady ? 'is-ready' : ''}" data-godspeed-agent="${esc(a.id)}" title="Launch /godspeed and apply /fin at the end">⚡ Godspeed</button>`;
-        }
-
-        const statusChip = a.isCompleted
-          ? '<span class="complete-chip">COMPLETE</span>'
-          : a.ctaReady
-            ? '<span class="cta-chip">READY</span>'
-            : '';
-
-        const showChart = state.expandedCharts.has(a.id);
-
-        return `
-          <article class="card ${a.isCompleted ? 'card-completed' : a.ctaReady ? 'card-cta-ready' : ''} ${showChart ? 'is-chart-open' : ''}" data-pane-agent="${esc(a.id)}">
-            <div class="card-main">
-              ${HUD.renderVUMeter(a, showChart)}
-              <div class="card-body">
-                <div class="card-head">
-                  <div class="card-title-group">
-                    <h1 class="card-title" title="${esc(a.header)}">${esc(a.header)}</h1>
-                    ${statusChip}
-                    ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
-                  </div>
-                  <div class="card-score">
-                    ${actionBtns}
-                    ${traceBtn}
-                    ${deltaHtml}
-                    <span class="card-pct" style="color:${a.isCompleted ? '#0369a1' : scoreColor}">${a.isCompleted ? 'DONE' : pctText}</span>
-                  </div>
-                </div>
-
-                ${primaryText ? `<div class="card-objective" title="${esc(primaryText)}">${esc(primaryText)}</div>` : ''}
-                ${a.currentCmd ? `<div class="card-cmd" title="${esc(a.currentCmd)}">$ ${esc(a.currentCmd)}</div>` : ''}
-                ${stats.length > 0 ? `<div class="card-footer"><span>${esc(stats.join(' · '))}</span></div>` : ''}
-              </div>
-            </div>
-
-            ${showChart ? `<div class="meter-chart">${HUD.renderConfidenceContextMonitor(a)}</div>` : ''}
-          </article>
-        `;
+    const tabsHtml = tabs
+      .map((t) => {
+        const isPhaseTab = t === 'pray' || t === 'godspeed' || t === 'fin';
+        const cls = `hud-tab ${isPhaseTab ? `hud-tab-phase tab-${t}` : ''} ${state.activeTab === t ? 'active' : ''}`;
+        return `<button type="button" class="${cls}" data-tab="${t}">${TAB_LABELS[t] || t}</button>`;
       })
       .join('');
 
-    els.stage.innerHTML = `${ctaBannerHtml}${renderFinRunsStrip()}<div class="${gridCls}">${cardsHtml}</div>${renderTraceViewer()}`;
-
-    els.stage.querySelectorAll('[data-godspeed-agent]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ag = activeAgents.find((x) => x.id === btn.dataset.godspeedAgent);
-        if (ag) launchGodspeed(ag);
-      });
-    });
-    els.stage.querySelectorAll('[data-card-results]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ag = activeAgents.find((x) => x.id === btn.dataset.cardResults);
-        if (ag) openResultURL(ag.resultUrl, ag.conversationId);
-      });
-    });
-    els.stage.querySelectorAll('[data-card-continue]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ag = activeAgents.find((x) => x.id === btn.dataset.cardContinue);
-        if (ag) {
-          launchContinue({
-            conversationId: ag.conversationId || '',
-            repo: ag.repo || '',
-            cwd: ag.cwdFull || '',
-            summary: ag.summary || ag.impliedObjective || '',
-            resultUrl: ag.resultUrl || '',
-          });
-        }
-      });
-    });
-    els.stage.querySelectorAll('[data-trace-pid]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pid = btn.dataset.tracePid;
-        openTrace(`pid:${pid}`, `pid=${encodeURIComponent(pid)}`);
-      });
-    });
-    els.stage.querySelectorAll('[data-pane-agent]').forEach((cardEl) => {
-      cardEl.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        const id = cardEl.dataset.paneAgent;
-        if (!id) return;
-        if (state.expandedCharts.has(id)) {
-          state.expandedCharts.delete(id);
-        } else {
-          state.expandedCharts.add(id);
-        }
-        renderStage(true);
-      });
-    });
-    els.stage.querySelectorAll('[data-chart-close]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.chartClose;
-        if (id && state.expandedCharts.has(id)) {
-          state.expandedCharts.delete(id);
-          renderStage(true);
-        }
-      });
-    });
-    bindFinStripEvents();
-    bindTraceViewerEvents();
+    els.stage.innerHTML = `
+      <div class="hud-detail">
+        <div class="hud-detail-head">
+          <div class="hud-detail-tabs">
+            ${tabsHtml}
+          </div>
+        </div>
+        ${panelBody}
+      </div>
+    `;
   }
 
+  HUD.loadTraceForSelected = loadTraceForSelected;
   HUD.renderStage = renderStage;
 })();

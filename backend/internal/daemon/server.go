@@ -320,6 +320,33 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, trace)
 	})
 
+	// Focus the terminal tab / editor hosting a live agent (right-click deeplink in HUD).
+	mux.HandleFunc("/api/agent/focus", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			PID int    `json:"pid"`
+			TTY string `json:"tty"`
+			CWD string `json:"cwd"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if req.PID <= 0 && strings.TrimSpace(req.TTY) == "" && strings.TrimSpace(req.CWD) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "pid, tty, or cwd is required"})
+			return
+		}
+		via, err := FocusAgent(req.PID, req.TTY, req.CWD)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "via": via})
+	})
+
 	// Launch /godspeed -> /fin for an active agy conversation.
 	mux.HandleFunc("/api/agent/godspeed", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

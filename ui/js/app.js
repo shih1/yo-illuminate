@@ -2,39 +2,70 @@
   const HUD = window.HUD;
   const { els, state } = HUD;
 
-  function renderS1Badge() {
-    const srv = state.latestPayload.s1Server;
-    if (!els.s1StatusBadge || !els.s1StatusText || !srv) return;
-    const st = srv.status || 'offline';
-    els.s1StatusBadge.className = `s1-badge ${st}`;
-
-    if (st === 'scoring') {
-      els.s1StatusText.textContent = `Clef-Flash · probing (${srv.queueDepth || 1})`;
-    } else if (st === 'online') {
-      const ms = srv.lastLatencyMs ? ` ${(srv.lastLatencyMs / 1000).toFixed(1)}s` : '';
-      els.s1StatusText.textContent = `Clef-Flash · online${ms}`;
-    } else {
-      els.s1StatusText.textContent = `Clef-Flash · ${st}`;
+  function applyTheme() {
+    const theme = state.theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.hudTheme = theme;
+    if (els.hudRoot) els.hudRoot.dataset.hudTheme = theme;
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.textContent = theme === 'dark' ? '☀ Light' : '☾ Dark';
     }
-    els.s1StatusBadge.title = srv.lastError ? `S1 error: ${srv.lastError}` : srv.endpoint || '';
+    try {
+      window.localStorage.setItem('illuminate.hud.theme', theme);
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  function reconcileSelection() {
+    const agents = state.latestPayload.agents || [];
+    if (agents.length === 0) {
+      state.selectedId = null;
+      return;
+    }
+    const exists = state.selectedId && agents.some((a) => a.id === state.selectedId);
+    if (!exists) {
+      state.selectedId = agents[0].id;
+      state.trace.selectedSpanIdx = 0;
+      state.trace.godspeedSpanIdx = 0;
+    }
   }
 
   function renderAll(force = false) {
-    renderS1Badge();
+    reconcileSelection();
     HUD.renderSidebar(force);
     HUD.renderStage(force);
   }
 
   function handlePayload(payload) {
     if (!payload || !payload.ok) return;
+    const prevSelected = state.selectedId;
     state.latestPayload = payload;
+    reconcileSelection();
     renderAll(false);
+    HUD.loadTraceForSelected(state.selectedId !== prevSelected);
   }
+
+  if (els.themeToggleBtn) {
+    els.themeToggleBtn.addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      applyTheme();
+      HUD.renderSidebar(true);
+    });
+  }
+
+  // Clicking anywhere outside a VU meter dismisses any peeked % pill.
+  document.addEventListener('click', (e) => {
+    if (state.peekedId && !e.target.closest('[data-vu]')) {
+      state.peekedId = null;
+      HUD.renderSidebar(true);
+    }
+  });
 
   HUD.renderAll = renderAll;
 
-  let polling = false;
+  applyTheme();
 
+  let polling = false;
   async function fetchState() {
     if (polling) return;
     polling = true;

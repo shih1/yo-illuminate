@@ -2,41 +2,81 @@
   const byId = (id) => document.getElementById(id);
 
   const els = {
-    s1StatusBadge: byId('s1StatusBadge'),
-    s1StatusText: byId('s1StatusText'),
+    hudRoot: byId('hudRoot'),
+    themeToggleBtn: byId('themeToggleBtn'),
     agentList: byId('agentList'),
-    viewList: byId('viewList'),
     stage: byId('stage'),
+    focusToast: byId('focusToast'),
   };
 
-  const PRESET_VIEWS = [
-    { id: 'preset:all', name: 'Live' },
-    { id: 'preset:completed', name: 'History' },
-  ];
+  let savedTheme = 'dark';
+  try {
+    const t = window.localStorage.getItem('illuminate.hud.theme');
+    if (t === 'light' || t === 'dark') savedTheme = t;
+  } catch {
+    // ignore storage restrictions
+  }
+
+  const HUMAN_CHECKS_KEY = 'illuminate.hud.humanChecks';
+  const savedHumanChecks = new Set();
+  try {
+    const raw = window.localStorage.getItem(HUMAN_CHECKS_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        arr.forEach((k) => {
+          if (typeof k === 'string' && k) savedHumanChecks.add(k);
+        });
+      }
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+
+  function persistHumanChecks() {
+    try {
+      window.localStorage.setItem(HUMAN_CHECKS_KEY, JSON.stringify(Array.from(savedHumanChecks)));
+    } catch {
+      // ignore storage restrictions
+    }
+  }
 
   const state = {
+    theme: savedTheme,
     latestPayload: {
       agents: [],
       completedTasks: [],
-      conversations: [],
       godspeedRuns: [],
       liveCount: 0,
-      s1Server: null,
     },
-    selection: { type: 'view', id: 'preset:all' },
-    selectedConversationId: null,
-    expandedPlans: new Map(),
-    expandedCharts: new Set(),
+    selectedId: null,
+    activeTab: 'trace', // 'trace' | 'telemetry' | 'pray' | 'godspeed' | 'fin'
+    peekedId: null,
+    expandedPrompts: new Set(),
+    expandedDrawers: new Set(),
+    checkedHuman: savedHumanChecks,
+    focusToast: null,
+    toastTimer: null,
     trace: {
-      open: false,
+      agentId: null,
       loading: false,
-      key: null,
-      query: null,
       data: null,
-      turnIdx: 0,
       error: null,
+      selectedSpanIdx: 0,
+      godspeedSpanIdx: 0,
+      lastFetchedAt: 0,
     },
   };
+
+  function toggleHumanCheck(key) {
+    if (!key) return;
+    if (state.checkedHuman.has(key)) {
+      state.checkedHuman.delete(key);
+    } else {
+      state.checkedHuman.add(key);
+    }
+    persistHumanChecks();
+  }
 
   function esc(str) {
     return String(str ?? '')
@@ -47,17 +87,124 @@
   }
 
   function formatTokens(n) {
-    if (!n) return '0';
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-    return String(n);
+    const v = Number(n) || 0;
+    if (v <= 0) return '0';
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
+    return String(Math.round(v));
+  }
+
+  // Format `ps` etime strings like "04:12", "1:02:15", "2-03:04:05" into "4m 12s", "1h 2m", "2d 3h".
+  function formatElapsed(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '—';
+    let days = 0;
+    let rest = s;
+    const dash = rest.indexOf('-');
+    if (dash !== -1) {
+      days = Number(rest.slice(0, dash)) || 0;
+      rest = rest.slice(dash + 1);
+    }
+    const parts = rest.split(':').map((x) => Number(x) || 0);
+    let hrs = 0;
+    let mins = 0;
+    let secs = 0;
+    if (parts.length === 3) {
+      [hrs, mins, secs] = parts;
+    } else if (parts.length === 2) {
+      [mins, secs] = parts;
+    } else if (parts.length === 1) {
+      secs = parts[0];
+    }
+    secs = Math.floor(secs);
+    if (days > 0) return `${days}d ${hrs}h`;
+    if (hrs > 0) return `${hrs}h ${mins}m`;
+    if (mins > 0) return `${mins}m ${String(secs).padStart(2, '0')}s`;
+    return `${secs}s`;
+  }
+
+  // Classify a live AgentCard into 'fin' | 'godspeed' | 'pray' | 'idle'.
+  function agentPhase(agent) {
+    if (!agent) return 'idle';
+    if (agent.isCompleted) return 'fin';
+    if (agent.inPray && agent.ctaReady) return 'godspeed';
+    const runs = state.latestPayload.godspeedRuns || [];
+    if (
+      agent.conversationId &&
+      runs.some((r) => r.status === 'running' && r.conversationId === agent.conversationId)
+    ) {
+      return 'godspeed';
+    }
+    if (agent.inPray) return 'pray';
+    return 'idle';
+  }
+
+  // Progressive tab unlock list based on agent lifecycle phase.
+  function unlockedTabsForPhase(phase) {
+    if (phase === 'fin') return ['trace', 'telemetry', 'pray', 'godspeed', 'fin'];
+    if (phase === 'godspeed') return ['trace', 'telemetry', 'pray', 'godspeed'];
+    return ['trace', 'telemetry'];
+  }
+
+  function formatDurationMs(ms) {
+    const v = Number(ms);
+    if (!Number.isFinite(v) || v <= 0) return '—';
+    const totalSecs = Math.round(v / 1000);
+    if (totalSecs < 60) return `${totalSecs}s`;
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (mins < 60) return `${mins}m ${String(secs).padStart(2, '0')}s`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return `${hrs}h ${remMins}m`;
+  }
+
+  function formatTimestamp(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    try {
+      return d.toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+    } catch {
+      return d.toISOString();
+    }
+  }
+
+  function agentDisplayName(agent) {
+    if (!agent) return '';
+    return agent.repo || agent.sidebarLabel || agent.id || 'agent';
+  }
+
+  function showToast(msg) {
+    state.focusToast = msg;
+    if (els.focusToast) {
+      els.focusToast.textContent = msg;
+      els.focusToast.hidden = false;
+    }
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      state.focusToast = null;
+      if (els.focusToast) els.focusToast.hidden = true;
+    }, 2200);
   }
 
   window.HUD = {
     els,
-    PRESET_VIEWS,
     state,
     esc,
     formatTokens,
+    formatElapsed,
+    formatDurationMs,
+    formatTimestamp,
+    agentPhase,
+    unlockedTabsForPhase,
+    agentDisplayName,
+    toggleHumanCheck,
+    showToast,
   };
 })();

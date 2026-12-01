@@ -56,6 +56,7 @@ type ParsedTranscript struct {
 	LastStepIndex         int
 	LastStepType          string
 	LastUserPromptMs      int64
+	HasPray               bool
 }
 
 var (
@@ -70,6 +71,7 @@ var (
 	paraSplitRe   = regexp.MustCompile(`\n\s*\n`)
 	userPathRe    = regexp.MustCompile(`/Users/[^/\s]+/[^/\s]+`)
 	cliNoiseRe    = regexp.MustCompile(`(?m)^\s*(?:[○●]\s+(?:Thought for|Ran|Edited|Explored)\b.*|(?:Enumerating|Counting|Compressing|Writing) objects:.*|remote: Resolving deltas:.*)\s*$`)
+	prayCmdRe     = regexp.MustCompile(`(?i)(?:^|\s)/(?:illuminate:)?pray\b`)
 )
 
 func CleanUserPrompt(text string) string {
@@ -449,6 +451,9 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 			flushTurn()
 			if c := CleanUserPrompt(strField(step, "content")); c != "" {
 				out.UserPrompts = append(out.UserPrompts, c)
+				if prayCmdRe.MatchString(c) {
+					out.HasPray = true
+				}
 				curTurnUser = c
 				if ts := strField(step, "created_at"); ts != "" {
 					if parsedTs, err := time.Parse(time.RFC3339, ts); err == nil {
@@ -496,6 +501,9 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 							filesWrittenOrder = append(filesWrittenOrder, base)
 						}
 					} else if name == "read_file" {
+						if strings.HasSuffix(filepath.ToSlash(p), "/skills/pray/SKILL.md") {
+							out.HasPray = true
+						}
 						if !seenRead[base] {
 							seenRead[base] = true
 							filesReadOrder = append(filesReadOrder, base)

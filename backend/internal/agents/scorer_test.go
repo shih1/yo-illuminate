@@ -1,9 +1,17 @@
 package agents
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"yo-illuminate/backend/internal/s1"
+	"yo-illuminate/backend/internal/types"
 )
 
 func TestCountHumanPhrases(t *testing.T) {
@@ -45,5 +53,203 @@ func TestLoadTurnTrace(t *testing.T) {
 	turn := tr.Turns[0]
 	if turn.UserPrompt != "Check status" || len(turn.ToolSpans) != 1 || turn.ToolSpans[0].Name != "read_file" || turn.AssistantOutput != "All good!" {
 		t.Fatalf("unexpected trace turn: %+v", turn)
+	}
+}
+
+
+func TestScoreTranscriptFileIsolatesS1CacheAcrossConversationsOnSamePID(t *testing.T) {
+	s1.ResetCache()
+	t.Cleanup(s1.ResetCache)
+
+	releaseSecond := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			State string `json:"state"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		noul := 0.88
+		if strings.Contains(req.State, "/illuminate:pray") {
+			<-releaseSecond
+			noul = 0.04
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model": "clef-flash-test",
+			"answers": map[string]any{
+				"godspeed": map[string]any{"noul": noul},
+			},
+			"usage": map[string]any{"input_tokens": 120},
+		})
+	}))
+	defer srv.Close()
+
+	root := t.TempDir()
+	oldPath := filepath.Join(root, "brain", "conv-old-ready", ".system_generated", "logs", "transcript_full.jsonl")
+	newPath := filepath.Join(root, "brain", "conv-new-pray", ".system_generated", "logs", "transcript_full.jsonl")
+	if err := os.MkdirAll(filepath.Dir(oldPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	oldContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray Ship the locked spec</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","content":"Pre-Flight Spec locked. Ready for /godspeed."}
+`
+	newContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/illuminate:pray to start</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","content":"Ready to plan. What are we building?"}
+`
+	if err := os.WriteFile(oldPath, []byte(oldContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newPath, []byte(newContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := "yo-illuminate"
+	proc := &types.ProcessInfo{PID: 43274, Kind: "AGY", RepoFromCWD: &repo}
+	opts := ScoreOptions{
+		S1Endpoint: srv.URL + "/v1/systemone",
+		S1Model:    "clef-flash",
+		S1ModelID:  "clef-flash",
+		Proc:       proc,
+		Kind:       "AGY",
+	}
+
+	// Score the first conversation until S1 caches 88% (ctaReady=true).
+	var oldCard types.AgentCard
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		oldCard = ScoreTranscriptFile(oldPath, opts)
+		if oldCard.S1Status == "ready" && oldCard.PPercent != nil {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if oldCard.PPercent == nil || *oldCard.PPercent != 88 || !oldCard.CTAReady {
+		t.Fatalf("expected old conversation to reach 88%% ctaReady=true, got status=%s p=%v ctaReady=%v", oldCard.S1Status, oldCard.PPercent, oldCard.CTAReady)
+	}
+
+	// Now score a brand-new /pray conversation on the SAME PID while S1 is still in flight.
+	// It must NOT inherit the 88% / ctaReady=true score from conv-old-ready.
+	newCard := ScoreTranscriptFile(newPath, opts)
+	if newCard.CTAReady || newCard.PPercent != nil {
+		t.Fatalf("PID cache bleed: new /pray conversation inherited p=%v ctaReady=%v (status=%s)", newCard.PPercent, newCard.CTAReady, newCard.S1Status)
+	}
+	if newCard.S1Status != "scoring" {
+		t.Fatalf("expected s1Status=scoring for fresh conversation, got %q", newCard.S1Status)
+	}
+
+	// Release S1 and verify the new conversation settles at 4% (PRAY, ctaReady=false).
+	close(releaseSecond)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		newCard = ScoreTranscriptFile(newPath, opts)
+		if newCard.S1Status == "ready" && newCard.PPercent != nil {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if newCard.PPercent == nil || *newCard.PPercent != 4 || newCard.CTAReady {
+		t.Fatalf("expected new /pray conversation to settle at 4%% ctaReady=false, got status=%s p=%v ctaReady=%v", newCard.S1Status, newCard.PPercent, newCard.CTAReady)
+	}
+}
+
+func TestPreviewScoreDoesNotFallbackToDaemonCWD(t *testing.T) {
+	dir := t.TempDir()
+	fp := filepath.Join(dir, "brain", "conv-no-paths", ".system_generated", "logs", "transcript_full.jsonl")
+	if err := os.MkdirAll(filepath.Dir(fp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>yo</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","content":"Yo!"}
+`
+	if err := os.WriteFile(fp, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	card := ScoreTranscriptFile(fp, ScoreOptions{Kind: "AGY", SkipS1: true})
+	if card.Repo != "" {
+		t.Fatalf("expected preview without seen paths to have empty Repo, got %q", card.Repo)
+	}
+}
+
+func TestScoreTranscriptFileRequiresManualPrayEntry(t *testing.T) {
+	s1.ResetCache()
+	t.Cleanup(s1.ResetCache)
+
+	s1Calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s1Calls++
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model": "clef-flash-test",
+			"answers": map[string]any{
+				"godspeed": map[string]any{"noul": 0.90},
+			},
+			"usage": map[string]any{"input_tokens": 100},
+		})
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	plainPath := filepath.Join(dir, "brain", "conv-plain", ".system_generated", "logs", "transcript_full.jsonl")
+	prayPath := filepath.Join(dir, "brain", "conv-pray", ".system_generated", "logs", "transcript_full.jsonl")
+	skillPath := filepath.Join(dir, "brain", "conv-skill", ".system_generated", "logs", "transcript_full.jsonl")
+	for _, p := range []string{plainPath, prayPath, skillPath} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	plainContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>Fix a typo in README.md</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","content":"Done! Fixed the typo."}
+`
+	prayContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>lets enter /illuminate:pray for this change</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","content":"Pre-Flight Spec ready."}
+`
+	skillContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>plan this carefully</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","tool_calls":[{"name":"read_file","args":{"Path":"/Users/yoshih/yo-illuminate/.agents/plugins/illuminate/skills/pray/SKILL.md"}}]}
+`
+	if err := os.WriteFile(plainPath, []byte(plainContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prayPath, []byte(prayContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(skillPath, []byte(skillContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := ScoreOptions{
+		S1Endpoint: srv.URL + "/v1/systemone",
+		S1Model:    "clef-flash",
+		S1ModelID:  "clef-flash",
+		Kind:       "AGY",
+	}
+
+	plainCard := ScoreTranscriptFile(plainPath, opts)
+	if plainCard.InPray {
+		t.Fatalf("expected plain transcript InPray=false, got true")
+	}
+	if plainCard.S1Status != "idle" || plainCard.PPercent != nil || plainCard.CTAReady {
+		t.Fatalf("expected plain transcript to skip S1 (idle, nil pPercent, ctaReady=false), got status=%q p=%v ctaReady=%v", plainCard.S1Status, plainCard.PPercent, plainCard.CTAReady)
+	}
+	if s1Calls != 0 {
+		t.Fatalf("expected 0 S1 calls for plain transcript, got %d", s1Calls)
+	}
+
+	prayCard := ScoreTranscriptFile(prayPath, opts)
+	if !prayCard.InPray {
+		t.Fatalf("expected /illuminate:pray transcript InPray=true, got false")
+	}
+	if prayCard.S1Status == "idle" {
+		t.Fatalf("expected /illuminate:pray transcript to trigger S1, got status=idle")
+	}
+
+	skillCard := ScoreTranscriptFile(skillPath, ScoreOptions{Kind: "AGY", SkipS1: true})
+	if !skillCard.InPray {
+		t.Fatalf("expected pray/SKILL.md read transcript InPray=true, got false")
 	}
 }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-hud-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -11,36 +11,28 @@
     <link rel="stylesheet" href="styles/app.css" />
   </head>
   <body>
-    <div class="shell">
-      <header class="topbar">
-        <div class="topbar-left">
-          <span class="brand">ILLUMINATE</span>
-          <span id="s1StatusBadge" class="s1-badge offline">
-            <span class="s1-dot"></span>
-            <span id="s1StatusText">Clef-Flash · offline</span>
-          </span>
-        </div>
+    <div id="hudRoot" class="hud" data-hud-theme="dark">
+      <header class="hud-topbar">
+        <span class="hud-brand">ILLUMINATE</span>
+        <button id="themeToggleBtn" type="button" class="hud-theme-btn">☀ Light</button>
       </header>
 
-      <div class="workspace">
-        <aside class="sidebar" aria-label="Navigation and Live Agents">
-          <div class="side-section">
-            <div id="viewList" class="side-list"></div>
-          </div>
-
-          <div class="side-section">
-            <div class="side-heading">AGENTS (PS)</div>
-            <div id="agentList" class="side-list"></div>
-          </div>
+      <div class="hud-body">
+        <aside class="hud-sidebar" aria-label="Live Agents">
+          <div class="hud-side-heading">AGENTS (PS)</div>
+          <div id="agentList" class="hud-side-list"></div>
         </aside>
 
-        <main id="stage" class="stage" aria-label="Active Stage"></main>
+        <main id="stage" class="hud-stage" aria-label="Agent Detail"></main>
       </div>
+
+      <div id="focusToast" class="hud-focus-toast" hidden></div>
     </div>
 
     <script defer src="js/state.js"></script>
     <script defer src="js/meters.js"></script>
     <script defer src="js/sidebar.js"></script>
+    <script defer src="js/phases.js"></script>
     <script defer src="js/stage.js"></script>
     <script defer src="js/app.js"></script>
   </body>

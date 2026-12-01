@@ -46,9 +46,12 @@ type AgentCard struct {
 	Summary          string         `json:"summary"`
 	PWD              string         `json:"pwd"`
 	CWDFull          *string        `json:"cwdFull"`
+	TTY              string         `json:"tty,omitempty"`
+	Elapsed          string         `json:"elapsed,omitempty"`
 	CurrentCmd       string         `json:"currentCmd"`
 	ImpliedObjective string         `json:"impliedObjective"`
 	PPercent         *int           `json:"pPercent"`
+	InPray           bool           `json:"inPray"`
 	CTAReady         bool           `json:"ctaReady"`
 	IsCompleted      bool           `json:"isCompleted"`
 	CompletedAt      string         `json:"completedAt,omitempty"`

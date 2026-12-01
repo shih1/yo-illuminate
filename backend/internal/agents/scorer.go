@@ -76,6 +76,19 @@ func ExtractConversationID(filePath string) string {
 	return ""
 }
 
+// s1CacheKey scopes S1 readiness caching to the conversation/transcript rather than a live PID,
+// preventing a PID that switches conversations or transcript matches from inheriting a stale score.
+func s1CacheKey(convID, filePath, fallbackID string) string {
+	if convID != "" {
+		return "conv:" + convID
+	}
+	if filePath != "" {
+		h := sha1.Sum([]byte(filePath))
+		return "file:" + hex.EncodeToString(h[:])[:8]
+	}
+	return fallbackID
+}
+
 func humanizeModel(raw, fallback string) string {
 	if raw == "" {
 		return fallback
@@ -366,7 +379,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	if proc != nil && proc.RepoFromCWD != nil && *proc.RepoFromCWD != "" {
 		repo = *proc.RepoFromCWD
 	}
-	if repo == "" {
+	if repo == "" && proc != nil {
 		if wd, err := os.Getwd(); err == nil {
 			repo = filepath.Base(wd)
 		} else {
@@ -378,7 +391,8 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	psBadge := parsed.LastStepIndex
 	var pidPtr *int
 	h := sha1.Sum([]byte(filePath))
-	id := "file:" + hex.EncodeToString(h[:])[:8]
+	fileKey := "file:" + hex.EncodeToString(h[:])[:8]
+	id := fileKey
 	sidebarLabel := fmt.Sprintf("%s · %s", agentLabel, repo)
 	if proc != nil {
 		psBadge = proc.PID
@@ -388,16 +402,21 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		sidebarLabel = fmt.Sprintf("%s · PS %d", agentLabel, proc.PID)
 	}
 
+	convID := ExtractConversationID(filePath)
+	s1Key := s1CacheKey(convID, filePath, id)
+
 	stateText := buildSystemOneState(agentLabel, repo, parsed)
 	hasContext := stateText != ""
 
 	lookup := s1.LookupResult{Status: "no_context", History: []types.HistoryPoint{}}
-	if hasContext && !opts.SkipS1 {
+	if !parsed.HasPray {
+		lookup.Status = "idle"
+	} else if hasContext && !opts.SkipS1 {
 		turnHint := parsed.AssistantTurns
 		if turnHint <= 0 {
 			turnHint = 1
 		}
-		lookup = s1.GetCachedImpulse(id, stateText, s1.LookupOptions{
+		lookup = s1.GetCachedImpulse(s1Key, stateText, s1.LookupOptions{
 			Endpoint:      s1Endpoint,
 			Model:         s1Model,
 			ModelID:       s1ModelID,
@@ -418,7 +437,6 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	humanPhrases := CountHumanPhrases(parsed.UserPrompts)
 	agentSignalChars := CountAgentSignalChars(parsed)
 	filesTouched := len(parsed.UniqueFilesWritten) + len(parsed.UniqueFilesRead)
-	convID := ExtractConversationID(filePath)
 
 	sumRaw := parsed.LatestSummary
 	if sumRaw == "" {
@@ -473,6 +491,7 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		CurrentCmd:       curCmd,
 		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
 		PPercent:         pPercent,
+		InPray:           parsed.HasPray,
 		CTAReady:         ctaReady,
 		LastUserPromptMs: parsed.LastUserPromptMs,
 		Impulse:          res,
