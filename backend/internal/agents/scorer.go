@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	// Hyper-optimized for Clef-Flash realtime prefill (~450-550 tokens -> ~1.5-3s on Apple Silicon).
-	maxStateChars = 2200
+	// Sized for Clef-Flash realtime prefill (~1,500-1,700 tokens, well inside -ub 8192).
+	maxStateChars = 6400
 	CTAReadyPct   = 75
 )
 
@@ -120,33 +120,108 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		return ""
 	}
 
+	// Build Telemetry up front so we can always reserve budget for it.
+	cacheStr := "n/a"
+	if parsed.LastCacheHitRate != nil {
+		cacheStr = fmt.Sprintf("%d%%", int(math.Round(*parsed.LastCacheHitRate*100)))
+	}
+	telemetry := fmt.Sprintf(
+		"Telemetry: turns=%d, steps=%d, tools=%d, errors=%d, consecutive_errors=%d, repeated_cmds=%d, cache_hit=%s, context_tokens=%d",
+		parsed.AssistantTurns, parsed.StepsCount, len(parsed.ToolNames), parsed.ErrorCount,
+		parsed.ConsecutiveErrors, parsed.RepeatedCmds, cacheStr, parsed.LastTurnContextTokens,
+	)
+
+	// Priority 1: Header + Latest Instruction + Latest Non-Edit Agent Response/Plan.
+	// Placing Agent Response before older history guarantees /pray Pre-Flight Specs are never tail-chopped.
 	parts := []string{
 		fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo),
 		"Evaluation Focus: Assess whether this context is ready for Godspeed (autonomous end-to-end execution while the user steps away).",
 	}
 
-	// 1. User Requirements & Decisions (bounded for Clef-Flash realtime speed)
 	if len(parsed.UserPrompts) == 1 {
-		parts = append(parts, "User Requirements:\n"+CompressPrompt(rootPrompt, 900))
+		parts = append(parts, "User Requirements:\n"+CompressPrompt(rootPrompt, 1200))
 	} else {
-		parts = append(parts, "Initial Request (U1):\n"+CompressPrompt(rootPrompt, 450))
-		if len(parsed.UserPrompts) > 2 {
-			mid := parsed.UserPrompts[1 : len(parsed.UserPrompts)-1]
-			startIdx := 2
-			if len(mid) > 3 {
-				startIdx += len(mid) - 3
-				mid = mid[len(mid)-3:]
-			}
-			var midLines []string
-			for i, p := range mid {
-				midLines = append(midLines, fmt.Sprintf("- U%d: %s", startIdx+i, CompressPrompt(p, 160)))
-			}
-			parts = append(parts, "Recent Context:\n"+strings.Join(midLines, "\n"))
-		}
-		parts = append(parts, fmt.Sprintf("Latest Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 650)))
+		parts = append(parts, fmt.Sprintf("Latest Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 900)))
 	}
 
-	// 2. High-signal file footprint & last 4 actions (drops verbose multi-turn slop)
+	// Resolve the active non-edit assistant response/plan (full /pray Pre-Flight Spec up to 2800 chars).
+	activePlan := ""
+	activePlanFromPrior := false
+	if parsed.LatestAssistantNote != "" && !parsed.LastTurnWroteFiles {
+		activePlan = parsed.LatestAssistantNote
+	} else if n := len(parsed.RecentExchanges); n >= 2 &&
+		parsed.RecentExchanges[n-1].Assistant == "" &&
+		!parsed.RecentExchanges[n-1].WroteFiles &&
+		parsed.RecentExchanges[n-2].Assistant != "" &&
+		!parsed.RecentExchanges[n-2].WroteFiles {
+		activePlan = parsed.RecentExchanges[n-2].Assistant
+		activePlanFromPrior = true
+	}
+	if activePlan != "" {
+		parts = append(parts, "Agent Response:\n"+CompressPrompt(activePlan, 2800))
+	}
+
+	// Priority 2: Optional context sections appended within remaining budget (leaving room for telemetry).
+	budget := maxStateChars - len([]rune(telemetry)) - 4
+	used := len([]rune(strings.Join(parts, "\n\n")))
+	appendOpt := func(section string) {
+		if section == "" {
+			return
+		}
+		need := len([]rune(section)) + 2
+		if used+need <= budget {
+			parts = append(parts, section)
+			used += need
+			return
+		}
+		avail := budget - used - 2
+		if avail >= 120 {
+			runes := []rune(section)
+			parts = append(parts, strings.TrimRight(string(runes[:avail-1]), " \n")+"…")
+			used = budget
+		}
+	}
+
+	// Recent prior turns (drop stale U1 once a multi-task session exceeds 4 user prompts).
+	if len(parsed.UserPrompts) > 1 {
+		if len(parsed.RecentExchanges) > 1 {
+			prior := parsed.RecentExchanges[:len(parsed.RecentExchanges)-1]
+			var exLines []string
+			for i, ex := range prior {
+				if ex.User != "" {
+					exLines = append(exLines, "- User: "+CompressPrompt(ex.User, 300))
+				}
+				// Skip duplicating the assistant text if we already promoted it to Agent Response.
+				isPromoted := activePlanFromPrior && i == len(prior)-1
+				if ex.Assistant != "" && !ex.WroteFiles && !isPromoted {
+					exLines = append(exLines, "  Assistant: "+CompressPrompt(ex.Assistant, 500))
+				}
+			}
+			if len(exLines) > 0 {
+				appendOpt("Recent Context:\n" + strings.Join(exLines, "\n"))
+			}
+		} else {
+			// Fallback when ParsedTranscript has UserPrompts without RecentExchanges.
+			if len(parsed.UserPrompts) <= 4 {
+				appendOpt("Initial Request (U1):\n" + CompressPrompt(rootPrompt, 450))
+			}
+			if len(parsed.UserPrompts) > 2 {
+				mid := parsed.UserPrompts[1 : len(parsed.UserPrompts)-1]
+				startIdx := 2
+				if len(mid) > 2 {
+					startIdx += len(mid) - 2
+					mid = mid[len(mid)-2:]
+				}
+				var midLines []string
+				for i, p := range mid {
+					midLines = append(midLines, fmt.Sprintf("- U%d: %s", startIdx+i, CompressPrompt(p, 220)))
+				}
+				appendOpt("Recent Context:\n" + strings.Join(midLines, "\n"))
+			}
+		}
+	}
+
+	// File footprint & last 4 actions.
 	if len(parsed.UniqueFilesWritten) > 0 || len(parsed.UniqueFilesRead) > 0 {
 		written := parsed.UniqueFilesWritten
 		if len(written) > 10 {
@@ -163,7 +238,7 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		if len(read) > 0 {
 			fpParts = append(fpParts, "read=["+strings.Join(read, ", ")+"]")
 		}
-		parts = append(parts, "Files: "+strings.Join(fpParts, " | "))
+		appendOpt("Files: " + strings.Join(fpParts, " | "))
 	}
 
 	if len(parsed.RecentTrace) > 0 {
@@ -171,25 +246,10 @@ func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) stri
 		if len(trace) > 4 {
 			trace = trace[len(trace)-4:]
 		}
-		parts = append(parts, "Recent Actions:\n- "+strings.Join(trace, "\n- "))
+		appendOpt("Recent Actions:\n- " + strings.Join(trace, "\n- "))
 	}
 
-	// 3. Latest Agent Response / Plan (included whenever the latest turn didn't just edit files
-	// so Clef-Flash sees answers and /pray Pre-Flight Specs in multi-task sessions too)
-	if parsed.LatestAssistantNote != "" && !parsed.LastTurnWroteFiles {
-		parts = append(parts, "Agent Response:\n"+CompressPrompt(parsed.LatestAssistantNote, 650))
-	}
-
-	cacheStr := "n/a"
-	if parsed.LastCacheHitRate != nil {
-		cacheStr = fmt.Sprintf("%d%%", int(math.Round(*parsed.LastCacheHitRate*100)))
-	}
-	parts = append(parts, fmt.Sprintf(
-		"Telemetry: turns=%d, steps=%d, tools=%d, errors=%d, consecutive_errors=%d, repeated_cmds=%d, cache_hit=%s, context_tokens=%d",
-		parsed.AssistantTurns, parsed.StepsCount, len(parsed.ToolNames), parsed.ErrorCount,
-		parsed.ConsecutiveErrors, parsed.RepeatedCmds, cacheStr, parsed.LastTurnContextTokens,
-	))
-
+	parts = append(parts, telemetry)
 	combined := strings.Join(parts, "\n\n")
 	if runes := []rune(combined); len(runes) > maxStateChars {
 		return string(runes[:maxStateChars])
@@ -260,6 +320,11 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 				cwdFull = proc.CWD
 			}
 		}
+		var tty, elapsed string
+		if proc != nil {
+			tty = proc.TTY
+			elapsed = proc.Elapsed
+		}
 		var fpPtr *string
 		if filePath != "" {
 			fpPtr = &filePath
@@ -278,6 +343,8 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 			Summary:          summary,
 			PWD:              pwd,
 			CWDFull:          cwdFull,
+			TTY:              tty,
+			Elapsed:          elapsed,
 			CurrentCmd:       `"starting session…"`,
 			ImpliedObjective: "waiting for first prompt",
 			S1Status:         "no_context",
@@ -358,8 +425,13 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		sumRaw = fmt.Sprintf("live tail (%d steps, %d tools)", parsed.StepsCount, len(parsed.ToolNames))
 	}
 	var cwdFull *string
-	if proc != nil && proc.CWD != nil {
-		cwdFull = proc.CWD
+	var tty, elapsed string
+	if proc != nil {
+		if proc.CWD != nil {
+			cwdFull = proc.CWD
+		}
+		tty = proc.TTY
+		elapsed = proc.Elapsed
 	}
 	curCmd := parsed.LatestCmd
 	if curCmd == "" {
@@ -396,6 +468,8 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		Summary:          Truncate(sumRaw, 44),
 		PWD:              "in repo " + repo,
 		CWDFull:          cwdFull,
+		TTY:              tty,
+		Elapsed:          elapsed,
 		CurrentCmd:       curCmd,
 		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
 		PPercent:         pPercent,

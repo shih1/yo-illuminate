@@ -21,12 +21,19 @@ type TranscriptMeta struct {
 	MtimeMs   int64
 }
 
+type TurnExchange struct {
+	User       string
+	Assistant  string
+	WroteFiles bool
+}
+
 type ParsedTranscript struct {
 	FileMtimeMs           int64
 	StepsCount            int
 	AssistantTurns        int
 	LatestModel           string
 	UserPrompts           []string
+	RecentExchanges       []TurnExchange
 	ToolNames             []string
 	CmdHistory            []string
 	RecentTrace           []string
@@ -329,17 +336,29 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 	var shellCmdHistory []string
 	var recentTrace []string
 	var turnDigest []string
+	var recentExchanges []TurnExchange
 	var filesReadOrder []string
 	var filesWrittenOrder []string
 	seenRead := make(map[string]bool)
 	seenWritten := make(map[string]bool)
+	var curTurnUser string
 	var curTurnTools []string
 	var curTurnNote string
 	var curTurnErr bool
 	var curTurnWroteFiles bool
 
 	flushTurn := func() {
+		if curTurnUser != "" || curTurnNote != "" {
+			recentExchanges = append(recentExchanges, TurnExchange{
+				User:       curTurnUser,
+				Assistant:  curTurnNote,
+				WroteFiles: curTurnWroteFiles,
+			})
+		}
+		curTurnUser = ""
 		if len(curTurnTools) == 0 && curTurnNote == "" {
+			curTurnErr = false
+			curTurnWroteFiles = false
 			return
 		}
 		turnNum := len(turnDigest) + 1
@@ -430,6 +449,7 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 			flushTurn()
 			if c := CleanUserPrompt(strField(step, "content")); c != "" {
 				out.UserPrompts = append(out.UserPrompts, c)
+				curTurnUser = c
 				if ts := strField(step, "created_at"); ts != "" {
 					if parsedTs, err := time.Parse(time.RFC3339, ts); err == nil {
 						out.LastUserPromptMs = parsedTs.UnixMilli()
@@ -517,6 +537,11 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 	out.LastTurnWroteFiles = curTurnWroteFiles
 	flushTurn()
 	out.TurnDigest = turnDigest
+	if len(recentExchanges) > 3 {
+		out.RecentExchanges = recentExchanges[len(recentExchanges)-3:]
+	} else {
+		out.RecentExchanges = recentExchanges
+	}
 	out.UniqueFilesRead = filesReadOrder
 	out.UniqueFilesWritten = filesWrittenOrder
 
