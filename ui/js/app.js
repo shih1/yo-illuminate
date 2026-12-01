@@ -7,7 +7,7 @@
     document.documentElement.dataset.hudTheme = theme;
     if (els.hudRoot) els.hudRoot.dataset.hudTheme = theme;
     if (els.themeToggleBtn) {
-      els.themeToggleBtn.textContent = theme === 'dark' ? '☀ Light' : '☾ Dark';
+      els.themeToggleBtn.setAttribute('aria-checked', theme === 'dark' ? 'true' : 'false');
     }
     try {
       window.localStorage.setItem('illuminate.hud.theme', theme);

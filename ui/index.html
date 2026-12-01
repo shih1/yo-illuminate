@@ -14,7 +14,19 @@
     <div id="hudRoot" class="hud" data-hud-theme="dark">
       <header class="hud-topbar">
         <span class="hud-brand">ILLUMINATE</span>
-        <button id="themeToggleBtn" type="button" class="hud-theme-btn">☀ Light</button>
+        <button
+          id="themeToggleBtn"
+          type="button"
+          class="hud-theme-pill"
+          role="switch"
+          aria-checked="true"
+          aria-label="Toggle light and dark theme"
+          title="Switch light / dark theme"
+        >
+          <span class="hud-theme-thumb" aria-hidden="true"></span>
+          <span class="hud-theme-icon hud-theme-icon-light" aria-hidden="true">⭐</span>
+          <span class="hud-theme-icon hud-theme-icon-dark" aria-hidden="true">🌙</span>
+        </button>
       </header>
 
       <div class="hud-body">
