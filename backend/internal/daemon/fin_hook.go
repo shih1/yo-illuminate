@@ -68,6 +68,23 @@ func ClearFinPending(convID string) {
 	}
 }
 
+// IsConversationFin returns true if convID has already completed with /fin.
+func IsConversationFin(convID string) bool {
+	convID = strings.TrimSpace(convID)
+	if convID == "" {
+		return false
+	}
+	runsMu.Lock()
+	defer runsMu.Unlock()
+	loadRunsLocked()
+	for _, r := range runs {
+		if r.ConversationID == convID && r.Status == "fin" {
+			return true
+		}
+	}
+	return false
+}
+
 // MarkConversationFin records a /fin completion in godspeed-runs.json so the HUD updates immediately.
 func MarkConversationFin(convID, cwd, reason string) types.GodspeedRun {
 	convID = strings.TrimSpace(convID)
@@ -159,6 +176,22 @@ func HandleHook(stdin io.Reader, stdout io.Writer) error {
 	}
 
 	switch in.HookEventName {
+	case "PreInvocation":
+		if IsConversationFin(in.ConversationID) && !IsFinPending(in.ConversationID) {
+			return json.NewEncoder(stdout).Encode(map[string]any{
+				"injectSteps": []map[string]any{
+					{
+						"errorMessage": map[string]any{
+							"userMessage": "This conversation finished with /fin. Start a new session or click Continue in Illuminate.",
+						},
+					},
+				},
+				"terminationBehavior": "terminate",
+			})
+		}
+		_, _ = io.WriteString(stdout, "{}\n")
+		return nil
+
 	case "PreToolUse":
 		if IsFinPending(in.ConversationID) {
 			return json.NewEncoder(stdout).Encode(map[string]any{

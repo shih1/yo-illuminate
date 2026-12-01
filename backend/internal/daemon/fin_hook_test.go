@@ -24,13 +24,27 @@ func TestFinHookLifecycle(t *testing.T) {
 
 	convID := "conv-test-fin-123"
 
-	// 1. PreToolUse allows when fin is not pending.
+	// 0. PreInvocation allows before /fin.
 	var out bytes.Buffer
-	err := HandleHook(strings.NewReader(`{"hookEventName":"PreToolUse","conversationId":"`+convID+`"}`), &out)
+	err := HandleHook(strings.NewReader(`{"hookEventName":"PreInvocation","conversationId":"`+convID+`"}`), &out)
+	if err != nil {
+		t.Fatalf("PreInvocation (initial) error: %v", err)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal PreInvocation (initial) response: %v", err)
+	}
+	if resp["terminationBehavior"] != nil && resp["terminationBehavior"] != "" {
+		t.Fatalf("expected empty terminationBehavior before /fin, got %v", resp["terminationBehavior"])
+	}
+
+	// 1. PreToolUse allows when fin is not pending.
+	out.Reset()
+	err = HandleHook(strings.NewReader(`{"hookEventName":"PreToolUse","conversationId":"`+convID+`"}`), &out)
 	if err != nil {
 		t.Fatalf("PreToolUse error: %v", err)
 	}
-	var resp map[string]any
+	resp = nil
 	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
 		t.Fatalf("unmarshal PreToolUse response: %v", err)
 	}
@@ -38,11 +52,24 @@ func TestFinHookLifecycle(t *testing.T) {
 		t.Fatalf("expected decision=allow, got %v", resp["decision"])
 	}
 
-	// 2. Arm fin-pending -> PreToolUse denies further tools.
+	// 2. Arm fin-pending -> PreInvocation still allows final wake-up summary, PreToolUse denies further tools.
 	MarkFinPending(convID, "task-1")
 	if !IsFinPending(convID) {
 		t.Fatalf("expected IsFinPending=true")
 	}
+	out.Reset()
+	err = HandleHook(strings.NewReader(`{"hookEventName":"PreInvocation","conversationId":"`+convID+`"}`), &out)
+	if err != nil {
+		t.Fatalf("PreInvocation (pending) error: %v", err)
+	}
+	resp = nil
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal PreInvocation (pending) response: %v", err)
+	}
+	if resp["terminationBehavior"] != nil && resp["terminationBehavior"] != "" {
+		t.Fatalf("expected PreInvocation to allow final wake-up summary while fin-pending, got %v", resp["terminationBehavior"])
+	}
+
 	out.Reset()
 	err = HandleHook(strings.NewReader(`{"hookEventName":"PreToolUse","conversationId":"`+convID+`"}`), &out)
 	if err != nil {
@@ -70,5 +97,23 @@ func TestFinHookLifecycle(t *testing.T) {
 	gotRuns := ListGodspeedRuns()
 	if len(gotRuns) != 1 || gotRuns[0].Status != "fin" || gotRuns[0].ConversationID != convID {
 		t.Fatalf("expected 1 fin run for %s, got %+v", convID, gotRuns)
+	}
+
+	// 4. Subsequent PreInvocation on the finished conversation terminates immediately with errorMessage.
+	out.Reset()
+	err = HandleHook(strings.NewReader(`{"hookEventName":"PreInvocation","conversationId":"`+convID+`"}`), &out)
+	if err != nil {
+		t.Fatalf("PreInvocation (post-fin) error: %v", err)
+	}
+	resp = nil
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal PreInvocation (post-fin) response: %v", err)
+	}
+	if resp["terminationBehavior"] != "terminate" {
+		t.Fatalf("expected terminationBehavior=terminate after /fin, got %v", resp["terminationBehavior"])
+	}
+	steps, ok := resp["injectSteps"].([]any)
+	if !ok || len(steps) != 1 {
+		t.Fatalf("expected 1 injected errorMessage step, got %#v", resp["injectSteps"])
 	}
 }
