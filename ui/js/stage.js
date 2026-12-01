@@ -13,6 +13,7 @@
     renderPrayHtml,
     renderGodspeedHtml,
     renderFinHtml,
+    getFinHandoffInfo,
     openResultUrl,
   } = HUD;
 
@@ -26,6 +27,36 @@
 
   let lastStageSig = '';
   let bound = false;
+  let handoffCopiedAgentId = '';
+  let handoffCopiedTimer = null;
+
+  function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text));
+    }
+    return fallbackCopyText(text);
+  }
+
+  function fallbackCopyText(text) {
+    return new Promise((resolve, reject) => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        ta.style.pointerEvents = 'none';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) resolve();
+        else reject(new Error('execCommand copy failed'));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
 
   function getSelectedAgent() {
     const agents = state.latestPayload.agents || [];
@@ -349,6 +380,64 @@
     `;
   }
 
+  function renderHandoffPanelHtml(agent) {
+    const isFin = agentPhase(agent) === 'fin';
+    if (!isFin) {
+      return `
+        <div class="hud-handoff-panel is-pending">
+          <div class="hud-s1-head">
+            <div class="hud-handoff-head-left">
+              <span class="hud-s1-title">SESSION HANDOFF</span>
+              <span class="hud-handoff-badge is-pending">ON /FIN</span>
+            </div>
+            <div class="hud-s1-actions">
+              <button type="button" class="hud-s1-btn hud-handoff-btn" data-copy-handoff="1" disabled title="Available when session finishes with /fin">⧉ Copy Handoff</button>
+            </div>
+          </div>
+          <div class="hud-handoff-meta">Handoff is generated automatically when the session finishes with <code>/fin</code>.</div>
+        </div>
+      `;
+    }
+
+    const info = getFinHandoffInfo(agent);
+    const copied = handoffCopiedAgentId === agent.id;
+    const previewKey = `telem-handoff:${agent.id}`;
+    const previewOpen = state.expandedDrawers.has(previewKey);
+
+    const metaParts = [];
+    if (info.repo) metaParts.push(info.repo);
+    if (info.branch && info.shortSha) metaParts.push(`${info.branch} @ ${info.shortSha}`);
+    else if (info.branch) metaParts.push(info.branch);
+    else if (info.shortSha) metaParts.push(info.shortSha);
+    metaParts.push(`${info.text.length.toLocaleString()} chars`);
+    if (!info.hasWakeup && state.trace.loading && state.trace.agentId === agent.id) {
+      metaParts.push('loading wake-up report…');
+    }
+
+    return `
+      <div class="hud-handoff-panel">
+        <div class="hud-s1-head">
+          <div class="hud-handoff-head-left">
+            <span class="hud-s1-title">SESSION HANDOFF</span>
+            <span class="hud-handoff-badge is-ready">✓ FIN READY</span>
+          </div>
+          <div class="hud-s1-actions">
+            <button type="button" class="hud-s1-btn hud-handoff-btn ${copied ? 'is-copied' : ''}" data-copy-handoff="1" ${info.text ? '' : 'disabled'}>${copied ? '✓ Copied' : '⧉ Copy Handoff'}</button>
+          </div>
+        </div>
+        <div class="hud-handoff-meta-row">
+          <span class="hud-handoff-meta">${esc(metaParts.join(' · '))}</span>
+          <button type="button" class="hud-inspect-btn ${previewOpen ? 'is-open' : ''}" data-drawer="${esc(previewKey)}">Preview ${previewOpen ? '▾' : '▸'}</button>
+        </div>
+        ${
+          previewOpen
+            ? `<div class="hud-handoff-preview"><pre class="hud-pre hud-s1-pre">${esc(info.text || '(empty handoff)')}</pre></div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
   function renderTelemetryHtml(agent) {
     const t = computeTelemetry(agent);
     return `
@@ -367,6 +456,7 @@
             <span class="hud-telem-val">${esc(t.cost)}</span>
           </div>
         </div>
+        ${renderHandoffPanelHtml(agent)}
         ${renderS1DiagnosticsHtml(agent)}
       </div>
     `;
@@ -484,6 +574,31 @@
         return;
       }
 
+      const copyHandoffBtn = e.target.closest('[data-copy-handoff]');
+      if (copyHandoffBtn && !copyHandoffBtn.disabled) {
+        const agent = getSelectedAgent();
+        if (agent && agentPhase(agent) === 'fin') {
+          const info = getFinHandoffInfo(agent);
+          if (info.text) {
+            copyTextToClipboard(info.text).then(
+              () => {
+                handoffCopiedAgentId = agent.id;
+                if (handoffCopiedTimer) clearTimeout(handoffCopiedTimer);
+                handoffCopiedTimer = setTimeout(() => {
+                  handoffCopiedAgentId = '';
+                  handoffCopiedTimer = null;
+                  renderStage(true);
+                }, 1500);
+                renderStage(true);
+                if (HUD.showToast) HUD.showToast('Copied /fin handoff to clipboard');
+              },
+              () => HUD.showToast && HUD.showToast('Copy failed')
+            );
+          }
+        }
+        return;
+      }
+
       const s1CopyBtn = e.target.closest('[data-s1-copy]');
       if (s1CopyBtn) {
         const d = state.s1Debug.data;
@@ -499,12 +614,10 @@
             },
           };
           const jsonText = JSON.stringify(payload, null, 2);
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(jsonText).then(
-              () => HUD.showToast && HUD.showToast('Copied S1 kwargs JSON'),
-              () => HUD.showToast && HUD.showToast('Copy failed')
-            );
-          }
+          copyTextToClipboard(jsonText).then(
+            () => HUD.showToast && HUD.showToast('Copied S1 kwargs JSON'),
+            () => HUD.showToast && HUD.showToast('Copy failed')
+          );
         }
         return;
       }

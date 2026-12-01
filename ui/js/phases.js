@@ -1090,6 +1090,92 @@
     `;
   }
 
+  // Build a paste-ready markdown handoff prompt + compact display metadata for a /fin session.
+  function getFinHandoffInfo(agent) {
+    if (!agent) {
+      return { text: '', repo: '', branch: '', shortSha: '', hasWakeup: false };
+    }
+    const task = findCompletedTaskForAgent(agent);
+    const run = findGodspeedRunForAgent(agent);
+    const tr = state.trace && state.trace.agentId === agent.id ? state.trace.data : null;
+    const turns = Array.isArray(tr?.turns) ? tr.turns : [];
+    const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
+    const wakeupText = String(lastTurn?.assistantOutput || '').trim();
+
+    const repo = String(task?.repo || run?.repo || agent.repo || '').trim();
+    const cwd = String(task?.cwd || run?.cwd || agent.cwdFull || agent.pwd || '').trim();
+    const git = task?.git || {};
+    const branch = String(git.branch || '').trim();
+    const shortSha = String(
+      git.shortSha ||
+        (git.commit ? git.commit.slice(0, 7) : '') ||
+        (run?.commitSha ? run.commitSha.slice(0, 7) : '')
+    ).trim();
+    const hasDiff = Boolean(git.filesChanged || git.insertions || git.deletions);
+    const diffStat = hasDiff
+      ? `${git.filesChanged || 0} file${git.filesChanged === 1 ? '' : 's'}, +${git.insertions || 0} / -${git.deletions || 0}`
+      : '';
+    const resultUrl = String(agent.resultUrl || run?.resultUrl || '').trim();
+    const convId = String(agent.conversationId || task?.agent?.conversationId || run?.conversationId || '').trim();
+    const transcriptPath = String(tr?.transcriptPath || task?.agent?.transcriptPath || agent.filePath || '').trim();
+    const planPath = String(task?.plan?.path || '').trim();
+    const completedAt = String(task?.completedAt || run?.finishedAt || agent.completedAt || '').trim();
+
+    const metaLines = [];
+    if (repo) metaLines.push(`- **Repo:** \`${repo}\``);
+    if (cwd) metaLines.push(`- **CWD:** \`${cwd}\``);
+    if (branch) metaLines.push(`- **Branch:** \`${branch}\``);
+    if (shortSha) {
+      metaLines.push(`- **Commit:** \`${shortSha}\`${diffStat ? ` (${diffStat})` : ''}`);
+    } else if (diffStat) {
+      metaLines.push(`- **Diff:** ${diffStat}`);
+    }
+    if (resultUrl) metaLines.push(`- **Result URL:** ${resultUrl}`);
+    if (convId) metaLines.push(`- **Prior Conversation:** \`${convId}\``);
+    if (transcriptPath) metaLines.push(`- **Transcript:** \`${transcriptPath}\``);
+    if (planPath) metaLines.push(`- **Plan:** \`${planPath}\``);
+    if (completedAt) metaLines.push(`- **Completed At:** ${completedAt}`);
+
+    const sections = [
+      'Continuing after a finished `/godspeed` → `/fin` run. Use the handoff context below to answer my questions or continue the work (inspect recent git commits or the prior transcript if you need deeper details).',
+    ];
+
+    if (metaLines.length > 0) {
+      sections.push(`## Session Context\n${metaLines.join('\n')}`);
+    }
+
+    if (wakeupText) {
+      sections.push(`## Wake-Up Report\n${wakeupText}`);
+    } else {
+      const title = String(task?.title || '').trim();
+      const summary = String(task?.summary || run?.summary || agent.summary || '').trim();
+      const checks = Array.isArray(task?.verification)
+        ? task.verification.map((v) => String(v || '').trim()).filter(Boolean)
+        : [];
+      const fallbackLines = [];
+      if (title) fallbackLines.push(`**Title:** ${title}`);
+      if (summary) fallbackLines.push(summary);
+      if (checks.length > 0) {
+        fallbackLines.push(`**Verified Locally:**\n${checks.map((c) => `- ${c}`).join('\n')}`);
+      }
+      if (fallbackLines.length > 0) {
+        sections.push(`## Completion Summary\n${fallbackLines.join('\n\n')}`);
+      }
+    }
+
+    return {
+      text: sections.join('\n\n').trim(),
+      repo,
+      branch,
+      shortSha,
+      hasWakeup: Boolean(wakeupText),
+    };
+  }
+
+  function buildFinHandoffText(agent) {
+    return getFinHandoffInfo(agent).text;
+  }
+
   async function openResultUrl(url) {
     if (!url) return;
     try {
@@ -1119,5 +1205,7 @@
   HUD.renderPrayHtml = renderPrayHtml;
   HUD.renderGodspeedHtml = renderGodspeedHtml;
   HUD.renderFinHtml = renderFinHtml;
+  HUD.getFinHandoffInfo = getFinHandoffInfo;
+  HUD.buildFinHandoffText = buildFinHandoffText;
   HUD.openResultUrl = openResultUrl;
 })();

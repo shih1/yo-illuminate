@@ -683,8 +683,96 @@ body {
   cursor: pointer;
 }
 
-.hud-s1-btn:hover {
+.hud-s1-btn:hover:not(:disabled) {
   border-color: #a855f7;
+}
+
+.hud-s1-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Session Handoff Panel inside Telemetry Tab */
+.hud-handoff-panel {
+  border: 1px solid var(--h-border);
+  background: var(--h-surface);
+  display: flex;
+  flex-direction: column;
+  user-select: text;
+}
+
+.hud-handoff-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hud-handoff-badge {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 0;
+}
+
+.hud-handoff-badge.is-ready {
+  border: 1px solid #7c3aed;
+  background: var(--h-fin-bg);
+  color: var(--h-fin-ink);
+}
+
+.hud-handoff-badge.is-pending {
+  border: 1px dashed var(--h-border);
+  color: var(--h-muted);
+}
+
+.hud-handoff-btn:not(:disabled) {
+  border-color: #7c3aed;
+  background: var(--h-fin-bg);
+  color: var(--h-fin-ink);
+}
+
+.hud-handoff-btn:hover:not(:disabled),
+.hud-handoff-btn.is-copied:not(:disabled) {
+  background: #7c3aed;
+  border-color: #7c3aed;
+  color: #ffffff;
+}
+
+.hud-handoff-meta-row {
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hud-handoff-meta {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--h-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-handoff-panel.is-pending > .hud-handoff-meta {
+  padding: 9px 12px;
+  white-space: normal;
+}
+
+.hud-handoff-meta code {
+  font-family: inherit;
+  color: var(--h-ink);
+}
+
+.hud-handoff-preview {
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--h-border);
+  padding-top: 10px;
 }
 
 .hud-s1-grid {
