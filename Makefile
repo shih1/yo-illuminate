@@ -4,6 +4,9 @@ GO_BIN      := backend/bin/illuminate
 HUD_BIN     := mac/illuminate-hud
 PLUGIN_SRC  := .agents/plugins/illuminate
 PLUGIN_DEST := $(HOME)/.gemini/config/plugins/illuminate
+SKILLS_SRC  := .agents/skills
+SKILLS_DEST := $(HOME)/.gemini/config/skills
+SKILL_NAMES := pray godspeed fin
 GO_SRCS     := $(shell find backend -name '*.go' -not -name '*_test.go')
 PREFIX      ?= $(HOME)/.local
 ADDR        ?= 127.0.0.1:17171
@@ -57,20 +60,25 @@ s1: ## Start local Clef-Flash System-1 server (llama serve on :8080)
 bloat: ## Print LOC and % share per subsystem
 	./scripts/bloat.sh
 
-install: build ## Install illuminate binaries (~/.local/bin) and agy plugin (skills + /fin hook)
-	@mkdir -p "$(PREFIX)/bin" "$(dir $(PLUGIN_DEST))"
+install: build ## Install illuminate binaries (~/.local/bin), top-level skills (/pray, /godspeed, /fin), and agy /fin hook plugin
+	@mkdir -p "$(PREFIX)/bin" "$(dir $(PLUGIN_DEST))" "$(SKILLS_DEST)"
 	ln -sf "$(CURDIR)/$(GO_BIN)" "$(PREFIX)/bin/illuminate"
 	ln -sf "$(CURDIR)/$(HUD_BIN)" "$(PREFIX)/bin/illuminate-hud"
 	rm -rf "$(PLUGIN_DEST)"
 	ln -s "$(CURDIR)/$(PLUGIN_SRC)" "$(PLUGIN_DEST)"
-	rm -rf "$(HOME)/.gemini/config/skills/pray" "$(HOME)/.gemini/config/skills/godspeed" "$(HOME)/.gemini/config/skills/fin"
+	@for s in $(SKILL_NAMES); do \
+		rm -rf "$(SKILLS_DEST)/$$s"; \
+		ln -s "$(CURDIR)/$(SKILLS_SRC)/$$s" "$(SKILLS_DEST)/$$s"; \
+	done
 	@echo "Installed binaries to $(PREFIX)/bin/illuminate{,-hud}"
-	@echo "Installed agy plugin (pray, godspeed, fin + Stop/PreToolUse hooks) to $(PLUGIN_DEST)"
+	@echo "Installed top-level skills (/pray, /godspeed, /fin) to $(SKILLS_DEST)"
+	@echo "Installed agy hook plugin (Stop/PreToolUse/PreInvocation) to $(PLUGIN_DEST)"
 
-uninstall: ## Remove installed illuminate binaries and agy plugin symlinks
+uninstall: ## Remove installed illuminate binaries, skills, and agy plugin symlinks
 	rm -f "$(PREFIX)/bin/illuminate" "$(PREFIX)/bin/illuminate-hud"
 	rm -rf "$(PLUGIN_DEST)"
-	@echo "Removed illuminate binaries and agy plugin"
+	@for s in $(SKILL_NAMES); do rm -rf "$(SKILLS_DEST)/$$s"; done
+	@echo "Removed illuminate binaries, skills, and agy plugin"
 
 clean: ## Remove compiled binaries
 	rm -rf backend/bin $(HUD_BIN)

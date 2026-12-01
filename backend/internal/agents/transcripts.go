@@ -79,7 +79,7 @@ var (
 	boxDrawingRe  = regexp.MustCompile(`[┌┐└┘│─]{4,}`)
 	logLineRe     = regexp.MustCompile(`^\s*(?:at \S+|Traceback\b|FAIL\b|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|\[(?:INFO|WARN|ERROR|DEBUG)\]|goroutine \d+)`)
 	aiSlopHeadRe  = regexp.MustCompile(`(?i)^(?:certainly!|sure!|here(?:'s| is) a (?:comprehensive|detailed|complete)\b)`)
-	prayCmdRe     = regexp.MustCompile(`(?i)(?:^|\s)/(?:illuminate:)?pray\b`)
+	prayCmdRe     = regexp.MustCompile(`(?i)(?:^|\s)/(?:illuminate[:\-])?pray\b`)
 )
 
 func CleanUserPrompt(text string) string {

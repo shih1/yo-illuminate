@@ -58,13 +58,13 @@
     return { flat, groups };
   }
 
-  // Match an explicit /godspeed or /illuminate:godspeed skill invocation (ignoring quoted/pasted '>' lines).
+  // Match an explicit /godspeed (or legacy /illuminate:godspeed / /illuminate-godspeed) invocation (ignoring quoted/pasted '>' lines).
   function isExplicitGodspeedTurn(turn) {
     const lines = String(turn?.userPrompt || '').split(/\r?\n/);
     return lines.some((line) => {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith('>')) return false;
-      return /(?:^|\s)\/(?:illuminate:)?godspeed\b/i.test(trimmed);
+      return /(?:^|\s)\/(?:illuminate[:\-])?godspeed\b/i.test(trimmed);
     });
   }
 
