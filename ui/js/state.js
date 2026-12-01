@@ -26,6 +26,7 @@
     selection: { type: 'view', id: 'preset:all' },
     selectedConversationId: null,
     expandedPlans: new Map(),
+    expandedCharts: new Set(),
     trace: {
       open: false,
       loading: false,

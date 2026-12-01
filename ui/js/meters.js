@@ -17,8 +17,8 @@
     const hasScore = agent.pPercent !== null && agent.pPercent !== undefined;
     const pts = Array.isArray(agent.history) ? agent.history : [];
 
-    const strokeColor = hasScore ? spectrumColor(agent.pPercent) : 'rgba(255,255,255,0.35)';
-    const fillColor = hasScore ? spectrumColor(agent.pPercent, 0.22) : 'rgba(255,255,255,0.06)';
+    const strokeColor = hasScore ? spectrumColor(agent.pPercent) : 'rgba(24,24,27,0.35)';
+    const fillColor = hasScore ? spectrumColor(agent.pPercent, 0.16) : 'rgba(24,24,27,0.05)';
 
     const latestTok =
       (pts.length > 0 && pts[pts.length - 1].contextTokens) || agent.contextTokens || 0;
@@ -43,7 +43,7 @@
           : agent.s1Status === 'offline'
             ? 's1 offline'
             : 'no context';
-      svgInner = `<text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="8.5" font-family="SF Mono, monospace">${esc(msg)}</text>`;
+      svgInner = `<text x="${W / 2}" y="${H / 2 + 3}" text-anchor="middle" fill="rgba(24,24,27,0.45)" font-size="8.5" font-family="SF Mono, monospace">${esc(msg)}</text>`;
     } else {
       const tokVals = pts.map((p) => p.contextTokens || 0);
       const minTok = Math.min(...tokVals);
@@ -74,15 +74,15 @@
       const xEndLabel = useTokAxis ? `${formatTokens(maxTok)} tok` : `T${pts[pts.length - 1].turn}`;
 
       svgInner = `
-        <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2,2" />
-        <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="rgba(255,255,255,0.2)" />
+        <line x1="${padL}" y1="${midY}" x2="${W - padR}" y2="${midY}" stroke="rgba(24,24,27,0.12)" stroke-dasharray="2,2" />
+        <line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="rgba(24,24,27,0.18)" />
         ${pts.length > 1 ? `<polygon points="${areaPoints}" fill="${fillColor}" />` : ''}
         ${pts.length > 1 ? `<polyline points="${linePoints}" fill="none" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />` : ''}
         <circle cx="${lastX}" cy="${lastY}" r="2.6" fill="${strokeColor}" />
-        <text x="2" y="${padT + 5}" fill="rgba(255,255,255,0.45)" font-size="7" font-family="SF Mono, monospace">100</text>
-        <text x="10" y="${baseY}" fill="rgba(255,255,255,0.4)" font-size="7" font-family="SF Mono, monospace">0</text>
-        <text x="${padL}" y="${H - 1}" fill="rgba(255,255,255,0.45)" font-size="7" font-family="SF Mono, monospace">${esc(xStartLabel)}</text>
-        <text x="${W - padR}" y="${H - 1}" text-anchor="end" fill="rgba(255,255,255,0.45)" font-size="7" font-family="SF Mono, monospace">${esc(xEndLabel)}</text>
+        <text x="2" y="${padT + 5}" fill="rgba(24,24,27,0.5)" font-size="7" font-family="SF Mono, monospace">100</text>
+        <text x="10" y="${baseY}" fill="rgba(24,24,27,0.45)" font-size="7" font-family="SF Mono, monospace">0</text>
+        <text x="${padL}" y="${H - 1}" fill="rgba(24,24,27,0.5)" font-size="7" font-family="SF Mono, monospace">${esc(xStartLabel)}</text>
+        <text x="${W - padR}" y="${H - 1}" text-anchor="end" fill="rgba(24,24,27,0.5)" font-size="7" font-family="SF Mono, monospace">${esc(xEndLabel)}</text>
       `;
     }
 
@@ -92,14 +92,17 @@
       <div class="ccm-wrap" title="${esc(promptTip)}">
         <div class="ccm-head">
           <span>GODSPEED</span>
-          <span>${esc(tokLabel)}</span>
+          <div class="ccm-head-right">
+            <span>${esc(tokLabel)}</span>
+            <button type="button" class="ccm-close" data-chart-close="${esc(agent.id)}" title="Hide line graph" aria-label="Hide line graph">×</button>
+          </div>
         </div>
         <svg class="ccm-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${svgInner}</svg>
       </div>
     `;
   }
 
-  function renderVUMeter(agent) {
+  function renderVUMeter(agent, isChartOpen = false) {
     const hasScore = agent.pPercent !== null && agent.pPercent !== undefined;
     const pct = hasScore ? Math.max(0, Math.min(100, Number(agent.pPercent) || 0)) : 0;
     const segments = 10;
@@ -108,12 +111,14 @@
     for (let i = segments; i >= 1; i--) {
       const segPct = (i / segments) * 100;
       const isLit = i <= litCount;
-      const bg = isLit ? spectrumColor(segPct) : 'rgba(255,255,255,0.1)';
-      const glow = isLit && agent.ctaReady ? `box-shadow:0 0 6px ${spectrumColor(segPct, 0.7)};` : '';
+      const bg = isLit ? spectrumColor(segPct) : 'rgba(24,24,27,0.08)';
+      const glow = isLit && agent.ctaReady ? `box-shadow:0 0 5px ${spectrumColor(segPct, 0.45)};` : '';
       bars.push(`<span class="vu-seg" style="background:${bg};${glow}"></span>`);
     }
+    const statusTip = hasScore ? `${pct}%` : agent.s1Status || '—';
+    const actionTip = isChartOpen ? 'Right-click to hide line graph' : 'Right-click to show line graph';
     return `
-      <div class="vu-meter ${agent.ctaReady ? 'cta-ready' : ''}" title="P(godspeed | context): ${hasScore ? `${pct}%` : agent.s1Status || '—'}">
+      <div class="vu-meter ${agent.ctaReady ? 'cta-ready' : ''}" title="P(godspeed | context): ${esc(statusTip)} · ${actionTip}">
         <div class="vu-bars">${bars.join('')}</div>
         <span class="vu-label">VU</span>
       </div>

@@ -498,6 +498,7 @@
     const runs = state.latestPayload.godspeedRuns || [];
     const sig = JSON.stringify({
       sel: state.selection,
+      charts: [...state.expandedCharts].sort(),
       runs: runs.slice(0, 4).map((r) => [r.id, r.status, r.resultUrl, r.error]),
       trace: [state.trace.open, state.trace.loading, state.trace.key, state.trace.turnIdx, state.trace.error],
       agents: activeAgents.map((a) => [
@@ -593,31 +594,34 @@
             ? '<span class="cta-chip">READY</span>'
             : '';
 
+        const showChart = state.expandedCharts.has(a.id);
+
         return `
-          <article class="card ${a.isCompleted ? 'card-completed' : a.ctaReady ? 'card-cta-ready' : ''}" data-pane-agent="${esc(a.id)}">
-            <div class="card-head">
-              <div class="card-title-group">
-                <h1 class="card-title" title="${esc(a.header)}">${esc(a.header)}</h1>
-                ${statusChip}
-                ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
-              </div>
-              <div class="card-score">
-                ${actionBtns}
-                ${traceBtn}
-                ${deltaHtml}
-                <span class="card-pct" style="color:${a.isCompleted ? '#0369a1' : scoreColor}">${a.isCompleted ? 'DONE' : pctText}</span>
+          <article class="card ${a.isCompleted ? 'card-completed' : a.ctaReady ? 'card-cta-ready' : ''} ${showChart ? 'is-chart-open' : ''}" data-pane-agent="${esc(a.id)}">
+            <div class="card-main">
+              ${HUD.renderVUMeter(a, showChart)}
+              <div class="card-body">
+                <div class="card-head">
+                  <div class="card-title-group">
+                    <h1 class="card-title" title="${esc(a.header)}">${esc(a.header)}</h1>
+                    ${statusChip}
+                    ${a.pwd ? `<span class="card-sub-chip" title="${esc(a.cwdFull || a.pwd)}">${esc(a.pwd)}</span>` : ''}
+                  </div>
+                  <div class="card-score">
+                    ${actionBtns}
+                    ${traceBtn}
+                    ${deltaHtml}
+                    <span class="card-pct" style="color:${a.isCompleted ? '#0369a1' : scoreColor}">${a.isCompleted ? 'DONE' : pctText}</span>
+                  </div>
+                </div>
+
+                ${primaryText ? `<div class="card-objective" title="${esc(primaryText)}">${esc(primaryText)}</div>` : ''}
+                ${a.currentCmd ? `<div class="card-cmd" title="${esc(a.currentCmd)}">$ ${esc(a.currentCmd)}</div>` : ''}
+                ${stats.length > 0 ? `<div class="card-footer"><span>${esc(stats.join(' · '))}</span></div>` : ''}
               </div>
             </div>
 
-            ${primaryText ? `<div class="card-objective" title="${esc(primaryText)}">${esc(primaryText)}</div>` : ''}
-            ${a.currentCmd ? `<div class="card-cmd" title="${esc(a.currentCmd)}">$ ${esc(a.currentCmd)}</div>` : ''}
-
-            <div class="meter-row">
-              ${HUD.renderVUMeter(a)}
-              <div class="meter-chart">${HUD.renderConfidenceContextMonitor(a)}</div>
-            </div>
-
-            ${stats.length > 0 ? `<div class="card-footer"><span>${esc(stats.join(' · '))}</span></div>` : ''}
+            ${showChart ? `<div class="meter-chart">${HUD.renderConfidenceContextMonitor(a)}</div>` : ''}
           </article>
         `;
       })
@@ -655,6 +659,29 @@
       btn.addEventListener('click', () => {
         const pid = btn.dataset.tracePid;
         openTrace(`pid:${pid}`, `pid=${encodeURIComponent(pid)}`);
+      });
+    });
+    els.stage.querySelectorAll('[data-pane-agent]').forEach((cardEl) => {
+      cardEl.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        const id = cardEl.dataset.paneAgent;
+        if (!id) return;
+        if (state.expandedCharts.has(id)) {
+          state.expandedCharts.delete(id);
+        } else {
+          state.expandedCharts.add(id);
+        }
+        renderStage(true);
+      });
+    });
+    els.stage.querySelectorAll('[data-chart-close]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.chartClose;
+        if (id && state.expandedCharts.has(id)) {
+          state.expandedCharts.delete(id);
+          renderStage(true);
+        }
       });
     });
     bindFinStripEvents();

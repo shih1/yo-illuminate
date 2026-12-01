@@ -381,11 +381,12 @@ body {
   color: var(--ink-muted);
 }
 
-/* Godspeed Readiness Chart */
+/* Godspeed Readiness Chart (Right-Click Drawer — Unified Light Surface) */
 .ccm-wrap {
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 7px;
-  background: var(--plot-bg);
+  background: var(--bg);
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -397,8 +398,31 @@ body {
   justify-content: space-between;
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
   font-size: 9px;
-  color: rgba(255, 255, 255, 0.55);
+  font-weight: 600;
+  color: var(--ink-muted);
   letter-spacing: 0.05em;
+}
+
+.ccm-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ccm-close {
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.ccm-close:hover {
+  background: rgba(24, 24, 27, 0.08);
+  color: var(--ink);
 }
 
 .ccm-svg {
@@ -578,29 +602,41 @@ body {
   gap: 10px;
 }
 
-/* Vertical Audio VU Meter + Sparkline Row */
-.meter-row {
+/* Unified Card Main (Vertical VU Rail + Card Body) & Right-Click Chart */
+.card-main {
   display: flex;
   align-items: stretch;
-  gap: 8px;
+  gap: 10px;
+}
+
+.card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .meter-chart {
-  flex: 1;
+  width: 100%;
   min-width: 0;
+  padding-top: 2px;
 }
 
 .vu-meter {
-  width: 24px;
+  width: 22px;
+  min-height: 54px;
   padding: 5px 4px 4px;
   border-radius: 7px;
-  background: var(--plot-bg);
+  background: var(--bg);
+  border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
   gap: 3px;
   flex-shrink: 0;
+  cursor: context-menu;
 }
 
 .vu-bars {
@@ -622,7 +658,8 @@ body {
 .vu-label {
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
   font-size: 7.5px;
-  color: rgba(255, 255, 255, 0.5);
+  font-weight: 600;
+  color: var(--ink-muted);
   letter-spacing: 0.04em;
 }
 
