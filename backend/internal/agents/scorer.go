@@ -485,12 +485,17 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		if filePath != "" {
 			fpPtr = &filePath
 		}
+		var convID string
+		if proc != nil {
+			convID = proc.ActiveConversationID
+		}
 		return types.AgentCard{
 			OK:               true,
 			ID:               id,
 			PID:              pidPtr,
 			IsLive:           proc != nil,
 			Kind:             kind,
+			ConversationID:   convID,
 			FilePath:         fpPtr,
 			FileName:         "no transcript yet",
 			Repo:             repo,
@@ -664,10 +669,16 @@ type DiscoveryResult struct {
 	UpdatedAt string                    `json:"updatedAt"`
 }
 
-func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
-	liveProcs := FindAgents()
-	transcripts := DiscoverAllTranscripts()
-
+// matchProcsToTranscripts binds live CLI processes to their active transcript paths.
+// Pass 0 (exact): for AGY processes inspected by lsof, bind strictly to the open
+// presence/<id>.lock or conversations/<id>.db conversation (or empty if freshly /cleared
+// with no active conversation or no transcript written yet — never steal an old transcript).
+// Pass 1 & 2 (fallback): only for processes without lsof conversation inspection.
+func matchProcsToTranscripts(
+	liveProcs []types.ProcessInfo,
+	transcripts []TranscriptMeta,
+	resolveByConv func(string) string,
+) []string {
 	type previewItem struct {
 		meta    TranscriptMeta
 		preview types.AgentCard
@@ -689,38 +700,74 @@ func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
 		})
 	}
 
-	// 2-pass matching:
-	// Pass 1: exact RepoFromCWD == transcript.Repo matches first.
-	matchedTranscriptIdx := make([]int, len(liveProcs))
-	for i := range matchedTranscriptIdx {
-		matchedTranscriptIdx[i] = -1
-	}
+	matchedPaths := make([]string, len(liveProcs))
+	resolved := make([]bool, len(liveProcs))
+
+	// Pass 0: exact active conversation ID from lsof.
 	for i := range liveProcs {
+		proc := liveProcs[i]
+		if proc.ActiveConversationID != "" {
+			resolved[i] = true
+			for idx := range previews {
+				if previews[idx].meta.SessionID == proc.ActiveConversationID {
+					previews[idx].claimed = true
+					matchedPaths[i] = previews[idx].meta.FilePath
+					break
+				}
+			}
+			if matchedPaths[i] == "" && resolveByConv != nil {
+				matchedPaths[i] = resolveByConv(proc.ActiveConversationID)
+			}
+			continue
+		}
+		// If lsof inspected a live AGY process and it has no open presence/conversations fd,
+		// it is sitting at a blank or freshly /cleared prompt — do not attach a stale transcript.
+		if proc.Kind == "AGY" && proc.LsofInspected {
+			resolved[i] = true
+		}
+	}
+
+	// Pass 1: exact RepoFromCWD == transcript.Repo matches first (for unresolved procs only).
+	for i := range liveProcs {
+		if resolved[i] {
+			continue
+		}
 		proc := liveProcs[i]
 		if proc.RepoFromCWD != nil && *proc.RepoFromCWD != "" {
 			for idx := range previews {
 				if !previews[idx].claimed && previews[idx].meta.Kind == proc.Kind && previews[idx].preview.Repo == *proc.RepoFromCWD {
 					previews[idx].claimed = true
-					matchedTranscriptIdx[i] = idx
+					matchedPaths[i] = previews[idx].meta.FilePath
+					resolved[i] = true
 					break
 				}
 			}
 		}
 	}
-	// Pass 2: assign remaining unclaimed transcripts to remaining CLI processes by kind.
+
+	// Pass 2: assign remaining unclaimed transcripts to remaining unresolved processes by kind.
 	for i := range liveProcs {
-		proc := liveProcs[i]
-		if matchedTranscriptIdx[i] != -1 {
+		if resolved[i] {
 			continue
 		}
+		proc := liveProcs[i]
 		for idx := range previews {
 			if !previews[idx].claimed && previews[idx].meta.Kind == proc.Kind {
 				previews[idx].claimed = true
-				matchedTranscriptIdx[i] = idx
+				matchedPaths[i] = previews[idx].meta.FilePath
+				resolved[i] = true
 				break
 			}
 		}
 	}
+
+	return matchedPaths
+}
+
+func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
+	liveProcs := FindAgents()
+	transcripts := DiscoverAllTranscripts()
+	matchedPaths := matchProcsToTranscripts(liveProcs, transcripts, ResolveTranscriptByConversation)
 
 	agents := make([]types.AgentCard, 0, len(liveProcs))
 	for i := range liveProcs {
@@ -728,11 +775,7 @@ func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
 		pOpts := opts
 		pOpts.Proc = &proc
 		pOpts.Kind = proc.Kind
-		if idx := matchedTranscriptIdx[i]; idx != -1 {
-			agents = append(agents, ScoreTranscriptFile(previews[idx].meta.FilePath, pOpts))
-		} else {
-			agents = append(agents, ScoreTranscriptFile("", pOpts))
-		}
+		agents = append(agents, ScoreTranscriptFile(matchedPaths[i], pOpts))
 	}
 
 	s1Proc := s1.FindS1Process(opts.S1Endpoint, nil)

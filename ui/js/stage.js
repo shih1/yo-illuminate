@@ -37,8 +37,13 @@
     return agents[0];
   }
 
-  function traceQueryForAgent(agent) {
+  function agentSessionKey(agent) {
     if (!agent) return '';
+    return `${agent.id}::${agent.conversationId || ''}::${agent.filePath || ''}`;
+  }
+
+  function traceQueryForAgent(agent) {
+    if (!agent || !agent.filePath) return '';
     if (agent.pid) return `pid=${encodeURIComponent(String(agent.pid))}`;
     if (agent.conversationId) return `conversation=${encodeURIComponent(agent.conversationId)}`;
     return '';
@@ -49,6 +54,7 @@
     if (!agent) {
       state.trace = {
         agentId: null,
+        sessionKey: null,
         loading: false,
         data: null,
         error: null,
@@ -59,10 +65,12 @@
       return;
     }
 
+    const sessionKey = agentSessionKey(agent);
     const query = traceQueryForAgent(agent);
     if (!query) {
       state.trace = {
         agentId: agent.id,
+        sessionKey,
         loading: false,
         data: null,
         error: 'no transcript yet',
@@ -74,15 +82,16 @@
       return;
     }
 
-    const sameAgent = state.trace.agentId === agent.id;
+    const sameSession = state.trace.sessionKey === sessionKey;
     const age = Date.now() - (state.trace.lastFetchedAt || 0);
-    if (!force && sameAgent && (state.trace.loading || age < 3500)) {
+    if (!force && sameSession && (state.trace.loading || age < 3500)) {
       return;
     }
 
-    const targetAgentId = agent.id;
-    state.trace.agentId = targetAgentId;
-    if (!sameAgent) {
+    const targetSessionKey = sessionKey;
+    state.trace.agentId = agent.id;
+    state.trace.sessionKey = targetSessionKey;
+    if (!sameSession) {
       state.trace.loading = true;
       state.trace.data = null;
       state.trace.error = null;
@@ -94,7 +103,7 @@
     try {
       const resp = await fetch(`/api/trace?${query}`);
       const res = await resp.json();
-      if (state.trace.agentId !== targetAgentId) return;
+      if (state.trace.sessionKey !== targetSessionKey) return;
       state.trace.loading = false;
       state.trace.lastFetchedAt = Date.now();
       if (!res.ok) {
@@ -105,7 +114,7 @@
         state.trace.error = null;
       }
     } catch (err) {
-      if (state.trace.agentId !== targetAgentId) return;
+      if (state.trace.sessionKey !== targetSessionKey) return;
       state.trace.loading = false;
       state.trace.lastFetchedAt = Date.now();
       state.trace.error = err.message || String(err);
@@ -115,7 +124,7 @@
 
   // Estimate USD cost from trace turns (or blended context token fallback).
   function computeTelemetry(agent) {
-    const tr = state.trace.agentId === agent.id ? state.trace.data : null;
+    const tr = state.trace.sessionKey === agentSessionKey(agent) ? state.trace.data : null;
     const turns = Array.isArray(tr?.turns) ? tr.turns : [];
 
     let totalInput = 0;
@@ -151,6 +160,7 @@
     if (!agent) {
       state.s1Debug = {
         agentId: null,
+        sessionKey: null,
         loading: false,
         data: null,
         error: null,
@@ -160,33 +170,36 @@
       return;
     }
 
+    const sessionKey = agentSessionKey(agent);
     const query = traceQueryForAgent(agent);
     if (!query) {
       state.s1Debug = {
         agentId: agent.id,
+        sessionKey,
         loading: false,
         data: null,
         error: 'no transcript linked yet',
         subTab: state.s1Debug.subTab || 'state',
         lastFetchedAt: Date.now(),
       };
-      renderStage();
+      renderStage(true);
       return;
     }
 
-    const sameAgent = state.s1Debug.agentId === agent.id;
+    const sameSession = state.s1Debug.sessionKey === sessionKey;
     const age = Date.now() - (state.s1Debug.lastFetchedAt || 0);
-    if (!force && sameAgent && (state.s1Debug.loading || age < 3500)) {
+    if (!force && sameSession && (state.s1Debug.loading || age < 3500)) {
       return;
     }
 
-    const targetAgentId = agent.id;
-    state.s1Debug.agentId = targetAgentId;
-    if (!sameAgent) {
+    const targetSessionKey = sessionKey;
+    state.s1Debug.agentId = agent.id;
+    state.s1Debug.sessionKey = targetSessionKey;
+    if (!sameSession) {
       state.s1Debug.loading = true;
       state.s1Debug.data = null;
       state.s1Debug.error = null;
-      renderStage();
+      renderStage(true);
     } else {
       state.s1Debug.loading = true;
     }
@@ -194,7 +207,7 @@
     try {
       const resp = await fetch(`/api/s1/debug?${query}`);
       const res = await resp.json();
-      if (state.s1Debug.agentId !== targetAgentId) return;
+      if (state.s1Debug.sessionKey !== targetSessionKey) return;
       state.s1Debug.loading = false;
       state.s1Debug.lastFetchedAt = Date.now();
       if (!resp.ok || !res.ok) {
@@ -205,17 +218,17 @@
         state.s1Debug.error = null;
       }
     } catch (err) {
-      if (state.s1Debug.agentId !== targetAgentId) return;
+      if (state.s1Debug.sessionKey !== targetSessionKey) return;
       state.s1Debug.loading = false;
       state.s1Debug.lastFetchedAt = Date.now();
       state.s1Debug.error = err.message || String(err);
     }
-    renderStage();
+    renderStage(true);
   }
 
   function renderS1DiagnosticsHtml(agent) {
     const dbgState = state.s1Debug;
-    const isCurrent = dbgState.agentId === agent.id;
+    const isCurrent = dbgState.sessionKey === agentSessionKey(agent);
     const d = isCurrent ? dbgState.data : null;
 
     if (!isCurrent || (dbgState.loading && !d)) {
@@ -361,14 +374,15 @@
 
   function renderTraceHtml(agent) {
     const tr = state.trace;
-    if (tr.loading && tr.agentId === agent.id) {
+    const isCur = tr.sessionKey === agentSessionKey(agent);
+    if (tr.loading && isCur) {
       return '<div class="hud-empty">loading trace…</div>';
     }
-    if (tr.error && tr.agentId === agent.id && !tr.data) {
+    if (tr.error && isCur && !tr.data) {
       return `<div class="hud-empty">${esc(tr.error.toLowerCase())}</div>`;
     }
 
-    const turns = Array.isArray(tr.data?.turns) ? tr.data.turns : [];
+    const turns = isCur && Array.isArray(tr.data?.turns) ? tr.data.turns : [];
     if (turns.length === 0) {
       return '<div class="hud-empty">no turns recorded yet</div>';
     }
@@ -587,6 +601,7 @@
     const completedCount = (state.latestPayload.completedTasks || []).length;
     const sig = JSON.stringify({
       agentId: agent.id,
+      sessionKey: agentSessionKey(agent),
       phase,
       tab: state.activeTab,
       tabs,

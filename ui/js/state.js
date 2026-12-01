@@ -59,6 +59,7 @@
     toastTimer: null,
     trace: {
       agentId: null,
+      sessionKey: null,
       loading: false,
       data: null,
       error: null,
@@ -68,6 +69,7 @@
     },
     s1Debug: {
       agentId: null,
+      sessionKey: null,
       loading: false,
       data: null,
       error: null,

@@ -108,8 +108,10 @@ type ProcessInfo struct {
 	IsS1Server  bool    `json:"isS1Server,omitempty"`
 	ModelPath   *string `json:"modelPath,omitempty"`
 	Port        *int    `json:"port,omitempty"`
-	CWD         *string `json:"cwd,omitempty"`
-	RepoFromCWD *string `json:"repoFromCwd,omitempty"`
+	CWD                  *string `json:"cwd,omitempty"`
+	RepoFromCWD          *string `json:"repoFromCwd,omitempty"`
+	ActiveConversationID string  `json:"activeConversationId,omitempty"`
+	LsofInspected        bool    `json:"-"`
 }
 
 // CompletedTaskAgent links a completed task to the originating agent session.

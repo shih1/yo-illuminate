@@ -18,7 +18,7 @@ func ResolveTranscriptByConversation(convID string) string {
 		return ""
 	}
 	logsDir := filepath.Join(s1.AppPaths.BrainDir, id, ".system_generated", "logs")
-	for _, name := range []string{"transcript.jsonl", "transcript_full.jsonl"} {
+	for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
 		cand := filepath.Join(logsDir, name)
 		if st, err := os.Stat(cand); err == nil && !st.IsDir() {
 			return cand

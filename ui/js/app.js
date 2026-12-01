@@ -39,10 +39,15 @@
   function handlePayload(payload) {
     if (!payload || !payload.ok) return;
     const prevSelected = state.selectedId;
+    const prevAgent = (state.latestPayload.agents || []).find((a) => a.id === prevSelected);
+    const prevSession = prevAgent ? `${prevAgent.id}::${prevAgent.conversationId || ''}::${prevAgent.filePath || ''}` : null;
     state.latestPayload = payload;
     reconcileSelection();
-    renderAll(false);
-    HUD.loadTraceForSelected(state.selectedId !== prevSelected);
+    const curAgent = (state.latestPayload.agents || []).find((a) => a.id === state.selectedId);
+    const curSession = curAgent ? `${curAgent.id}::${curAgent.conversationId || ''}::${curAgent.filePath || ''}` : null;
+    const sessionChanged = state.selectedId !== prevSelected || curSession !== prevSession;
+    renderAll(sessionChanged);
+    HUD.loadTraceForSelected(sessionChanged);
   }
 
   if (els.themeToggleBtn) {

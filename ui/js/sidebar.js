@@ -101,7 +101,7 @@
       theme: state.theme,
       selectedId: state.selectedId,
       peekedId: state.peekedId,
-      agents: agents.map((a) => [a.id, agentDisplayName(a), agentPhase(a), a.pPercent]),
+      agents: agents.map((a) => [a.id, a.conversationId || '', agentDisplayName(a), agentPhase(a), a.pPercent]),
     });
     if (!force && sig === lastSidebarSig) return;
     lastSidebarSig = sig;

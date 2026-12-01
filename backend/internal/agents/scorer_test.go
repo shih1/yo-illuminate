@@ -253,3 +253,104 @@ func TestScoreTranscriptFileRequiresManualPrayEntry(t *testing.T) {
 		t.Fatalf("expected pray/SKILL.md read transcript InPray=true, got false")
 	}
 }
+
+func TestParseLsofOutputExtractsCWDAndActiveConversation(t *testing.T) {
+	raw := strings.Join([]string{
+		"p75876",
+		"fcwd",
+		"n/Users/yoshih/yo-illuminate",
+		"f15",
+		"n/Users/yoshih/.gemini/antigravity-cli/brain/old-cleared-conv-1111",
+		"f13",
+		"n/Users/yoshih/.gemini/antigravity-cli/conversations/active-conv-2222.db",
+		"f29",
+		"n/Users/yoshih/.gemini/antigravity-cli/presence/active-conv-2222.lock",
+		"p99999",
+		"fcwd",
+		"n/Users/yoshih/yo-illuminate",
+		"f20",
+		"n/Users/yoshih/.gemini/antigravity-cli/brain/old-cleared-conv-3333",
+		"",
+	}, "\n")
+
+	got := parseLsofOutput(raw)
+	m1, ok := got[75876]
+	if !ok {
+		t.Fatalf("expected PID 75876 in lsof output")
+	}
+	if m1.CWD != "/Users/yoshih/yo-illuminate" {
+		t.Fatalf("expected CWD /Users/yoshih/yo-illuminate, got %q", m1.CWD)
+	}
+	if m1.ActiveConversationID != "active-conv-2222" {
+		t.Fatalf("expected active-conv-2222, got %q", m1.ActiveConversationID)
+	}
+
+	m2, ok := got[99999]
+	if !ok {
+		t.Fatalf("expected PID 99999 in lsof output")
+	}
+	if m2.CWD != "/Users/yoshih/yo-illuminate" {
+		t.Fatalf("expected CWD /Users/yoshih/yo-illuminate for cleared PID, got %q", m2.CWD)
+	}
+	if m2.ActiveConversationID != "" {
+		t.Fatalf("expected empty ActiveConversationID for freshly cleared PID, got %q", m2.ActiveConversationID)
+	}
+}
+
+func TestMatchProcsToTranscriptsHandlesClearWithoutStealingOldTranscript(t *testing.T) {
+	root := t.TempDir()
+	oldPath := filepath.Join(root, "brain", "conv-old", ".system_generated", "logs", "transcript_full.jsonl")
+	newPath := filepath.Join(root, "brain", "conv-new", ".system_generated", "logs", "transcript_full.jsonl")
+	for _, p := range []string{oldPath, newPath} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Old transcript has seen paths in repo "yo-illuminate".
+	oldContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray old task</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"read_file","args":{"Path":"/Users/yoshih/yo-illuminate/README.md"}}]}
+`
+	// New post-/clear transcript has NO file paths yet (Repo == "").
+	newContent := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>fresh chat</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","content":"Hi!"}
+`
+	if err := os.WriteFile(oldPath, []byte(oldContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newPath, []byte(newContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := "yo-illuminate"
+	transcripts := []TranscriptMeta{
+		{Kind: "AGY", FilePath: newPath, SessionID: "conv-new", MtimeMs: 2000},
+		{Kind: "AGY", FilePath: oldPath, SessionID: "conv-old", MtimeMs: 1000},
+	}
+
+	// Case 1: Freshly /cleared PID with new conv ID whose transcript doesn't exist yet -> must stay empty (""), NOT steal conv-old.
+	procs := []types.ProcessInfo{
+		{PID: 1001, Kind: "AGY", RepoFromCWD: &repo, ActiveConversationID: "conv-brand-new-empty", LsofInspected: true},
+	}
+	matched := matchProcsToTranscripts(procs, transcripts, func(string) string { return "" })
+	if matched[0] != "" {
+		t.Fatalf("expected empty transcript for brand-new /cleared conv, got %q", matched[0])
+	}
+
+	// Case 2: Freshly /cleared PID inspected by lsof with no open presence/db yet -> must stay empty (""), NOT steal conv-old.
+	procs = []types.ProcessInfo{
+		{PID: 1002, Kind: "AGY", RepoFromCWD: &repo, ActiveConversationID: "", LsofInspected: true},
+	}
+	matched = matchProcsToTranscripts(procs, transcripts, func(string) string { return "" })
+	if matched[0] != "" {
+		t.Fatalf("expected empty transcript for blank /cleared agy PID, got %q", matched[0])
+	}
+
+	// Case 3: Post-/clear PID with first prompt sent (conv-new has Repo=="") -> must bind to conv-new, NOT conv-old!
+	procs = []types.ProcessInfo{
+		{PID: 1003, Kind: "AGY", RepoFromCWD: &repo, ActiveConversationID: "conv-new", LsofInspected: true},
+	}
+	matched = matchProcsToTranscripts(procs, transcripts, func(string) string { return "" })
+	if matched[0] != newPath {
+		t.Fatalf("expected PID 1003 to bind to %q, got %q", newPath, matched[0])
+	}
+}
