@@ -146,6 +146,196 @@
     };
   }
 
+  async function loadS1DebugForSelected(force = false) {
+    const agent = getSelectedAgent();
+    if (!agent) {
+      state.s1Debug = {
+        agentId: null,
+        loading: false,
+        data: null,
+        error: null,
+        subTab: state.s1Debug.subTab || 'state',
+        lastFetchedAt: 0,
+      };
+      return;
+    }
+
+    const query = traceQueryForAgent(agent);
+    if (!query) {
+      state.s1Debug = {
+        agentId: agent.id,
+        loading: false,
+        data: null,
+        error: 'no transcript linked yet',
+        subTab: state.s1Debug.subTab || 'state',
+        lastFetchedAt: Date.now(),
+      };
+      renderStage();
+      return;
+    }
+
+    const sameAgent = state.s1Debug.agentId === agent.id;
+    const age = Date.now() - (state.s1Debug.lastFetchedAt || 0);
+    if (!force && sameAgent && (state.s1Debug.loading || age < 3500)) {
+      return;
+    }
+
+    const targetAgentId = agent.id;
+    state.s1Debug.agentId = targetAgentId;
+    if (!sameAgent) {
+      state.s1Debug.loading = true;
+      state.s1Debug.data = null;
+      state.s1Debug.error = null;
+      renderStage();
+    } else {
+      state.s1Debug.loading = true;
+    }
+
+    try {
+      const resp = await fetch(`/api/s1/debug?${query}`);
+      const res = await resp.json();
+      if (state.s1Debug.agentId !== targetAgentId) return;
+      state.s1Debug.loading = false;
+      state.s1Debug.lastFetchedAt = Date.now();
+      if (!resp.ok || !res.ok) {
+        state.s1Debug.data = null;
+        state.s1Debug.error = res.error || 's1 context unavailable';
+      } else {
+        state.s1Debug.data = res;
+        state.s1Debug.error = null;
+      }
+    } catch (err) {
+      if (state.s1Debug.agentId !== targetAgentId) return;
+      state.s1Debug.loading = false;
+      state.s1Debug.lastFetchedAt = Date.now();
+      state.s1Debug.error = err.message || String(err);
+    }
+    renderStage();
+  }
+
+  function renderS1DiagnosticsHtml(agent) {
+    const dbgState = state.s1Debug;
+    const isCurrent = dbgState.agentId === agent.id;
+    const d = isCurrent ? dbgState.data : null;
+
+    if (!isCurrent || (dbgState.loading && !d)) {
+      return `
+        <div class="hud-s1-diag">
+          <div class="hud-s1-head">
+            <span class="hud-s1-title">S1 MODEL KWARGS DIAGNOSTICS</span>
+            <button type="button" class="hud-s1-btn" data-s1-refresh="1">↻ Refresh</button>
+          </div>
+          <div class="hud-empty">loading s1 context…</div>
+        </div>
+      `;
+    }
+
+    if (!d) {
+      return `
+        <div class="hud-s1-diag">
+          <div class="hud-s1-head">
+            <span class="hud-s1-title">S1 MODEL KWARGS DIAGNOSTICS</span>
+            <button type="button" class="hud-s1-btn" data-s1-refresh="1">↻ Refresh</button>
+          </div>
+          <div class="hud-empty">${esc((dbgState.error || 'no s1 context').toLowerCase())}</div>
+        </div>
+      `;
+    }
+
+    const scoreVal = typeof d.pPercent === 'number' ? `${d.pPercent}%` : (d.s1Status || '—');
+    const latStr = typeof d.latencyMs === 'number' && d.latencyMs > 0 ? `${(d.latencyMs / 1000).toFixed(1)}s` : d.s1Status || 'idle';
+    const tokStr = typeof d.inputTokens === 'number' && d.inputTokens > 0
+      ? `${d.inputTokens.toLocaleString()} tok in`
+      : `~${(d.estTokens || 0).toLocaleString()} tok est`;
+
+    const hRaw = Number(d.humanRawChars) || 0;
+    const hKept = Number(d.humanKeptChars) || 0;
+    const aRaw = Number(d.agentRawChars) || 0;
+    const aKept = Number(d.agentKeptChars) || 0;
+    const aDropPct = aRaw > 0 ? Math.max(0, Math.round(((aRaw - aKept) / aRaw) * 100)) : 0;
+
+    const events = Array.isArray(d.events) ? d.events : [];
+    const subTab = dbgState.subTab || 'state';
+
+    let bodyHtml = '';
+    if (subTab === 'log') {
+      if (events.length === 0) {
+        bodyHtml = '<div class="hud-empty">no filters triggered — raw context passed through cleanly</div>';
+      } else {
+        bodyHtml = `
+          <div class="hud-s1-log">
+            ${events
+              .map((ev) => {
+                const isDrop = ev.kind === 'dropped';
+                const saved = ev.savedRunes > 0 ? `-${ev.savedRunes.toLocaleString()} r` : ev.kind;
+                return `
+                  <div class="hud-s1-log-item ${isDrop ? 'is-drop' : ''}">
+                    <span class="hud-s1-rule">${esc(ev.rule)}</span>
+                    <span class="hud-s1-log-msg">${esc(ev.summary)}</span>
+                    <span class="hud-s1-log-saved">${esc(saved)}</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `;
+      }
+    } else if (subTab === 'questions') {
+      const qObj = {
+        model: d.model || 'clef-flash',
+        questions: {
+          [d.questionKey || 'godspeed']: {
+            type: 'noul',
+            instructions: d.questionPrompt || '',
+          },
+        },
+      };
+      bodyHtml = `<pre class="hud-pre hud-s1-pre">${esc(JSON.stringify(qObj, null, 2))}</pre>`;
+    } else {
+      bodyHtml = `<pre class="hud-pre hud-s1-pre">${esc(d.stateText || '(empty state)')}</pre>`;
+    }
+
+    return `
+      <div class="hud-s1-diag">
+        <div class="hud-s1-head">
+          <span class="hud-s1-title">S1 MODEL KWARGS DIAGNOSTICS</span>
+          <div class="hud-s1-actions">
+            <button type="button" class="hud-s1-btn" data-s1-copy="1">Copy Kwargs JSON</button>
+            <button type="button" class="hud-s1-btn" data-s1-refresh="1">↻</button>
+          </div>
+        </div>
+        <div class="hud-s1-grid">
+          <div class="hud-s1-cell">
+            <span class="hud-telem-label">S1 SCORE</span>
+            <span class="hud-s1-val">${esc(scoreVal)}</span>
+            <span class="hud-s1-sub">${esc(latStr)} · ${esc(tokStr)}</span>
+          </div>
+          <div class="hud-s1-cell">
+            <span class="hud-telem-label">HUMAN STREAM</span>
+            <span class="hud-s1-val">${hKept.toLocaleString()} r</span>
+            <span class="hud-s1-sub">${d.humanTurns || 0} turns · raw ${hRaw.toLocaleString()} r</span>
+          </div>
+          <div class="hud-s1-cell">
+            <span class="hud-telem-label">AGENT STREAM</span>
+            <span class="hud-s1-val">${aKept.toLocaleString()} r</span>
+            <span class="hud-s1-sub">-${aDropPct}% filtered · raw ${aRaw.toLocaleString()} r</span>
+          </div>
+          <div class="hud-s1-cell ${d.truncated ? 'is-warn' : ''}">
+            <span class="hud-telem-label">TRUNCATED</span>
+            <span class="hud-s1-val">${d.truncated ? 'YES' : 'NO'}</span>
+            <span class="hud-s1-sub">${d.droppedTurns > 0 ? `dropped ${d.droppedTurns} old turn(s)` : `${(d.totalChars || 0).toLocaleString()} / ${(d.budgetChars || 16000).toLocaleString()} r`}</span>
+          </div>
+        </div>
+        <div class="hud-s1-tabs">
+          <button type="button" class="hud-s1-tab ${subTab === 'state' ? 'active' : ''}" data-s1-tab="state">context (state)</button>
+          <button type="button" class="hud-s1-tab ${subTab === 'log' ? 'active' : ''}" data-s1-tab="log">Filter Log (${events.length})</button>
+          <button type="button" class="hud-s1-tab ${subTab === 'questions' ? 'active' : ''}" data-s1-tab="questions">questions</button>
+        </div>
+        <div class="hud-s1-body">${bodyHtml}</div>
+      </div>
+    `;
+  }
+
   function renderTelemetryHtml(agent) {
     const t = computeTelemetry(agent);
     return `
@@ -164,6 +354,7 @@
             <span class="hud-telem-val">${esc(t.cost)}</span>
           </div>
         </div>
+        ${renderS1DiagnosticsHtml(agent)}
       </div>
     `;
   }
@@ -259,7 +450,48 @@
       const tabBtn = e.target.closest('[data-tab]');
       if (tabBtn) {
         state.activeTab = tabBtn.dataset.tab;
+        if (state.activeTab === 'telemetry') {
+          loadS1DebugForSelected(true);
+        }
         renderStage(true);
+        return;
+      }
+
+      const s1TabBtn = e.target.closest('[data-s1-tab]');
+      if (s1TabBtn) {
+        state.s1Debug.subTab = s1TabBtn.dataset.s1Tab;
+        renderStage(true);
+        return;
+      }
+
+      const s1RefreshBtn = e.target.closest('[data-s1-refresh]');
+      if (s1RefreshBtn) {
+        loadS1DebugForSelected(true);
+        return;
+      }
+
+      const s1CopyBtn = e.target.closest('[data-s1-copy]');
+      if (s1CopyBtn) {
+        const d = state.s1Debug.data;
+        if (d) {
+          const payload = {
+            model: d.model || 'clef-flash',
+            state: d.stateText || '',
+            questions: {
+              [d.questionKey || 'godspeed']: {
+                type: 'noul',
+                instructions: d.questionPrompt || '',
+              },
+            },
+          };
+          const jsonText = JSON.stringify(payload, null, 2);
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(jsonText).then(
+              () => HUD.showToast && HUD.showToast('Copied S1 kwargs JSON'),
+              () => HUD.showToast && HUD.showToast('Copy failed')
+            );
+          }
+        }
         return;
       }
 
@@ -346,6 +578,10 @@
     }
 
     const tr = state.trace;
+    const s1d = state.s1Debug;
+    if (state.activeTab === 'telemetry') {
+      loadS1DebugForSelected(false);
+    }
     const turns = Array.isArray(tr.data?.turns) ? tr.data.turns : [];
     const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
     const completedCount = (state.latestPayload.completedTasks || []).length;
@@ -370,6 +606,13 @@
       turnCount: turns.length,
       lastTurnSpans: lastTurn ? (lastTurn.toolSpans || []).length : 0,
       lastTurnOutLen: lastTurn ? (lastTurn.assistantOutput || '').length : 0,
+      s1AgentId: s1d.agentId,
+      s1Loading: s1d.loading,
+      s1Error: s1d.error,
+      s1SubTab: s1d.subTab,
+      s1TotalChars: s1d.data ? s1d.data.totalChars : -1,
+      s1PPercent: s1d.data ? s1d.data.pPercent : null,
+      s1EventsLen: s1d.data && Array.isArray(s1d.data.events) ? s1d.data.events.length : 0,
     });
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;

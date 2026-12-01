@@ -45,6 +45,7 @@ type ParsedTranscript struct {
 	LatestSummary         string
 	LatestAssistantNote   string
 	LastTurnWroteFiles    bool
+	NarrationChars        int
 	ErrorCount            int
 	ConsecutiveErrors     int
 	RepeatedCmds          int
@@ -63,14 +64,21 @@ var (
 	userReqRe     = regexp.MustCompile(`(?is)<USER_REQUEST>(.*?)</USER_REQUEST>`)
 	addlMetaRe    = regexp.MustCompile(`(?is)<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>`)
 	userSetChgRe  = regexp.MustCompile(`(?is)<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>`)
+	sysRemindRe   = regexp.MustCompile(`(?is)<system-reminder>.*?</system-reminder>`)
 	userTagRe     = regexp.MustCompile(`(?i)</?USER_REQUEST>`)
+	ansiEscRe     = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
 	wsRe          = regexp.MustCompile(`\s+`)
 	horizWsRe     = regexp.MustCompile(`[ \t]+`)
 	multiNlRe     = regexp.MustCompile(`\n{3,}`)
-	dividerLineRe = regexp.MustCompile(`─{5,}`)
+	dividerLineRe = regexp.MustCompile(`(?m)^[─━═\-_*]{5,}$`)
 	paraSplitRe   = regexp.MustCompile(`\n\s*\n`)
 	userPathRe    = regexp.MustCompile(`/Users/[^/\s]+/[^/\s]+`)
 	cliNoiseRe    = regexp.MustCompile(`(?m)^\s*(?:[○●]\s+(?:Thought for|Ran|Edited|Explored)\b.*|(?:Enumerating|Counting|Compressing|Writing) objects:.*|remote: Resolving deltas:.*)\s*$`)
+	fileLinkRe    = regexp.MustCompile(`\[([^\]]+)\]\(file://[^)]+\)`)
+	fencedCodeRe  = regexp.MustCompile("(?s)```([a-zA-Z0-9_-]*)\\n(.*?)```")
+	boxDrawingRe  = regexp.MustCompile(`[┌┐└┘│─]{4,}`)
+	logLineRe     = regexp.MustCompile(`^\s*(?:at \S+|Traceback\b|FAIL\b|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|\[(?:INFO|WARN|ERROR|DEBUG)\]|goroutine \d+)`)
+	aiSlopHeadRe  = regexp.MustCompile(`(?i)^(?:certainly!|sure!|here(?:'s| is) a (?:comprehensive|detailed|complete)\b)`)
 	prayCmdRe     = regexp.MustCompile(`(?i)(?:^|\s)/(?:illuminate:)?pray\b`)
 )
 
@@ -84,11 +92,126 @@ func CleanUserPrompt(text string) string {
 	}
 	s = addlMetaRe.ReplaceAllString(s, "")
 	s = userSetChgRe.ReplaceAllString(s, "")
+	s = sysRemindRe.ReplaceAllString(s, "")
 	s = userTagRe.ReplaceAllString(s, "")
+	s = ansiEscRe.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = horizWsRe.ReplaceAllString(s, " ")
 	s = multiNlRe.ReplaceAllString(s, "\n\n")
 	return strings.TrimSpace(s)
+}
+
+// FilterHumanPrompt applies light pre-truncation filtering to human input (H1-H2):
+// keeps the human's own words and newlines verbatim, stripping only harness wrappers
+// and collapsing pasted CLI logs or copy-pasted AI slop walls.
+func FilterHumanPrompt(raw string) (cleaned string, savedH1 int, savedH2 int) {
+	if strings.TrimSpace(raw) == "" {
+		return "", 0, 0
+	}
+	beforeH1 := len([]rune(raw))
+	s := CleanUserPrompt(raw)
+	afterH1 := len([]rune(s))
+	if beforeH1 > afterH1 {
+		savedH1 = beforeH1 - afterH1
+	}
+
+	beforeH2 := afterH1
+	// Strip CLI spinner/progress lines and divider bars.
+	s = cliNoiseRe.ReplaceAllString(s, "")
+	s = dividerLineRe.ReplaceAllString(s, "")
+
+	// Collapse consecutive pasted log / stack-trace runs (>= 5 lines) into a 1-line stub.
+	lines := strings.Split(s, "\n")
+	var outLines []string
+	var logRun []string
+	flushLogRun := func() {
+		if len(logRun) >= 5 {
+			tail := strings.TrimSpace(logRun[len(logRun)-1])
+			if r := []rune(tail); len(r) > 90 {
+				tail = string(r[:89]) + "…"
+			}
+			outLines = append(outLines, fmt.Sprintf("[pasted log: %d lines, tail: %s]", len(logRun), tail))
+		} else {
+			outLines = append(outLines, logRun...)
+		}
+		logRun = nil
+	}
+	for _, ln := range lines {
+		if logLineRe.MatchString(ln) {
+			logRun = append(logRun, ln)
+		} else {
+			flushLogRun()
+			outLines = append(outLines, ln)
+		}
+	}
+	flushLogRun()
+	s = strings.Join(outLines, "\n")
+
+	// Collapse copy-pasted AI slop paragraphs (> 350 runes starting with classic AI boilerplate).
+	paras := paraSplitRe.Split(s, -1)
+	var keptParas []string
+	for _, p := range paras {
+		pt := strings.TrimSpace(p)
+		if pt == "" {
+			continue
+		}
+		if aiSlopHeadRe.MatchString(pt) && len([]rune(pt)) >= 350 {
+			lc := len(strings.Split(pt, "\n"))
+			keptParas = append(keptParas, fmt.Sprintf("[pasted AI block: %d lines omitted]", lc))
+			continue
+		}
+		keptParas = append(keptParas, pt)
+	}
+	s = strings.TrimSpace(multiNlRe.ReplaceAllString(strings.Join(keptParas, "\n\n"), "\n\n"))
+	afterH2 := len([]rune(s))
+	if beforeH2 > afterH2 {
+		savedH2 = beforeH2 - afterH2
+	}
+	return s, savedH1, savedH2
+}
+
+// FilterAgentNote applies aggressive pre-truncation filtering to assistant output (A3-A4):
+// strips file:// link URL bloat and collapses fenced code blocks / ASCII wireframes,
+// while preserving markdown headings, lists, and Pre-Flight Spec structure with newlines intact.
+func FilterAgentNote(raw string) (cleaned string, savedA3 int, savedA4 int) {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "\r\n", "\n"))
+	if s == "" {
+		return "", 0, 0
+	}
+
+	// A3: [basename](file:///Users/...) -> basename
+	beforeA3 := len([]rune(s))
+	s = fileLinkRe.ReplaceAllString(s, "$1")
+	afterA3 := len([]rune(s))
+	if beforeA3 > afterA3 {
+		savedA3 = beforeA3 - afterA3
+	}
+
+	// A4: Strip fenced code blocks and ASCII box-drawing wireframes.
+	beforeA4 := afterA3
+	s = fencedCodeRe.ReplaceAllStringFunc(s, func(match string) string {
+		sub := fencedCodeRe.FindStringSubmatch(match)
+		lang := ""
+		body := match
+		if len(sub) >= 3 {
+			lang = strings.TrimSpace(sub[1])
+			body = sub[2]
+		}
+		lineCount := len(strings.Split(strings.TrimSpace(body), "\n"))
+		if boxDrawingRe.MatchString(body) {
+			return fmt.Sprintf("[wireframe omitted: %d lines]", lineCount)
+		}
+		if lang != "" {
+			return fmt.Sprintf("[code %s: %d lines omitted]", lang, lineCount)
+		}
+		return fmt.Sprintf("[code: %d lines omitted]", lineCount)
+	})
+	s = strings.TrimSpace(multiNlRe.ReplaceAllString(s, "\n\n"))
+	afterA4 := len([]rune(s))
+	if beforeA4 > afterA4 {
+		savedA4 = beforeA4 - afterA4
+	}
+	return s, savedA3, savedA4
 }
 
 func Truncate(str string, maxLen int) string {
@@ -465,9 +588,16 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 
 		if stepType == "PLANNER_RESPONSE" {
 			out.AssistantTurns++
+			tcs, hasTCs := step["tool_calls"].([]any)
+			isToolNarration := hasTCs && len(tcs) > 0
 			if note := strings.TrimSpace(strField(step, "content")); note != "" {
-				out.LatestAssistantNote = note
-				curTurnNote = note
+				if isToolNarration {
+					// A1: Intermediate tool-preamble narration adds noise; track stripped runes.
+					out.NarrationChars += len([]rune(note))
+				} else {
+					out.LatestAssistantNote = note
+					curTurnNote = note
+				}
 			}
 		}
 
@@ -545,11 +675,8 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 	out.LastTurnWroteFiles = curTurnWroteFiles
 	flushTurn()
 	out.TurnDigest = turnDigest
-	if len(recentExchanges) > 3 {
-		out.RecentExchanges = recentExchanges[len(recentExchanges)-3:]
-	} else {
-		out.RecentExchanges = recentExchanges
-	}
+	// Retain full turn history (no 3-turn hard slice) so S1 never drops earlier human decisions.
+	out.RecentExchanges = recentExchanges
 	out.UniqueFilesRead = filesReadOrder
 	out.UniqueFilesWritten = filesWrittenOrder
 

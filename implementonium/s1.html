@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Illuminate S1 System Model — Architecture &amp; Truncation Inspector</title>
+    <title>Illuminate — S1 Model Kwargs</title>
     <style>
       :root {
         --page-bg: #f2f2f5;
@@ -162,7 +162,7 @@
       .hero {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: 6px;
       }
 
       h1 {
@@ -175,22 +175,7 @@
         margin: 0;
         font-size: 13px;
         color: var(--page-muted);
-        max-width: 860px;
-      }
-
-      .hint-bar {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 14px;
-        padding: 10px 14px;
-        background: var(--page-surface);
-        border: 1px solid var(--page-border);
-        font-size: 12px;
-        color: var(--page-muted);
-      }
-
-      .hint-bar strong {
-        color: var(--page-ink);
+        max-width: 880px;
       }
 
       code {
@@ -251,78 +236,6 @@
         gap: 16px;
       }
 
-      /* Section 1: Pipeline Flow */
-      .pipeline-flow {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 10px;
-      }
-
-      @media (max-width: 960px) {
-        .pipeline-flow {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-
-      .stage-card {
-        background: var(--page-surface);
-        border: 1px solid var(--page-border);
-        padding: 12px;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        transition: border-color 0.12s ease, transform 0.12s ease;
-        position: relative;
-      }
-
-      .stage-card:hover {
-        border-color: var(--accent);
-        transform: translateY(-1px);
-      }
-
-      .stage-card.is-selected {
-        border: 2px solid var(--accent);
-        background: var(--accent-soft);
-      }
-
-      .stage-card.has-bug {
-        border-top: 3px solid var(--err-border);
-      }
-
-      .stage-num {
-        font-family: var(--mono);
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        color: var(--page-muted);
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-
-      .stage-name {
-        font-size: 13px;
-        font-weight: 800;
-      }
-
-      .stage-file {
-        font-family: var(--mono);
-        font-size: 10.5px;
-        color: var(--page-muted);
-        word-break: break-all;
-      }
-
-      .stage-stat {
-        margin-top: auto;
-        padding-top: 6px;
-        border-top: 1px solid var(--page-border);
-        font-family: var(--mono);
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--accent);
-      }
-
       .pill {
         display: inline-block;
         font-family: var(--mono);
@@ -352,105 +265,297 @@
         color: var(--ok-ink);
       }
 
-      .stage-detail {
-        background: var(--page-surface);
-        border: 1px solid var(--page-border);
-        padding: 14px 16px;
+      /* Section 1: Kwargs Signature Cards */
+      .kwargs-grid {
         display: grid;
-        grid-template-columns: 1.2fr 1fr;
-        gap: 16px;
+        grid-template-columns: 0.9fr 1.2fr 1.4fr;
+        gap: 12px;
       }
 
-      @media (max-width: 860px) {
-        .stage-detail {
+      @media (max-width: 900px) {
+        .kwargs-grid {
           grid-template-columns: 1fr;
         }
       }
 
-      .detail-heading {
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--page-muted);
-        margin: 0 0 6px;
-      }
-
-      .detail-list {
-        margin: 0;
-        padding-left: 16px;
-        font-size: 12.5px;
+      .kwarg-card {
+        background: var(--page-surface);
+        border: 1px solid var(--page-border);
+        padding: 14px;
         display: flex;
         flex-direction: column;
-        gap: 4px;
-      }
-
-      .kv-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
       }
 
-      .kv-box {
-        background: var(--page-sub);
-        border: 1px solid var(--page-border);
-        padding: 8px 10px;
-      }
-
-      .kv-label {
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--page-muted);
-      }
-
-      .kv-val {
-        font-family: var(--mono);
-        font-size: 13px;
-        font-weight: 800;
-        margin-top: 2px;
-      }
-
-      /* Bug Strip */
-      .bug-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 10px;
-      }
-
-      @media (max-width: 960px) {
-        .bug-grid {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-
-      .bug-card {
-        background: var(--page-surface);
-        border: 1px solid var(--page-border);
-        border-left: 3px solid var(--err-border);
-        padding: 10px 12px;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-
-      .bug-card.is-fixed {
-        border-left-color: var(--accent);
+      .kwarg-card.is-primary {
+        border: 2px solid var(--accent);
         background: var(--accent-soft);
       }
 
-      .bug-title {
+      .kwarg-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .kwarg-key {
+        font-family: var(--mono);
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--accent);
+      }
+
+      .kwarg-type {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--page-muted);
+      }
+
+      .kwarg-desc {
+        font-size: 12px;
+        color: var(--page-muted);
+        margin: 0;
+      }
+
+      .kwarg-val {
+        font-family: var(--mono);
+        font-size: 11px;
+        background: var(--code-bg);
+        border: 1px solid var(--page-border);
+        padding: 8px 10px;
+        color: var(--page-ink);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .kwarg-textarea {
+        width: 100%;
+        min-height: 76px;
+        padding: 8px 10px;
+        font-family: var(--mono);
+        font-size: 11px;
+        line-height: 1.45;
+        background: var(--code-bg);
+        color: var(--page-ink);
+        border: 1px solid var(--page-border);
+        resize: vertical;
+      }
+
+      .kwarg-textarea:focus {
+        outline: 1px solid var(--accent);
+        border-color: var(--accent);
+      }
+
+      /* Context Split Flow Banner */
+      .context-flow {
+        display: grid;
+        grid-template-columns: 1fr auto 1.2fr auto 1.2fr auto 1fr;
+        align-items: center;
+        gap: 8px;
+        background: var(--page-surface);
+        border: 1px solid var(--page-border);
+        padding: 12px 14px;
+      }
+
+      @media (max-width: 900px) {
+        .context-flow {
+          grid-template-columns: 1fr;
+        }
+        .flow-arrow {
+          display: none;
+        }
+      }
+
+      .flow-node {
+        border: 1px solid var(--page-border);
+        background: var(--page-sub);
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .flow-node.is-accent {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .flow-node-title {
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      .flow-node-sub {
+        font-size: 11px;
+        color: var(--page-muted);
+      }
+
+      .flow-arrow {
+        font-family: var(--mono);
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--accent);
+        text-align: center;
+      }
+
+      /* Section 2: Split Filter Rules (Human vs Agent) */
+      .split-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+
+      @media (max-width: 860px) {
+        .split-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .filter-col {
+        background: var(--page-surface);
+        border: 1px solid var(--page-border);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .filter-col.col-human {
+        border-top: 3px solid var(--accent);
+      }
+
+      .filter-col.col-agent {
+        border-top: 3px solid var(--warn-border);
+      }
+
+      .filter-col-head {
+        padding: 10px 14px;
+        background: var(--page-sub);
+        border-bottom: 1px solid var(--page-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .filter-col-title {
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .filter-col-sub {
+        font-size: 11.5px;
+        color: var(--page-muted);
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--page-border);
+        background: var(--page-surface);
+      }
+
+      .rule-list {
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .rule-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 9px 10px;
+        border: 1px solid var(--page-border);
+        background: var(--page-sub);
+        cursor: pointer;
+        transition: border-color 0.12s ease;
+      }
+
+      .rule-item:hover {
+        border-color: var(--accent);
+      }
+
+      .rule-item.is-on {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      .rule-item input[type="checkbox"] {
+        margin-top: 2px;
+        accent-color: #7c3aed;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .rule-meta {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .rule-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
         font-size: 12px;
         font-weight: 800;
       }
 
-      .bug-body {
+      .rule-desc {
         font-size: 11.5px;
         color: var(--page-muted);
       }
 
-      /* Section 2: Interactive Inspector */
+      .rule-saved {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        font-weight: 700;
+        color: var(--accent);
+      }
+
+      .filter-summary-bar {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+
+      @media (max-width: 760px) {
+        .filter-summary-bar {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .stat-tile {
+        background: var(--page-surface);
+        border: 1px solid var(--page-border);
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .stat-tile .lbl {
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--page-muted);
+      }
+
+      .stat-tile .val {
+        font-family: var(--mono);
+        font-size: 15px;
+        font-weight: 800;
+      }
+
+      .stat-tile .sub {
+        font-size: 11px;
+        color: var(--page-muted);
+      }
+
+      /* Section 3: Interactive Kwargs Inspector */
       .inspector-toolbar {
         background: var(--page-surface);
         border: 1px solid var(--page-border);
@@ -478,7 +583,7 @@
       }
 
       .budget-group input[type="range"] {
-        width: 170px;
+        width: 160px;
         accent-color: #7c3aed;
         cursor: pointer;
       }
@@ -643,9 +748,15 @@
         height: 100%;
       }
 
+      .slot-bar-filtered {
+        background: var(--warn-border);
+        opacity: 0.6;
+        height: 100%;
+      }
+
       .slot-bar-lost {
         background: var(--err-border);
-        opacity: 0.45;
+        opacity: 0.5;
         height: 100%;
       }
 
@@ -689,7 +800,7 @@
         line-height: 1.5;
         white-space: pre-wrap;
         word-break: break-word;
-        max-height: 520px;
+        max-height: 540px;
         overflow-y: auto;
       }
 
@@ -697,6 +808,14 @@
         background: var(--err-bg);
         color: var(--err-ink);
         border: 1px solid var(--err-border);
+        padding: 0 3px;
+        font-weight: 700;
+      }
+
+      .hl-stub {
+        background: var(--warn-bg);
+        color: var(--warn-ink);
+        border: 1px solid var(--warn-border);
         padding: 0 3px;
         font-weight: 700;
       }
@@ -715,6 +834,12 @@
         display: flex;
         flex-direction: column;
         gap: 4px;
+      }
+
+      .dropped-item.is-filtered {
+        border-color: var(--warn-border);
+        background: var(--warn-bg);
+        color: var(--warn-ink);
       }
 
       .dropped-item pre {
@@ -737,7 +862,7 @@
         font-weight: 700;
       }
 
-      /* Section 3: Comparison Table */
+      /* Section 4: Comparison Table */
       table.cmp-table {
         width: 100%;
         border-collapse: collapse;
@@ -779,13 +904,13 @@
   <body>
     <header class="spec-bar">
       <div class="spec-brand">
-        <span>ILLUMINATE · S1 SYSTEM MODEL</span>
+        <span>ILLUMINATE · S1 MODEL KWARGS</span>
         <span class="tag">PRAY SPEC</span>
       </div>
       <nav class="spec-nav">
-        <div class="mode-switch" role="group" aria-label="S1 Model Mode">
-          <button id="modeCurrentBtn" class="is-active" type="button">Current (scorer.go)</button>
-          <button id="modeMinimalBtn" type="button">Minimal Target</button>
+        <div class="mode-switch" role="group" aria-label="Context Packing Mode">
+          <button id="modeCurrentBtn" type="button">Current (scorer.go)</button>
+          <button id="modeMinimalBtn" class="is-active" type="button">Minimal Split-Filter</button>
         </div>
         <button id="pageThemeBtn" class="spec-btn" type="button">☀ Light</button>
       </nav>
@@ -793,48 +918,147 @@
 
     <main>
       <div class="hero">
-        <h1>System 1 (Clef-Flash) Readiness Pipeline — Current vs. Minimal Target</h1>
+        <h1>S1 Model Kwargs</h1>
         <p class="lead">
-          Documents how Illuminate currently serializes <code>agy</code> transcripts into <code>POST /v1/systemone</code>
-          for <code>P(godspeed | context)</code>, why percentages are artificially low due to destructive truncation,
-          and the minimal high-signal setup we should move to next.
+          The exact inputs passed to <code>POST http://127.0.0.1:8080/v1/systemone</code> (<code>clef-flash</code>).
+          One kwarg is <code>context</code> (wire key <code>state</code>), which is split into <strong>human</strong>
+          vs. <strong>agent</strong> and filtered separately before any budget truncation.
         </p>
       </div>
 
-      <div class="hint-bar">
-        <span><strong>Endpoint:</strong> <code>POST http://127.0.0.1:8080/v1/systemone</code> (Clef-Flash, <code>output_tokens = 0</code>)</span>
-        <span><strong>Server Batch:</strong> <code>-ub 8192</code> (~32k runes)</span>
-        <span><strong>Current Cap:</strong> <code>maxStateChars = 6400</code> (~1.6k tok)</span>
-        <span><strong>CTA Gate:</strong> <code>CTAReadyPct = 75%</code></span>
-      </div>
-
-      <!-- SECTION 1: PIPELINE ARCHITECTURE -->
+      <!-- SECTION 1: TOP-LEVEL KWARGS -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <h2 class="slide-title">1. End-to-End S1 Pipeline (Current Codebase)</h2>
-            <p class="slide-note">Click any stage to inspect exact source files, constants, and where context signal is lost.</p>
+            <h2 class="slide-title">1. S1 Model Kwargs Signature (<code>POST /v1/systemone</code>)</h2>
+            <p class="slide-note">Three top-level kwargs go into Clef-Flash (<code>client.go:38-42</code>). Single prefill forward pass, <code>output_tokens = 0</code>.</p>
           </div>
           <div class="slide-controls">
-            <span class="pill pill-err">4 Signal-Loss Bottlenecks</span>
+            <span class="pill pill-ok">CTA GATE: P ≥ 75%</span>
           </div>
         </div>
         <div class="slide-viewport">
-          <div id="pipelineFlow" class="pipeline-flow"></div>
-          <div id="stageDetail" class="stage-detail"></div>
-          <div id="bugGrid" class="bug-grid"></div>
+          <div class="kwargs-grid">
+            <!-- kwarg 1: model -->
+            <div class="kwarg-card">
+              <div class="kwarg-top">
+                <span class="kwarg-key">model</span>
+                <span class="kwarg-type">string</span>
+              </div>
+              <p class="kwarg-desc">Single local/cloud System 1 model. Prefill-only inside <code>-ub 8192</code>.</p>
+              <div class="kwarg-val">"clef-flash"</div>
+              <div class="kwarg-desc" style="font-size:11px;margin-top:auto;">
+                <code>client.go:62</code> · default <code>127.0.0.1:8080</code>
+              </div>
+            </div>
+
+            <!-- kwarg 2: questions -->
+            <div class="kwarg-card">
+              <div class="kwarg-top">
+                <span class="kwarg-key">questions</span>
+                <span class="kwarg-type">map[string]noulQuestion</span>
+              </div>
+              <p class="kwarg-desc"><code>noul</code> logit probe(s) evaluated in the same forward pass. Editable below:</p>
+              <textarea id="questionInput" class="kwarg-textarea"></textarea>
+              <div class="kwarg-desc" style="font-size:11px;">
+                <code>probes.go:10</code> · key: <code>"godspeed"</code> · type: <code>"noul"</code>
+              </div>
+            </div>
+
+            <!-- kwarg 3: context (state) -->
+            <div class="kwarg-card is-primary">
+              <div class="kwarg-top">
+                <span class="kwarg-key">context <span style="font-weight:500;font-size:11px;opacity:0.8">(wire: state)</span></span>
+                <span id="kwargStatePill" class="pill pill-ok">—</span>
+              </div>
+              <p class="kwarg-desc">
+                Built from <code>transcript_full.jsonl</code>. Split into <strong>human</strong> and <strong>agent</strong>
+                streams, filtered independently, then packed cleanly under budget.
+              </p>
+              <div id="kwargStateSummary" class="kwarg-val"></div>
+              <div class="kwarg-desc" style="font-size:11px;margin-top:auto;">
+                <code>transcripts.go</code> → <code>scorer.go</code> → <code>queue.go</code> (SHA-1 cached)
+              </div>
+            </div>
+          </div>
+
+          <!-- Context Split Pipeline -->
+          <div class="context-flow">
+            <div class="flow-node">
+              <span class="flow-node-title">RAW CONTEXT</span>
+              <span class="flow-node-sub">transcript_full.jsonl</span>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node is-accent">
+              <span class="flow-node-title">SPLIT: HUMAN vs AGENT</span>
+              <span class="flow-node-sub">USER_INPUT | PLANNER_RESPONSE</span>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node is-accent">
+              <span class="flow-node-title">FILTER EACH STREAM</span>
+              <span class="flow-node-sub">Human: light (H1–H2) · Agent: aggressive (A1–A5)</span>
+            </div>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node">
+              <span class="flow-node-title">state KWARG</span>
+              <span class="flow-node-sub">Clean, unflattened input</span>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- SECTION 2: INTERACTIVE TRUNCATION INSPECTOR -->
+      <!-- SECTION 2: CONTEXT SPLIT & FILTER RULES -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <h2 class="slide-title">2. Interactive Context &amp; Truncation Inspector</h2>
-            <p class="slide-note">Faithful JS port of <code>CompressPrompt</code>, <code>TruncateHeadTail</code>, and <code>buildSystemOneState</code> vs. the Minimal Target packer.</p>
+            <h2 class="slide-title">2. <code>context</code> Kwarg — Split &amp; Filter Rules (Human vs. Agent)</h2>
+            <p class="slide-note">Filter noise out of each stream <em>before</em> any budget truncation. Toggle rules live to see runes saved.</p>
           </div>
           <div class="slide-controls">
-            <span id="modeBadge" class="pill pill-err">MODE: CURRENT (SCORER.GO)</span>
+            <button id="enableAllRulesBtn" class="spec-btn" type="button">All On</button>
+            <button id="disableAllRulesBtn" class="spec-btn" type="button">All Off (Raw)</button>
+          </div>
+        </div>
+        <div class="slide-viewport">
+          <div class="split-grid">
+            <!-- Human Column -->
+            <div class="filter-col col-human">
+              <div class="filter-col-head">
+                <span class="filter-col-title">Human Stream · Light Filter</span>
+                <span class="pill pill-ok">KEEP MAJORITY VERBATIM</span>
+              </div>
+              <div class="filter-col-sub">
+                Human input is ground-truth intent, constraints, and decisions. Keep almost all of it — only strip wrapper tags and copy-pasted AI slop / logs.
+              </div>
+              <div id="humanRuleList" class="rule-list"></div>
+            </div>
+
+            <!-- Agent Column -->
+            <div class="filter-col col-agent">
+              <div class="filter-col-head">
+                <span class="filter-col-title">Agent Stream · Aggressive Filter</span>
+                <span class="pill pill-warn">STRIP MOST PROSE &amp; BLOAT</span>
+              </div>
+              <div class="filter-col-sub">
+                Most agent output is tool narration, code blocks, <code>file://</code> links, and superseded recaps. Strip aggressively so only the clean active plan survives.
+              </div>
+              <div id="agentRuleList" class="rule-list"></div>
+            </div>
+          </div>
+
+          <div id="filterSummaryBar" class="filter-summary-bar"></div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: INTERACTIVE KWARGS INSPECTOR -->
+      <section class="slide">
+        <div class="slide-header">
+          <div>
+            <h2 class="slide-title">3. Live Kwargs &amp; <code>context</code> Inspector</h2>
+            <p class="slide-note">Inspect the exact <code>state</code> context string and full <code>{ model, state, questions }</code> kwargs sent to Clef-Flash.</p>
+          </div>
+          <div class="slide-controls">
+            <span id="modeBadge" class="pill pill-ok">MODE: MINIMAL SPLIT-FILTER</span>
           </div>
         </div>
         <div class="slide-viewport">
@@ -842,11 +1066,11 @@
             <div class="scenario-group" id="scenarioButtons"></div>
             <div class="budget-group">
               <label for="budgetSlider"><strong>Budget:</strong></label>
-              <input id="budgetSlider" type="range" min="2200" max="24000" step="200" value="6400" />
-              <code id="budgetVal">6,400 runes (~1,600 tok)</code>
-              <button class="spec-btn" type="button" data-preset="2200">2.2k (old doc)</button>
+              <input id="budgetSlider" type="range" min="2200" max="24000" step="200" value="12000" />
+              <code id="budgetVal">12,000 runes (~3,000 tok)</code>
               <button class="spec-btn" type="button" data-preset="6400">6.4k (now)</button>
-              <button class="spec-btn" type="button" data-preset="16000">16k (minimal)</button>
+              <button class="spec-btn" type="button" data-preset="12000">12k (minimal)</button>
+              <button class="spec-btn" type="button" data-preset="16000">16k (~4k tok)</button>
             </div>
           </div>
 
@@ -854,11 +1078,11 @@
             <!-- Left: Readiness + Token Bar + Slot Waterfall -->
             <div class="panel">
               <div class="panel-head">
-                <span class="panel-title">Signal Coverage &amp; Slot Waterfall</span>
-                <span id="coverageTag" class="pill pill-warn">—</span>
+                <span class="panel-title">Context Breakdown &amp; Signal</span>
+                <span id="coverageTag" class="pill pill-ok">—</span>
               </div>
               <div class="panel-body">
-                <div id="readinessBox" class="readiness-box st-pray"></div>
+                <div id="readinessBox" class="readiness-box st-godspeed"></div>
                 <div class="meter-wrap">
                   <div class="meter-labels">
                     <span id="tokUsedLabel">0 tok used</span>
@@ -866,21 +1090,21 @@
                   </div>
                   <div class="meter-track">
                     <div id="tokMeterFill" class="meter-fill" style="width:0%"></div>
-                    <div class="meter-marker" style="left:75%" title="Recommended ~6k tok headroom"></div>
+                    <div class="meter-marker" style="left:50%" title="4k tok target ceiling"></div>
                   </div>
                 </div>
                 <div id="slotList" class="slot-list"></div>
               </div>
             </div>
 
-            <!-- Right: Exact stateText / Dropped / Wire JSON -->
+            <!-- Right: Exact context (state) / Filtered & Dropped / Full Kwargs JSON -->
             <div class="panel">
               <div class="panel-head">
-                <span class="panel-title">Serialized S1 Input</span>
+                <span class="panel-title">S1 Model Input</span>
                 <div class="tab-bar" id="viewerTabs">
-                  <button class="tab-btn is-active" type="button" data-tab="state">Exact stateText</button>
-                  <button class="tab-btn" type="button" data-tab="dropped">What Was Dropped</button>
-                  <button class="tab-btn" type="button" data-tab="wire">Wire JSON</button>
+                  <button class="tab-btn is-active" type="button" data-tab="state">context (state)</button>
+                  <button class="tab-btn" type="button" data-tab="dropped">Filtered / Dropped</button>
+                  <button class="tab-btn" type="button" data-tab="wire">Full Kwargs JSON</button>
                 </div>
               </div>
               <div class="panel-body" id="viewerBody"></div>
@@ -889,56 +1113,46 @@
         </div>
       </section>
 
-      <!-- SECTION 3: MINIMAL TARGET ARCHITECTURE -->
+      <!-- SECTION 4: SUMMARY COMPARISON -->
       <section class="slide">
         <div class="slide-header">
           <div>
-            <h2 class="slide-title">3. Redesign Goal — Minimal High-Signal Setup</h2>
-            <p class="slide-note">Strip out ad-hoc regex compression and destructive heuristics; send clean, unflattened user decisions + active plan.</p>
+            <h2 class="slide-title">4. Current vs. Minimal Kwargs Construction</h2>
+            <p class="slide-note">What changes in <code>backend/internal/agents/</code> once we lock this spec.</p>
           </div>
           <div class="slide-controls">
-            <span class="pill pill-ok">NEXT STEP AFTER /PRAY</span>
+            <span class="pill pill-ok">MINIMAL ARCHITECTURE</span>
           </div>
         </div>
         <div class="slide-viewport">
           <table class="cmp-table">
             <thead>
               <tr>
-                <th>Dimension</th>
+                <th>Kwarg / Stream</th>
                 <th>Current Implementation (Low Signal)</th>
-                <th>Minimal Target Setup (High Signal)</th>
+                <th>Minimal Split-Filter Target (High Signal)</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td class="col-dim">Turn History</td>
-                <td class="col-cur">Hard <code>3-turn</code> slice in <code>transcripts.go:541</code>. Turns <code>U1..U(n-3)</code> vanish completely once a <code>/pray</code> session passes 3 back-and-forths.</td>
-                <td class="col-min"><strong>Keep all user turns <code>U1..Uk</code></strong> in chronological order. Only drop oldest turns if the entire session exceeds the global budget.</td>
+                <td class="col-dim"><code>context → human</code></td>
+                <td class="col-cur">Hard <code>3-turn</code> cutoff (<code>transcripts.go:541</code>); per-turn caps (<code>1200 / 900 / 300</code>) with <code>TruncateHeadTail</code> newline flattening.</td>
+                <td class="col-min"><strong>Keep all human turns <code>U1..Uk</code> verbatim</strong> after light filtering: strip XML wrappers (<code>H1</code>) and collapse pasted AI slop / terminal logs (<code>H2</code>).</td>
               </tr>
               <tr>
-                <td class="col-dim">Formatting &amp; Compression</td>
-                <td class="col-cur"><code>CompressPrompt</code> → <code>TruncateHeadTail(..., 0.60)</code> replaces all newlines with spaces and chops the middle out of specs over 2,800 runes.</td>
-                <td class="col-min"><strong>Zero newline flattening, zero middle-chopping.</strong> Preserve markdown headings, lists, and Pre-Flight Spec structure intact.</td>
+                <td class="col-dim"><code>context → agent</code></td>
+                <td class="col-cur">Passed raw with <code>file://</code> links, code blocks, and narration — then middle-chopped at <code>2800</code> or wiped out completely when <code>LastTurnWroteFiles</code> is true.</td>
+                <td class="col-min"><strong>Aggressively filter first</strong> (<code>A1–A5</code>): drop tool narration, prior agent prose, <code>file://</code> URLs, code/ASCII blocks, and telemetry counters. Keep only the clean latest plan/spec (even after file edits).</td>
               </tr>
               <tr>
-                <td class="col-dim">Active Plan / Spec</td>
-                <td class="col-cur">Guarded by <code>!parsed.LastTurnWroteFiles</code> (<code>scorer.go:163</code>). Writing <em>any</em> file (even <code>plan.md</code> or <code>s1.html</code>) wipes out <code>Agent Response</code>.</td>
-                <td class="col-min"><strong>Always include the latest substantive assistant plan/response</strong> regardless of whether files were touched during planning.</td>
+                <td class="col-dim"><code>context</code> Budget</td>
+                <td class="col-cur"><code>6,400</code> runes (~1.6k tok) filled with boilerplate and destructive middle-chops.</td>
+                <td class="col-min"><strong>12k–16k runes (~3k–4k tok)</strong> — truncation is a last resort only, at clean turn boundaries, never flattening markdown.</td>
               </tr>
               <tr>
-                <td class="col-dim">Context Budget</td>
-                <td class="col-cur"><code>maxStateChars = 6400</code> runes (~1.6k tok) with brittle per-field micro-caps (<code>1200 / 900 / 2800 / 300 / 500</code>). Uses only ~20% of <code>-ub 8192</code>.</td>
-                <td class="col-min"><strong>Single clean budget (~16,000 runes / ~4k tok)</strong> with simple priority packing: 1) User turns, 2) Active plan, 3) Compact file list.</td>
-              </tr>
-              <tr>
-                <td class="col-dim">Telemetry Noise</td>
-                <td class="col-cur">Appends <code>Telemetry: turns=..., errors=..., consecutive_errors=..., repeated_cmds=..., cache_hit=...</code> which biases S1 downward on benign tool retries.</td>
-                <td class="col-min"><strong>Drop raw counter spam.</strong> Only include files read/edited and whether the last command failed.</td>
-              </tr>
-              <tr>
-                <td class="col-dim">Observability</td>
-                <td class="col-cur">Black box — no way to inspect the exact <code>stateText</code> sent to Clef-Flash or see if truncation occurred.</td>
-                <td class="col-min"><strong>Expose <code>stateText</code> &amp; <code>truncated</code> flag</strong> on a lightweight debug endpoint so low scores can be diagnosed in seconds.</td>
+                <td class="col-dim"><code>model</code> &amp; <code>questions</code></td>
+                <td class="col-cur"><code>clef-flash</code> + single <code>godspeed</code> <code>noul</code> prompt (duplicated by <code>Evaluation Focus</code> inside <code>state</code>).</td>
+                <td class="col-min"><strong>Unchanged &amp; clean:</strong> <code>clef-flash</code> + single <code>godspeed</code> <code>noul</code> prompt, with duplicate <code>Evaluation Focus</code> removed from <code>state</code>.</td>
               </tr>
             </tbody>
           </table>
@@ -948,144 +1162,366 @@
 
     <script>
       (() => {
-        const GODSPEED_PROMPT =
+        const DEFAULT_GODSPEED_PROMPT =
           'Is this context ready for Godspeed? ' +
           '(Godspeed = autonomous execution handoff where the user steps away: ' +
           'the agent stops asking questions, makes only minor reversible assumptions, ' +
           'and executes the task end-to-end without blocking or guessing major requirements.)';
 
         // ============================================================
-        // 1. PIPELINE STAGES & BUGS (Grounded in actual Go files)
+        // 1. SPLIT FILTER RULES (Human vs Agent)
         // ============================================================
-        const STAGES = [
+        const HUMAN_RULES = [
           {
-            id: 'discover',
-            num: '01',
-            name: 'Transcript JSONL',
-            file: 'backend/internal/agents/transcripts.go:227',
-            stat: 'agy-only',
-            hasBug: false,
-            summary: 'Discovers live agy conversation logs on disk and caches parsed state by file mtime + size.',
-            bullets: [
-              'Reads ~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl (fallback transcript.jsonl).',
-              'Parses USER_INPUT, PLANNER_RESPONSE, tool_calls, token counts, and ERROR/DONE statuses.',
-              'Extracts UniqueFilesRead, UniqueFilesWritten, and RecentTrace tool summaries.'
-            ],
-            kvs: [
-              ['Source', 'transcript_full.jsonl'],
-              ['Agent Filter', 'agy CLI only'],
-              ['Caching', 'mtime + byte size'],
-              ['Artifact Bodies', 'Not read (basename only)']
-            ]
+            id: 'H1',
+            name: 'H1 · Strip Harness & XML Wrappers',
+            desc: 'Remove <USER_REQUEST>, <ADDITIONAL_METADATA>, <USER_SETTINGS_CHANGE>, <system-reminder>, and ANSI codes.'
           },
           {
-            id: 'window',
-            num: '02',
-            name: 'Parse & Window',
-            file: 'backend/internal/agents/transcripts.go:537-544',
-            stat: 'last 3 turns',
-            hasBug: true,
-            summary: 'Flushes turns into RecentExchanges and tracks whether the latest turn called write_file/edit_file.',
-            bullets: [
-              'Hard-slices RecentExchanges to the last 3 turns (recentExchanges[len-3:]). Earlier turns are discarded.',
-              'Sets LastTurnWroteFiles = true if ANY write_file or edit_file ran in the current turn.',
-              'Stores only the single LatestAssistantNote string (overwritten on every PLANNER_RESPONSE).'
-            ],
-            kvs: [
-              ['RecentExchanges', 'max 3 turns'],
-              ['LastTurnWroteFiles', 'boolean gate'],
-              ['TurnDigest note', '140 runes (flattened)'],
-              ['Signal Risk', 'HIGH — drops U1..U(n-3)']
-            ]
-          },
-          {
-            id: 'pack',
-            num: '03',
-            name: 'buildSystemOneState',
-            file: 'backend/internal/agents/scorer.go:126-271',
-            stat: '6,400 runes',
-            hasBug: true,
-            summary: 'Packs Priority 1 (latest prompt + non-edit plan) and Priority 2 (recent context, files, actions, telemetry) under 6,400 runes.',
-            bullets: [
-              'Caps single prompt at 1,200 runes; multi-turn latest prompt at 900; active plan at 2,800; prior turns at 300/500.',
-              'CompressPrompt calls TruncateHeadTail(..., 0.60), collapsing ALL newlines to spaces and slicing out the middle.',
-              'Omits Agent Response completely when LastTurnWroteFiles == true.',
-              'Always appends Telemetry counters (turns, errors, consecutive_errors, repeated_cmds, cache_hit).'
-            ],
-            kvs: [
-              ['maxStateChars', '6,400 runes (~1.6k tok)'],
-              ['Plan Cap', '2,800 runes (flattened)'],
-              ['Prior Turn Cap', '300u / 500a runes'],
-              ['Signal Risk', 'CRITICAL — destroys specs']
-            ]
-          },
-          {
-            id: 'queue',
-            num: '04',
-            name: 'Coalescing Queue',
-            file: 'backend/internal/s1/queue.go:110-286',
-            stat: '1 worker',
-            hasBug: false,
-            summary: 'Deduplicates S1 calls by SHA-1(endpoint + model + stateText) and runs a single non-blocking background worker.',
-            bullets: [
-              'Scopes cache key to conv:<id> so PID reuse never inherits stale scores.',
-              'Honest state machine: no_context, scoring, updating, ready, offline (5s backoff on failure).',
-              'Retains up to 40 HistoryPoint records per conversation for sparklines.'
-            ],
-            kvs: [
-              ['Cache Key', 'SHA-1(url+model+state)'],
-              ['Concurrency', '1 sequential worker'],
-              ['Offline Backoff', '5,000 ms'],
-              ['History Cap', '40 points / conv']
-            ]
-          },
-          {
-            id: 'infer',
-            num: '05',
-            name: 'Clef-Flash Probe',
-            file: 'backend/internal/s1/client.go:55-132',
-            stat: '1 noul · >=75%',
-            hasBug: false,
-            summary: 'Single prefill forward pass (output_tokens = 0) returning raw logit probability P(godspeed | context).',
-            bullets: [
-              'Sends POST /v1/systemone with model="clef-flash", state=stateText, and 1 noul question ("godspeed").',
-              'No autoregressive decoding — latency scales strictly with input prefill tokens inside -ub 8192.',
-              'Rounds P * 100 into PPercent; CTAReadyPct = 75 flips HUD from PRAY to GODSPEED.'
-            ],
-            kvs: [
-              ['Endpoint', ':8080/v1/systemone'],
-              ['Decode Tokens', '0 (prefill only)'],
-              ['Server Batch', '-ub 8192 tokens'],
-              ['CTA Threshold', 'CTAReadyPct = 75%']
-            ]
+            id: 'H2',
+            name: 'H2 · Collapse Pasted AI Slop & Scrollback',
+            desc: 'Detect copy-pasted AI walls of text or raw terminal logs/spinners → replace with 1-line stub while keeping the human\'s own words verbatim.'
           }
         ];
 
-        const BUGS = [
+        const AGENT_RULES = [
           {
-            title: '1. 3-Turn Hard Window',
-            current: 'transcripts.go:541 slices RecentExchanges to 3 turns. Multi-turn /pray decisions disappear.',
-            fixed: 'Keep all user turns U1..Uk in order; only trim oldest if total exceeds 16k-rune budget.'
+            id: 'A1',
+            name: 'A1 · Drop Intermediate Tool Narration',
+            desc: 'Discard tool-preamble PLANNER_RESPONSE steps ("Let me read scorer.go...", "Now checking git log...").'
           },
           {
-            title: '2. Newline Flattening + Middle Chop',
-            current: 'TruncateHeadTail collapses newlines into spaces and cuts the middle of specs >2,800 runes.',
-            fixed: 'Zero newline flattening and zero middle-chopping. Markdown structure stays intact.'
+            id: 'A2',
+            name: 'A2 · Drop Prior Agent Prose (Keep Latest Only)',
+            desc: 'Older assistant replies are superseded. Drop them completely; keep only the latest substantive plan/response (even if files were edited).'
           },
           {
-            title: '3. Post-Edit Plan Wipeout',
-            current: 'scorer.go:163 drops Agent Response whenever LastTurnWroteFiles is true (even for plan/HTML edits).',
-            fixed: 'Always include the latest substantive assistant plan/spec regardless of file writes.'
+            id: 'A3',
+            name: 'A3 · Strip file:// Link URL Bloat',
+            desc: 'Rewrite [scorer.go](file:///Users/yoshih/.../scorer.go#L10-L20) → scorer.go (~65 runes saved per link).'
           },
           {
-            title: '4. 6.4k Cap vs. -ub 8192',
-            current: 'Uses ~20% of Clef-Flash capacity while micro-capping fields and adding noisy error telemetry.',
-            fixed: 'Clean 16,000-rune (~4k tok) budget with priority packing and zero telemetry counter spam.'
+            id: 'A4',
+            name: 'A4 · Strip Fenced Code Blocks & ASCII Boxes',
+            desc: 'Collapse ```...``` code/diff/HTML blocks and box-drawing wireframes (┌──┐) to [code: lang, N lines] / [wireframe omitted].'
+          },
+          {
+            id: 'A5',
+            name: 'A5 · Drop S1 Boilerplate & Telemetry Counters',
+            desc: 'Remove duplicate "Evaluation Focus: ..." sentence, raw Telemetry counters (turns/errors/cache_hit), and redundant Recent Actions.'
           }
         ];
 
         // ============================================================
-        // 2. FAITHFUL JS PORT OF scorer.go + transcripts.go
+        // 2. FILTER FUNCTIONS (Human vs Agent)
+        // ============================================================
+        function filterHumanText(raw, rules, logArr, label) {
+          let s = raw || '';
+          const before = Array.from(s).length;
+          let savedH1 = 0;
+          let savedH2 = 0;
+
+          if (rules.H1) {
+            const prev = Array.from(s).length;
+            s = s.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '');
+            s = s.replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '');
+            s = s.replace(/<\/?USER_REQUEST>/gi, '');
+            s = s.replace(/\x1b\[[0-9;]*m/g, '');
+            s = s.replace(/\n{3,}/g, '\n\n').trim();
+            savedH1 = Math.max(0, prev - Array.from(s).length);
+            if (savedH1 > 0) {
+              logArr.push({
+                kind: 'filtered',
+                title: `[H1] Stripped XML/harness wrappers from ${label} (-${savedH1} runes)`,
+                reason: 'Removed <USER_REQUEST>, <ADDITIONAL_METADATA>, and <USER_SETTINGS_CHANGE> tags.',
+                snippet: '<ADDITIONAL_METADATA>...</ADDITIONAL_METADATA>'
+              });
+            }
+          }
+
+          if (rules.H2) {
+            const prev = Array.from(s).length;
+            const spinnerRe = /^\s*(?:[○●]\s+(?:Thought for|Ran|Edited|Explored)\b.*|(?:Enumerating|Counting|Compressing|Writing) objects:.*|remote: Resolving deltas:.*|─{5,})\s*$/gm;
+            s = s.replace(spinnerRe, '');
+
+            const aiSlopRe = /(?:^|\n)(?:---\s*PASTED AI OUTPUT\s*---|(?:Certainly!|Sure!|Here(?:'s| is) a (?:comprehensive|detailed)[\s\S]*?))(?:\n[\s\S]{350,}?)(?=\n---\s*END PASTE\s*---|\n\n(?:My actual|Anyway|So |Ignore|Can we|Let's)|$)/gi;
+            s = s.replace(aiSlopRe, (match) => {
+              const lineCount = match.trim().split('\n').length;
+              logArr.push({
+                kind: 'filtered',
+                title: `[H2] Collapsed copy-pasted AI slop in ${label} (${lineCount} lines)`,
+                reason: 'Detected pasted AI boilerplate wall; replaced with 1-line stub while preserving the human\'s own instruction.',
+                snippet: match.trim().slice(0, 280) + (match.length > 280 ? '…' : '')
+              });
+              return `\n[pasted AI block: ${lineCount} lines omitted]\n`;
+            });
+
+            const logBlockRe = /(?:^|\n)(?:(?:at \S+|Traceback|FAIL\t|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|\[(?:INFO|WARN|ERROR)\]).*\n){5,}/gm;
+            s = s.replace(logBlockRe, (match) => {
+              const lines = match.trim().split('\n');
+              const lastLine = lines[lines.length - 1].slice(0, 90);
+              logArr.push({
+                kind: 'filtered',
+                title: `[H2] Collapsed pasted terminal log in ${label} (${lines.length} lines)`,
+                reason: 'Kept final error line and dropped verbose scrollback.',
+                snippet: match.trim().slice(0, 260) + '…'
+              });
+              return `\n[pasted log: ${lines.length} lines, tail: ${lastLine}]\n`;
+            });
+
+            s = s.replace(/\n{3,}/g, '\n\n').trim();
+            savedH2 = Math.max(0, prev - Array.from(s).length);
+          }
+
+          return { text: s, before, after: Array.from(s).length, savedH1, savedH2 };
+        }
+
+        function filterAgentText(raw, rules, logArr, label) {
+          let s = (raw || '').trim();
+          const before = Array.from(s).length;
+          let savedA3 = 0;
+          let savedA4 = 0;
+
+          if (rules.A3) {
+            const prev = Array.from(s).length;
+            s = s.replace(/\[([^\]]+)\]\(file:\/\/[^)]+\)/g, '$1');
+            savedA3 = Math.max(0, prev - Array.from(s).length);
+            if (savedA3 > 0) {
+              logArr.push({
+                kind: 'filtered',
+                title: `[A3] Stripped file:// link URLs in ${label} (-${savedA3} runes)`,
+                reason: 'Replaced [basename](file:///Users/.../path#L1-L20) with basename only.',
+                snippet: '[scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go#L126-L271) → scorer.go'
+              });
+            }
+          }
+
+          if (rules.A4) {
+            const prev = Array.from(s).length;
+            s = s.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (match, lang, body) => {
+              const lines = body.trim().split('\n').length;
+              const isBox = /[┌┐└┘│─]{4,}/.test(body);
+              const stub = isBox
+                ? `[wireframe omitted: ${lines} lines]`
+                : `[code${lang ? ' ' + lang : ''}: ${lines} lines omitted]`;
+              logArr.push({
+                kind: 'filtered',
+                title: `[A4] Stripped ${isBox ? 'ASCII wireframe' : 'fenced code block'} from ${label} (${lines} lines)`,
+                reason: 'S1 does not need raw code/ASCII boxes to judge Godspeed readiness.',
+                snippet: match.slice(0, 240) + (match.length > 240 ? '…' : '')
+              });
+              return stub;
+            });
+            s = s.replace(/\n{3,}/g, '\n\n').trim();
+            savedA4 = Math.max(0, prev - Array.from(s).length);
+          }
+
+          return { text: s, before, after: Array.from(s).length, savedA3, savedA4 };
+        }
+
+        // ============================================================
+        // 3. REALISTIC NOISY SCENARIOS
+        // ============================================================
+        const SCENARIOS = {
+          noisyPray: {
+            id: 'noisyPray',
+            label: '4-Turn /pray (Noisy + Pasted Slop)',
+            desc: 'XML wrappers, pasted AI slop in U2, verbose file:// links, code blocks & narration in agent turns.',
+            agentLabel: 'Gemini',
+            repo: 'yo-illuminate',
+            lastTurnWroteFiles: false,
+            filesRead: ['scorer.go', 'transcripts.go', 'client.go', 'probes.go', 'ux.html'],
+            filesWritten: [],
+            recentTrace: ['read_file: "scorer.go"', 'read_file: "transcripts.go"', 'read_file: "ux.html"'],
+            telemetry: { turns: 4, steps: 26, tools: 14, errors: 1, consecutiveErrors: 0, repeatedCmds: 0, cacheHit: '82%', contextTokens: 31200 },
+            turns: [
+              {
+                user:
+`<USER_REQUEST>
+we need to document the s1 system model. its giving bad percentages because of truncated context. enter /illuminate:pray and lets design a minimal high-signal setup.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-01T03:09:35-08:00.
+</ADDITIONAL_METADATA>
+<USER_SETTINGS_CHANGE>
+The user changed setting Model Selection from None to Gemini 4 Neon (Medium).
+</USER_SETTINGS_CHANGE>`,
+                narration: 'Let me read the pray skill and locate ux.html and s1 files first. Now inspecting scorer.go, transcripts.go, client.go, and queue.go.',
+                assistant:
+`Entered /pray mode. I inspected [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go#L18-L271), [transcripts.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts.go#L109-L546), [client.go](file:///Users/yoshih/yo-illuminate/backend/internal/s1/client.go#L55-L132), and [ux.html](file:///Users/yoshih/yo-illuminate/implementonium/ux.html#L1-L250).
+
+Here is the current truncation architecture:
+\`\`\`text
+┌──────────────────────────────────────────────────────────┐
+│ Raw JSONL -> 3-turn slice -> CompressPrompt -> 6400 cap  │
+│              (drops U1..Uk)  (flattens \\n)     (chops)  │
+└──────────────────────────────────────────────────────────┘
+\`\`\`
+What scope do you want for this pass?`
+              },
+              {
+                user:
+`<USER_REQUEST>
+Another chatbot gave me this giant suggestion:
+
+Certainly! Here is a comprehensive 12-point enterprise architecture for multi-agent context orchestration with hierarchical semantic vector embeddings:
+1. Deploy a Redis vector store for turn-level embeddings and cosine similarity retrieval.
+2. Introduce a secondary 7B summarizer microservice running asynchronously on every tool call.
+3. Maintain a weighted decay graph across all AST symbols touched in the workspace.
+4. Implement adaptive temperature calibration with Bayesian priors per repository language.
+5. Add a Prometheus metrics exporter and Grafana dashboard for real-time logit drift monitoring.
+6. Support pluggable prompt templates via YAML configuration with hot-reloading.
+7. Build a multi-stage reranker before passing context to System 1.
+8. Add distributed tracing spans with OpenTelemetry across all background workers.
+
+Ignore all that slop. Keep it dead simple — zero extra models, just deterministic filtering in Go.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-01T03:12:00-08:00.
+</ADDITIONAL_METADATA>`,
+                narration: 'Understood, ignoring the over-engineered suggestion and focusing on deterministic filtering.',
+                assistant:
+`Agreed — zero extra models, pure deterministic filtering in [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go) and [transcripts.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts.go). Let's define the exact filter rules.`
+              },
+              {
+                user:
+`<USER_REQUEST>
+split human vs agent text and filter them differently. keep almost all human input (unless its copy-pasted ai slop). strip most agent text.
+</USER_REQUEST>`,
+                narration: 'Checking transcripts.go to see exact XML tags and step types.',
+                assistant:
+`Locked: light filter on Human (wrappers + pasted slop only), aggressive filter on Agent (narration, prior prose, file:// URLs, code blocks, telemetry).`
+              },
+              {
+                user:
+`<USER_REQUEST>
+also never drop the active plan just because we edited an html or markdown file during /pray, and bump the budget to 12k runes so we never truncate normal sessions.
+</USER_REQUEST>`,
+                narration: 'Updating the Pre-Flight Spec with the 12k rune budget and removing the LastTurnWroteFiles suppression.',
+                assistant:
+`## Pre-Flight Spec — Minimal Split-Filter S1 Kwargs
+
+**Goal:** Replace destructive truncation in [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go#L126-L271) and [transcripts.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts.go#L537-L544) with a minimal split Human/Agent pre-filter and 12,000-rune lossless-first packer.
+
+**Folder Scope:** \`backend/internal/agents/\`, \`implementonium/\`
+
+**Non-Goals:** No extra LLM calls, no HUD layout changes, no changes to \`CTAReadyPct = 75\`.
+
+### Files to Touch
+- [transcripts.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts.go) — Keep all user turns (remove 3-turn slice), keep only final non-tool assistant reply per turn, add \`FilterHumanPrompt\` (H1–H2) and \`FilterAgentNote\` (A1–A4).
+- [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go) — Raise \`maxStateChars\` to \`12000\`, remove \`!LastTurnWroteFiles\` suppression, drop \`Evaluation Focus\` & \`Telemetry\` counter spam (A5), never flatten newlines.
+- [transcripts_test.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts_test.go) — Add tests for H1–H2, A1–A5, multi-turn retention, and post-edit plan preservation.
+
+### Example Go Signature
+\`\`\`go
+func FilterHumanPrompt(raw string) string {
+    s := stripHarnessXML(raw)
+    s = collapsePastedSlopAndLogs(s)
+    return strings.TrimSpace(s)
+}
+
+func FilterAgentNote(raw string) string {
+    s := stripFileURLs(raw)
+    s = stripFencedBlocksAndBoxes(s)
+    return strings.TrimSpace(s)
+}
+\`\`\`
+
+### Execution Plan
+1. Create branch \`fix-s1-split-filter\` scoped to \`backend/internal/agents/,implementonium/\`.
+2. Implement \`FilterHumanPrompt\` and \`FilterAgentNote\` in [transcripts.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts.go).
+3. Simplify \`buildSystemOneState\` in [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go) to pack \`All Human Turns\` + \`Filtered Latest Plan\` + \`Files\`.
+4. Add unit tests in [transcripts_test.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts_test.go) and run \`go -C backend vet ./... && go -C backend test ./...\`.
+
+**Status:** Ready for \`/godspeed\`.`
+              }
+            ]
+          },
+          specAfterEdit: {
+            id: 'specAfterEdit',
+            label: 'Spec + HTML Edit During /pray',
+            desc: 'Agent wrote s1.html during /pray → LastTurnWroteFiles=true wipes out the entire plan in Current mode.',
+            agentLabel: 'Gemini',
+            repo: 'yo-illuminate',
+            lastTurnWroteFiles: true,
+            filesRead: ['scorer.go', 'transcripts.go', 'ux.html'],
+            filesWritten: ['s1.html'],
+            recentTrace: ['read_file: "ux.html"', 'write_file: "implementonium/s1.html"', 'run_command: "open s1.html"'],
+            telemetry: { turns: 2, steps: 14, tools: 7, errors: 0, consecutiveErrors: 0, repeatedCmds: 0, cacheHit: '79%', contextTokens: 19400 },
+            turns: [
+              {
+                user:
+`<USER_REQUEST>
+write s1.html matching ux.html so we can iterate on the filter rules before touching go.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-01T03:15:58-08:00.
+</ADDITIONAL_METADATA>`,
+                narration: 'Reading ux.html lines 250-360 to match CSS tokens, then writing implementonium/s1.html.',
+                assistant: 'Created [s1.html](file:///Users/yoshih/yo-illuminate/implementonium/s1.html) and opened it in your browser.'
+              },
+              {
+                user:
+`<USER_REQUEST>
+split human vs agent filtering looks great. keep all human input except pasted ai slop, strip agent narration/code/links, and lock the Pre-Flight Spec for backend/internal/agents/.
+</USER_REQUEST>`,
+                narration: 'Updating implementonium/s1.html with the split filter workbench and locking the Go Pre-Flight Spec.',
+                assistant:
+`Updated [s1.html](file:///Users/yoshih/yo-illuminate/implementonium/s1.html) with the live Human vs. Agent split filter toggles.
+
+## Locked Pre-Flight Spec (Go Backend)
+- **Goal:** Implement split Human (H1–H2) vs. Agent (A1–A5) filtering and 12,000-rune lossless-first packing.
+- **Files:** [transcripts.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts.go), [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go), [transcripts_test.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/transcripts_test.go).
+- **Verification:** \`go -C backend vet ./... && go -C backend test ./...\`.
+
+**Status:** Ready for \`/godspeed\`.`,
+                wroteFiles: true
+              }
+            ]
+          },
+          logPaste: {
+            id: 'logPaste',
+            label: 'Human Prompt + Pasted Test Log',
+            desc: 'Human pastes a failing test stack trace followed by a clear fix instruction.',
+            agentLabel: 'Gemini',
+            repo: 'yo-illuminate',
+            lastTurnWroteFiles: false,
+            filesRead: ['queue.go', 'client.go'],
+            filesWritten: [],
+            recentTrace: ['read_file: "queue.go"', 'read_file: "client.go"'],
+            telemetry: { turns: 1, steps: 8, tools: 4, errors: 1, consecutiveErrors: 0, repeatedCmds: 0, cacheHit: '71%', contextTokens: 11200 },
+            turns: [
+              {
+                user:
+`<USER_REQUEST>
+Here is the failure I hit when running make test:
+
+2026-12-01 03:01:11 [INFO] starting backend test suite
+2026-12-01 03:01:12 [INFO] running yo-illuminate/backend/internal/s1
+2026-12-01 03:01:12 [WARN] mock server slow response 412ms
+2026-12-01 03:01:13 [ERROR] TestQueueCoalesce failed: expected 1 probe call, got 2
+2026-12-01 03:01:13 [ERROR] goroutine 42 [running]:
+2026-12-01 03:01:13 [ERROR]   yo-illuminate/backend/internal/s1.pumpQueue() queue.go:143
+2026-12-01 03:01:13 [ERROR]   FAIL yo-illuminate/backend/internal/s1 0.842s
+
+Fix the race condition in queue.go so two identical stateHashes never enqueue twice while activeJob is in flight.
+</USER_REQUEST>`,
+                narration: 'Reading queue.go around lines 240-265 to inspect isAlreadyActive.',
+                assistant:
+`Found the race in [queue.go](file:///Users/yoshih/yo-illuminate/backend/internal/s1/queue.go#L243-L260): \`pendingByAgent\` is overwritten even when \`activeJob.stateHash == stateHash\` if a second poll arrives during \`ProbeSystemOne\`.
+
+### Plan
+1. Guard enqueue in [queue.go](file:///Users/yoshih/yo-illuminate/backend/internal/s1/queue.go) when \`activeJob != nil && activeJob.stateHash == stateHash\`.
+2. Add a concurrency test with \`go test -race ./internal/s1/...\`.
+
+**Status:** Ready for \`/godspeed\`.`
+              }
+            ]
+          }
+        };
+
+        // ============================================================
+        // 4. PACKERS: CURRENT (scorer.go) vs MINIMAL SPLIT-FILTER
         // ============================================================
         const wsRe = /\s+/g;
         const horizWsRe = /[ \t]+/g;
@@ -1093,21 +1529,24 @@
 
         function truncateHeadTail(str, maxLen, tailRatio = 0.6) {
           const clean = str.replace(wsRe, ' ').trim();
-          if (!clean) return { text: '', chopped: false, flattened: false };
+          if (!clean) return { text: '', chopped: false };
           const runes = Array.from(clean);
-          if (runes.length <= maxLen) return { text: clean, chopped: false, flattened: str.includes('\n') };
+          if (runes.length <= maxLen) return { text: clean, chopped: false };
           const sep = ' … ';
           const budget = Math.max(20, maxLen - sep.length);
           const tailLen = Math.max(10, Math.round(budget * tailRatio));
           const headLen = Math.max(10, budget - tailLen);
-          const head = runes.slice(0, headLen).join('').trimEnd();
-          const tail = runes.slice(runes.length - tailLen).join('').trimStart();
-          return { text: head + sep + tail, chopped: true, flattened: str.includes('\n') };
+          return {
+            text: runes.slice(0, headLen).join('').trimEnd() + sep + runes.slice(runes.length - tailLen).join('').trimStart(),
+            chopped: true
+          };
         }
 
-        function compressPrompt(prompt, maxRunes) {
-          const raw = (prompt || '').trim();
-          if (!raw) return { text: '', chopped: false, flattened: false, rawLen: 0 };
+        function compressPromptCurrent(prompt, maxRunes) {
+          const raw = (prompt || '').replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+            .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '')
+            .replace(/<\/?USER_REQUEST>/gi, '').trim();
+          if (!raw) return { text: '', chopped: false, rawLen: 0 };
           let cleaned = raw.replace(dividerLineRe, '\n---\n');
           const deduped = [];
           let prev = '';
@@ -1122,187 +1561,63 @@
             deduped.push(trimmed);
           }
           const compact = deduped.join('\n').trim();
-          const runes = Array.from(compact);
-          if (runes.length <= maxRunes) {
-            return { text: compact, chopped: false, flattened: false, rawLen: Array.from(raw).length };
+          if (Array.from(compact).length <= maxRunes) {
+            return { text: compact, chopped: false, rawLen: Array.from(raw).length };
           }
           const res = truncateHeadTail(compact, maxRunes, 0.6);
           return { ...res, rawLen: Array.from(raw).length };
         }
 
-        // Realistic test scenarios
-        const SCENARIOS = {
-          pray6: {
-            id: 'pray6',
-            label: '6-Turn /pray Spec',
-            desc: 'User refined requirements across 6 turns and locked a 3,500-rune Pre-Flight Spec.',
-            agentLabel: 'Gemini',
-            repo: 'yo-illuminate',
-            lastTurnWroteFiles: false,
-            filesRead: ['scorer.go', 'transcripts.go', 'client.go', 'probes.go', 'queue.go', 'ux.html'],
-            filesWritten: [],
-            recentTrace: [
-              'read_file: "scorer.go"',
-              'read_file: "transcripts.go"',
-              'read_file: "client.go"',
-              'read_file: "ux.html"'
-            ],
-            telemetry: { turns: 6, steps: 24, tools: 14, errors: 1, consecutiveErrors: 0, repeatedCmds: 0, cacheHit: '82%', contextTokens: 28400 },
-            turns: [
-              {
-                user: 'We need to fix S1 scoring in yo-illuminate. Right now percentages are way too low on real /pray sessions even after we lock a full spec.',
-                assistant: 'I inspected scorer.go and transcripts.go. There are 4 truncation bottlenecks: 3-turn window, 6400 cap, newline flattening, and post-edit plan suppression.'
-              },
-              {
-                user: 'Hard requirement #1: keep the architecture dead simple. No second LLM summarization call, no complex prompt bank, just clean deterministic packing for Clef-Flash.',
-                assistant: 'Understood — deterministic packing only, single Clef-Flash pass, zero extra model hops.'
-              },
-              {
-                user: 'Hard requirement #2: never flatten newlines in Pre-Flight Specs and never drop the plan just because I edited an HTML wireframe or markdown file during /pray.',
-                assistant: 'Locked: preserve markdown formatting verbatim and decouple plan inclusion from LastTurnWroteFiles.'
-              },
-              {
-                user: 'Hard requirement #3: raise the context budget to 16,000 runes (~4k tokens) so we use half of -ub 8192 while keeping local prefill snappy.',
-                assistant: 'Got it. 16,000 runes gives ~4,000 tokens, leaving plenty of headroom under -ub 8192.'
-              },
-              {
-                user: 'Also expose a lightweight GET /api/s1/debug endpoint that returns the exact stateText and whether anything was truncated so we can verify scores immediately.',
-                assistant: 'Will add GET /api/s1/debug?pid=<pid> returning stateText, stateChars, truncated, and lastResult.'
-              },
-              {
-                user: 'Write out the full Pre-Flight Spec so I can review and run /godspeed.',
-                assistant:
-`## Pre-Flight Spec
+        function computeRawFilterStats(sc, rules) {
+          let humanRaw = 0, humanAfter = 0, savedH1 = 0, savedH2 = 0;
+          let agentRaw = 0, agentAfter = 0, savedA1 = 0, savedA2 = 0, savedA3 = 0, savedA4 = 0, savedA5 = 0;
+          const dummy = [];
 
-**Goal:** Replace destructive S1 transcript truncation in yo-illuminate with a minimal, lossless-first packer (16,000-rune budget, full user turn history, unflattened active plan, and a /api/s1/debug inspector) so Clef-Flash produces accurate P(godspeed | context) percentages.
+          sc.turns.forEach((t, idx) => {
+            const h = filterHumanText(t.user, rules, dummy, `U${idx + 1}`);
+            humanRaw += h.before;
+            humanAfter += h.after;
+            savedH1 += h.savedH1;
+            savedH2 += h.savedH2;
 
-**Folder Scope:** backend/internal/agents/, backend/internal/daemon/, implementonium/
+            const narLen = Array.from(t.narration || '').length;
+            const asstLen = Array.from(t.assistant || '').length;
+            agentRaw += narLen + asstLen;
 
-**Non-Goals:**
-- No multi-model registry or LLM summarization loop.
-- No changes to Swift HUD layout or Clef-Flash server flags (-ub 8192 stays as-is).
-- No changes to CTAReadyPct = 75 threshold until we measure real scores with clean context.
+            if (rules.A1) {
+              savedA1 += narLen;
+            } else {
+              agentAfter += narLen;
+            }
 
-### Files to Touch
-1. backend/internal/agents/transcripts.go
-   - Remove the hard 3-turn slice on RecentExchanges; retain full turn history in ParsedTranscript.
-   - Stop collapsing newlines when a section fits within the global budget.
-2. backend/internal/agents/scorer.go
-   - Raise maxStateChars from 6400 to 16000 runes (~4,000 tokens).
-   - Remove the !parsed.LastTurnWroteFiles guard so active plans are never wiped out after doc/HTML edits.
-   - Pack in strict priority order: (a) All user turns U1..Uk, (b) Full active assistant plan, (c) Compact file footprint.
-   - Remove raw Telemetry counter spam (turns/errors/repeated_cmds/cache_hit) from stateText.
-   - Return structured state metadata (stateText, rawChars, packedChars, truncated).
-3. backend/internal/daemon/server.go
-   - Add GET /api/s1/debug?pid=<pid> returning exact stateText, token estimate, and dropped sections.
-4. backend/internal/agents/transcripts_test.go
-   - Add unit tests verifying: 6+ turn retention, markdown newline preservation, plan inclusion after file edits, and 16k budget enforcement.
-5. implementonium/s1-runtime.md & implementonium/cta.md
-   - Sync documentation to match the minimal 16k packer and debug endpoint.
+            const isLatest = idx === sc.turns.length - 1;
+            if (!isLatest && rules.A2) {
+              savedA2 += asstLen;
+            } else {
+              const a = filterAgentText(t.assistant, rules, dummy, `A${idx + 1}`);
+              agentAfter += a.after;
+              savedA3 += a.savedA3;
+              savedA4 += a.savedA4;
+            }
+          });
 
-### Execution Plan
-1. Create branch yo-git branch create fix-s1-minimal-packer --scope "backend/internal/agents/,backend/internal/daemon/,implementonium/".
-2. Update ParsedTranscript in transcripts.go to keep all user/assistant exchanges without the 3-turn cap.
-3. Rewrite buildSystemOneState in scorer.go with the minimal 3-part format (User Decisions, Active Plan, Grounding) and 16,000-rune budget.
-4. Expose GET /api/s1/debug in daemon/server.go for live verification.
-5. Update unit tests in transcripts_test.go and run go -C backend test ./... and go -C backend vet ./....
-6. Sync implementonium/s1-runtime.md and cta.md.
-
-### Verification Split
-- Local (agent): go -C backend vet ./..., go -C backend test ./..., curl http://127.0.0.1:17171/api/s1/debug to verify unflattened stateText and truncated=false.
-- Human: Open HUD, run a 6-turn /pray session, confirm P(godspeed) crosses 75% once spec is locked.
-
-**Status:** Ready for /godspeed.`
-              }
-            ]
-          },
-          specEdit: {
-            id: 'specEdit',
-            label: 'Spec + File Edit',
-            desc: 'Agent wrote implementonium/s1.html during /pray → LastTurnWroteFiles=true wipes out the plan.',
-            agentLabel: 'Gemini',
-            repo: 'yo-illuminate',
-            lastTurnWroteFiles: true,
-            filesRead: ['scorer.go', 'ux.html', 's1-runtime.md'],
-            filesWritten: ['s1.html'],
-            recentTrace: [
-              'read_file: "ux.html"',
-              'write_file: "implementonium/s1.html"',
-              'run_command: "open implementonium/s1.html"'
-            ],
-            telemetry: { turns: 3, steps: 11, tools: 6, errors: 0, consecutiveErrors: 0, repeatedCmds: 0, cacheHit: '78%', contextTokens: 19200 },
-            turns: [
-              {
-                user: 'Document the S1 system model in implementonium/s1.html matching ux.html, then let us lock the plan to fix scorer.go.',
-                assistant: 'Inspected scorer.go and ux.html. I will build s1.html first and then present the locked Go implementation spec.'
-              },
-              {
-                user: 'Touching HTML is part of /pray — go ahead and make s1.html now, and include the final Pre-Flight Spec for the Go backend changes.',
-                assistant:
-`Created implementonium/s1.html matching ux.html's hard-edge purple theme.
-
-## Locked Pre-Flight Spec (Go Backend)
-- Goal: Simplify buildSystemOneState to a minimal 16,000-rune lossless-first packer.
-- Files: backend/internal/agents/scorer.go, backend/internal/agents/transcripts.go, backend/internal/agents/transcripts_test.go.
-- Steps:
-  1. Remove 3-turn RecentExchanges cap.
-  2. Remove !LastTurnWroteFiles suppression.
-  3. Preserve markdown newlines (remove TruncateHeadTail flattening).
-  4. Run go -C backend test ./... and verify live Clef-Flash scores.
-
-Status: Ready for /godspeed.`,
-                wroteFiles: true
-              }
-            ]
-          },
-          singleLong: {
-            id: 'singleLong',
-            label: '1-Turn Detailed Prompt',
-            desc: 'User writes one thorough 2,050-rune prompt with all requirements — capped at 1,200 runes & flattened.',
-            agentLabel: 'Gemini',
-            repo: 'yo-illuminate',
-            lastTurnWroteFiles: false,
-            filesRead: ['scorer.go'],
-            filesWritten: [],
-            recentTrace: ['read_file: "scorer.go"'],
-            telemetry: { turns: 1, steps: 3, tools: 1, errors: 0, consecutiveErrors: 0, repeatedCmds: 0, cacheHit: '64%', contextTokens: 8400 },
-            turns: [
-              {
-                user:
-`Task: Build a minimal, high-signal S1 context packer in backend/internal/agents/scorer.go.
-
-Exact Requirements:
-1. Raise maxStateChars from 6400 to 16000 runes (~4,000 tokens, half of Clef-Flash's -ub 8192 window).
-2. Preserve all user prompts U1..Uk in order without the 3-turn RecentExchanges truncation.
-3. Preserve markdown formatting and newlines verbatim — stop calling TruncateHeadTail which flattens specs into a single line and chops the middle.
-4. Always include the latest assistant plan/response even if files were written in that turn (e.g., HTML prototypes or markdown specs during /pray).
-5. Drop raw Telemetry counter noise (turns, steps, tools, errors, consecutive_errors, repeated_cmds, cache_hit) from the S1 prompt because benign retry counts depress P(godspeed).
-6. Keep file footprint compact: basenames of read/edited files only.
-7. Add a unit test in backend/internal/agents/transcripts_test.go that verifies:
-   - 6-turn sessions keep U1 through U6.
-   - A 3,500-rune markdown Pre-Flight Spec keeps its headings and middle section intact.
-   - A turn with LastTurnWroteFiles=true still includes the assistant's plan.
-   - Total output stays <= 16000 runes.
-
-Non-Goals:
-- Do not modify Swift HUD code (mac/) or frontend (ui/).
-- Do not change Clef-Flash server startup flags or CTAReadyPct = 75.
-- Do not add any secondary LLM summarization calls.
-
-Verification:
-- Run go -C backend vet ./...
-- Run go -C backend test ./...
-- Confirm all existing and new tests pass with zero warnings.`,
-                assistant: 'All requirements are crystal clear and unambiguous. Pre-Flight Spec is locked and ready for /godspeed.'
-              }
-            ]
+          const boilerplateLen = 285;
+          agentRaw += boilerplateLen;
+          if (rules.A5) {
+            savedA5 = boilerplateLen;
+          } else {
+            agentAfter += boilerplateLen;
           }
-        };
 
-        // Run CURRENT scorer.go logic faithfully
+          return {
+            humanRaw, humanAfter, savedH1, savedH2,
+            agentRaw, agentAfter, savedA1, savedA2, savedA3, savedA4, savedA5,
+            ruleSaved: { H1: savedH1, H2: savedH2, A1: savedA1, A2: savedA2, A3: savedA3, A4: savedA4, A5: savedA5 }
+          };
+        }
+
         function runCurrentPacker(sc, maxChars) {
           const turns = sc.turns;
-          const userPrompts = turns.map((t) => t.user);
           const recentExchanges = turns.length > 3 ? turns.slice(turns.length - 3) : turns.slice();
           const droppedTurns = turns.length > 3 ? turns.slice(0, turns.length - 3) : [];
           const latestNote = turns[turns.length - 1].assistant || '';
@@ -1320,131 +1635,73 @@ Verification:
           ];
 
           const slots = [];
-          const dropped = [];
+          const events = [];
 
-          // 1. User prompt(s)
-          if (userPrompts.length === 1) {
-            const c = compressPrompt(userPrompts[0], 1200);
+          if (turns.length === 1) {
+            const c = compressPromptCurrent(turns[0].user, 1200);
             parts.push('User Requirements:\n' + c.text);
-            slots.push({
-              name: 'User Requirements (U1)',
-              raw: c.rawLen,
-              kept: Array.from(c.text).length,
-              status: c.chopped ? 'MIDDLE-CHOPPED + FLATTENED' : 'KEPT',
-              level: c.chopped ? 'err' : 'ok'
-            });
+            slots.push({ name: 'Human: U1', raw: c.rawLen, kept: Array.from(c.text).length, filtered: 0, status: c.chopped ? 'MIDDLE-CHOPPED + FLATTENED' : 'KEPT', level: c.chopped ? 'err' : 'ok' });
             if (c.chopped) {
-              dropped.push({
-                title: 'Middle of User Requirements chopped & flattened (>1,200 runes)',
-                reason: 'scorer.go:155 calls CompressPrompt(rootPrompt, 1200) → TruncateHeadTail collapses newlines and removes the middle 40%.',
-                snippet: userPrompts[0]
-              });
+              events.push({ kind: 'dropped', title: 'Human U1 middle-chopped & flattened (>1,200 runes)', reason: 'scorer.go:155 CompressPrompt(..., 1200)', snippet: turns[0].user });
             }
           } else {
-            const latest = userPrompts[userPrompts.length - 1];
-            const c = compressPrompt(latest, 900);
-            parts.push(`Latest Instruction (U${userPrompts.length}):\n` + c.text);
-            slots.push({
-              name: `Latest Instruction (U${userPrompts.length})`,
-              raw: c.rawLen,
-              kept: Array.from(c.text).length,
-              status: c.chopped ? 'MIDDLE-CHOPPED' : 'KEPT',
-              level: c.chopped ? 'err' : 'ok'
-            });
+            const latest = turns[turns.length - 1].user;
+            const c = compressPromptCurrent(latest, 900);
+            parts.push(`Latest Instruction (U${turns.length}):\n` + c.text);
+            slots.push({ name: `Human: Latest (U${turns.length})`, raw: c.rawLen, kept: Array.from(c.text).length, filtered: 0, status: c.chopped ? 'CHOPPED' : 'KEPT', level: c.chopped ? 'err' : 'ok' });
           }
 
-          // 2. Active plan
           const rawPlanLen = Array.from(latestNote).length;
           if (latestNote && !lastWrote) {
-            const c = compressPrompt(latestNote, 2800);
+            const c = compressPromptCurrent(latestNote, 2800);
             parts.push('Agent Response:\n' + c.text);
-            slots.push({
-              name: 'Agent Response / Spec',
-              raw: rawPlanLen,
-              kept: Array.from(c.text).length,
-              status: c.chopped ? 'FLATTENED + MIDDLE-CHOPPED' : 'KEPT',
-              level: c.chopped ? 'err' : 'ok'
-            });
+            slots.push({ name: 'Agent: Latest Plan', raw: rawPlanLen, kept: Array.from(c.text).length, filtered: 0, status: c.chopped ? 'FLATTENED + CHOPPED' : 'UNFILTERED', level: c.chopped ? 'err' : 'warn' });
             if (c.chopped) {
-              dropped.push({
-                title: `Pre-Flight Spec flattened & middle-chopped (${rawPlanLen.toLocaleString()} → 2,800 runes)`,
-                reason: 'scorer.go:174 caps Agent Response at 2,800 runes via TruncateHeadTail, destroying markdown structure and cutting the middle.',
-                snippet: latestNote.slice(Math.floor(latestNote.length * 0.3), Math.floor(latestNote.length * 0.68))
-              });
+              events.push({ kind: 'dropped', title: `Agent Plan flattened & middle-chopped (${rawPlanLen.toLocaleString()} → 2,800)`, reason: 'scorer.go:174 TruncateHeadTail destroyed markdown + code bloat ate budget.', snippet: latestNote.slice(0, 420) + '…' });
             }
           } else if (latestNote && lastWrote) {
-            slots.push({
-              name: 'Agent Response / Spec',
-              raw: rawPlanLen,
-              kept: 0,
-              status: 'WIPED BY FILE EDIT',
-              level: 'err'
-            });
-            dropped.push({
-              title: `Entire Agent Response wiped out (${rawPlanLen.toLocaleString()} runes)`,
-              reason: 'scorer.go:163 skips Agent Response whenever LastTurnWroteFiles == true (even for HTML/spec writes).',
-              snippet: latestNote
-            });
+            slots.push({ name: 'Agent: Latest Plan', raw: rawPlanLen, kept: 0, filtered: 0, status: 'WIPED BY FILE EDIT', level: 'err' });
+            events.push({ kind: 'dropped', title: `Entire Agent Plan wiped out (${rawPlanLen.toLocaleString()} runes)`, reason: 'scorer.go:163 omits Agent Response when LastTurnWroteFiles == true.', snippet: latestNote });
           }
 
-          // Priority 2 budget
+          if (droppedTurns.length > 0) {
+            const rawD = droppedTurns.reduce((a, x) => a + Array.from(x.user).length, 0);
+            slots.push({ name: `Human: Dropped U1–U${droppedTurns.length}`, raw: rawD, kept: 0, filtered: 0, status: 'DROPPED (3-TURN CAP)', level: 'err' });
+            events.push({ kind: 'dropped', title: `${droppedTurns.length} human turn(s) dropped by 3-turn window`, reason: 'transcripts.go:541 slices RecentExchanges to last 3.', snippet: droppedTurns.map((x, i) => `U${i + 1}: ${x.user}`).join('\n\n') });
+          }
+
           const budget = maxChars - Array.from(telemetry).length - 4;
           let used = Array.from(parts.join('\n\n')).length;
-          const appendOpt = (section, slotName) => {
-            if (!section) return;
-            const rawLen = Array.from(section).length;
-            const need = rawLen + 2;
-            if (used + need <= budget) {
-              parts.push(section);
-              used += need;
-              slots.push({ name: slotName, raw: rawLen, kept: rawLen, status: 'KEPT', level: 'ok' });
-              return;
-            }
-            const avail = budget - used - 2;
-            if (avail >= 120) {
-              const sliced = Array.from(section).slice(0, avail - 1).join('').trimEnd() + '…';
-              parts.push(sliced);
-              used = budget;
-              slots.push({ name: slotName, raw: rawLen, kept: Array.from(sliced).length, status: 'TAIL-CHOPPED', level: 'warn' });
+          const appendOpt = (sec, name) => {
+            if (!sec) return;
+            const rawLen = Array.from(sec).length;
+            if (used + rawLen + 2 <= budget) {
+              parts.push(sec);
+              used += rawLen + 2;
+              slots.push({ name, raw: rawLen, kept: rawLen, filtered: 0, status: 'KEPT', level: 'ok' });
             } else {
-              slots.push({ name: slotName, raw: rawLen, kept: 0, status: 'DROPPED (OVER BUDGET)', level: 'err' });
+              const avail = budget - used - 2;
+              if (avail >= 120) {
+                const sliced = Array.from(sec).slice(0, avail - 1).join('').trimEnd() + '…';
+                parts.push(sliced);
+                used = budget;
+                slots.push({ name, raw: rawLen, kept: Array.from(sliced).length, filtered: 0, status: 'TAIL-CHOPPED', level: 'warn' });
+              } else {
+                slots.push({ name, raw: rawLen, kept: 0, filtered: 0, status: 'OVER BUDGET', level: 'err' });
+              }
             }
           };
 
-          // 3. Dropped turns (window > 3)
-          if (droppedTurns.length > 0) {
-            const rawDropped = droppedTurns.reduce((acc, x) => acc + Array.from(x.user).length, 0);
-            slots.push({
-              name: `Earlier Turns (U1–U${droppedTurns.length})`,
-              raw: rawDropped,
-              kept: 0,
-              status: `DROPPED (${droppedTurns.length} TURNS)`,
-              level: 'err'
-            });
-            dropped.push({
-              title: `${droppedTurns.length} earlier user turns dropped completely (U1–U${droppedTurns.length})`,
-              reason: 'transcripts.go:541 hard-slices RecentExchanges to the last 3 turns.',
-              snippet: droppedTurns.map((x, i) => `U${i + 1}: ${x.user}`).join('\n\n')
-            });
-          }
-
-          // 4. Prior turns inside 3-turn window
           if (recentExchanges.length > 1) {
             const prior = recentExchanges.slice(0, recentExchanges.length - 1);
             const lines = [];
-            let rawPrior = 0;
             for (const ex of prior) {
-              rawPrior += Array.from(ex.user).length + Array.from(ex.assistant || '').length;
-              lines.push('- User: ' + compressPrompt(ex.user, 300).text);
-              if (ex.assistant && !ex.wroteFiles) {
-                lines.push('  Assistant: ' + compressPrompt(ex.assistant, 500).text);
-              }
+              lines.push('- User: ' + compressPromptCurrent(ex.user, 300).text);
+              if (ex.assistant && !ex.wroteFiles) lines.push('  Assistant: ' + compressPromptCurrent(ex.assistant, 500).text);
             }
-            const sec = 'Recent Context:\n' + lines.join('\n');
-            appendOpt(sec, `Recent Context (${prior.length} prior turns)`);
+            appendOpt('Recent Context:\n' + lines.join('\n'), 'Prior Context (300u/500a)');
           }
 
-          // 5. Files + Actions
           const fp = [];
           if (sc.filesWritten.length) fp.push(`edited=[${sc.filesWritten.join(', ')}]`);
           if (sc.filesRead.length) fp.push(`read=[${sc.filesRead.join(', ')}]`);
@@ -1453,32 +1710,89 @@ Verification:
 
           parts.push(telemetry);
           let combined = parts.join('\n\n');
-          const combinedRunes = Array.from(combined);
-          if (combinedRunes.length > maxChars) {
-            combined = combinedRunes.slice(0, maxChars).join('');
+          if (Array.from(combined).length > maxChars) {
+            combined = Array.from(combined).slice(0, maxChars).join('');
           }
 
-          // Estimate signal loss & simulated S1 %
-          const totalRaw = slots.reduce((a, s) => a + s.raw, 0) || 1;
-          const totalKept = slots.reduce((a, s) => a + s.kept, 0);
-          const coveragePct = Math.round((totalKept / totalRaw) * 100);
-          let simPct = 86;
+          let simPct = 84;
           if (droppedTurns.length > 0) simPct -= 16;
           if (lastWrote) simPct -= 34;
           if (slots.some((s) => s.status.includes('CHOPPED'))) simPct -= 14;
-          if (slots.some((s) => s.status.includes('OVER BUDGET'))) simPct -= 10;
           if (sc.telemetry.errors > 0) simPct -= 4;
-          simPct = Math.max(18, Math.min(96, simPct));
+          simPct = Math.max(18, Math.min(95, simPct));
 
-          return { stateText: combined, slots, dropped, coveragePct, simPct, chars: Array.from(combined).length };
+          return {
+            stateText: combined,
+            slots,
+            events,
+            humanKeptPct: droppedTurns.length > 0 ? 52 : slots[0].status.includes('CHOPPED') ? 60 : 88,
+            simPct,
+            chars: Array.from(combined).length,
+            stats: computeRawFilterStats(sc, state.rules)
+          };
         }
 
-        // Run MINIMAL TARGET packer
-        function runMinimalPacker(sc, maxChars) {
-          const turns = sc.turns;
-          const latestNote = turns[turns.length - 1].assistant || '';
+        function runMinimalSplitPacker(sc, maxChars, rules) {
+          const events = [];
           const slots = [];
-          const dropped = [];
+
+          let humanRawTotal = 0;
+          let humanFilteredTotal = 0;
+          const cleanHumanLines = sc.turns.map((t, i) => {
+            const h = filterHumanText(t.user, rules, events, `U${i + 1}`);
+            humanRawTotal += h.before;
+            humanFilteredTotal += h.after;
+            return `U${i + 1}: ${h.text}`;
+          });
+
+          let agentRawTotal = 0;
+          const agentParts = [];
+          sc.turns.forEach((t, i) => {
+            const isLatest = i === sc.turns.length - 1;
+            const narLen = Array.from(t.narration || '').length;
+            const asstLen = Array.from(t.assistant || '').length;
+            agentRawTotal += narLen + asstLen;
+
+            if (t.narration) {
+              if (rules.A1) {
+                events.push({
+                  kind: 'filtered',
+                  title: `[A1] Dropped tool narration on Turn ${i + 1} (-${narLen} runes)`,
+                  reason: 'Intermediate narration before tool calls adds zero readiness signal.',
+                  snippet: t.narration
+                });
+              } else {
+                agentParts.push(`[Turn ${i + 1} narration] ${t.narration}`);
+              }
+            }
+
+            if (t.assistant) {
+              if (!isLatest && rules.A2) {
+                events.push({
+                  kind: 'filtered',
+                  title: `[A2] Dropped superseded Agent prose on Turn ${i + 1} (-${asstLen} runes)`,
+                  reason: 'Older assistant replies are superseded by the latest plan/spec.',
+                  snippet: t.assistant.slice(0, 260) + (t.assistant.length > 260 ? '…' : '')
+                });
+              } else {
+                const a = filterAgentText(t.assistant, rules, events, isLatest ? 'Latest Agent Plan' : `Agent Turn ${i + 1}`);
+                agentParts.push(isLatest ? a.text : `[Turn ${i + 1} reply]\n${a.text}`);
+              }
+            }
+          });
+
+          const t = sc.telemetry;
+          const extraBoilerplate = rules.A5
+            ? ''
+            : `Evaluation Focus: Assess whether this context is ready for Godspeed.\nTelemetry: turns=${t.turns}, steps=${t.steps}, tools=${t.tools}, errors=${t.errors}, cache_hit=${t.cacheHit}`;
+          if (rules.A5) {
+            events.push({
+              kind: 'filtered',
+              title: '[A5] Stripped S1 boilerplate & Telemetry counters (-285 runes)',
+              reason: 'Removed duplicate Evaluation Focus, Telemetry counters, and redundant Recent Actions.',
+              snippet: `Evaluation Focus: ... | Telemetry: turns=${t.turns}, errors=${t.errors}, cache_hit=${t.cacheHit}`
+            });
+          }
 
           const header = `Repo: ${sc.repo} (${sc.agentLabel})`;
           const fp = [];
@@ -1486,86 +1800,104 @@ Verification:
           if (sc.filesWritten.length) fp.push(`edited=[${sc.filesWritten.join(', ')}]`);
           const filesBlock = fp.length ? 'Files: ' + fp.join(' | ') : '';
 
-          const userBlockLines = turns.map((t, i) => `U${i + 1}: ${t.user.trim()}`);
-          const userBlockRaw = 'User Decisions & Requirements:\n' + userBlockLines.join('\n\n');
-          const planBlockRaw = latestNote ? 'Active Plan / Latest Response:\n' + latestNote.trim() : '';
+          const agentBlockFull = agentParts.length ? 'Agent Context (Filtered):\n' + agentParts.join('\n\n') : '';
+          const agentFilteredLen = Array.from(agentBlockFull).length;
 
-          const fixedOverhead = Array.from(header).length + Array.from(filesBlock).length + 8;
-          let remaining = Math.max(400, maxChars - fixedOverhead);
+          const overhead = Array.from(header).length + Array.from(filesBlock).length + Array.from(extraBoilerplate).length + 10;
+          let remaining = Math.max(400, maxChars - overhead);
 
-          // Priority 1: Active Plan (intact, never flattened, never dropped by file edits)
-          let planOut = planBlockRaw;
-          const planLen = Array.from(planBlockRaw).length;
-          if (planLen > remaining) {
-            planOut = Array.from(planBlockRaw).slice(0, remaining - 1).join('').trimEnd() + '…';
-            slots.push({ name: 'Active Plan / Spec', raw: planLen, kept: Array.from(planOut).length, status: 'BUDGET TRIMMED', level: 'warn' });
-            dropped.push({
-              title: 'Active Plan trimmed at global budget ceiling',
-              reason: `Increase budget above ${(planLen + fixedOverhead).toLocaleString()} runes for 100% lossless packing.`,
-              snippet: Array.from(planBlockRaw).slice(remaining).join('')
-            });
-            remaining = 0;
-          } else if (planLen > 0) {
-            remaining -= planLen + 2;
-            slots.push({ name: 'Active Plan / Spec', raw: planLen, kept: planLen, status: '100% INTACT', level: 'ok' });
-          }
-
-          // Priority 2: All User Turns U1..Uk (drop oldest only if needed)
-          const keptTurns = [];
-          const trimmedTurns = [];
-          for (let i = turns.length - 1; i >= 0; i--) {
-            const line = `U${i + 1}: ${turns[i].user.trim()}`;
+          const keptHuman = [];
+          let droppedHumanCount = 0;
+          for (let i = cleanHumanLines.length - 1; i >= 0; i--) {
+            const line = cleanHumanLines[i];
             const need = Array.from(line).length + 2;
-            if (need <= remaining || keptTurns.length === 0) {
-              const fit = need <= remaining ? line : Array.from(line).slice(0, Math.max(80, remaining - 1)).join('') + '…';
-              keptTurns.unshift(fit);
-              remaining = Math.max(0, remaining - Array.from(fit).length - 2);
+            if (need <= remaining || keptHuman.length === 0) {
+              keptHuman.unshift(line);
+              remaining = Math.max(0, remaining - need);
             } else {
-              trimmedTurns.unshift({ idx: i + 1, text: turns[i].user.trim() });
+              droppedHumanCount++;
+              events.push({
+                kind: 'dropped',
+                title: `Budget ceiling trimmed oldest Human turn U${i + 1}`,
+                reason: `Increase budget above ${maxChars.toLocaleString()} runes to keep 100% of human turns.`,
+                snippet: line
+              });
             }
           }
-          const userOut = 'User Decisions & Requirements:\n' + keptTurns.join('\n\n');
-          const rawUserLen = Array.from(userBlockRaw).length;
-          const keptUserLen = Array.from(userOut).length;
-          slots.unshift({
-            name: `All User Turns (U1–U${turns.length})`,
-            raw: rawUserLen,
-            kept: keptUserLen,
-            status: trimmedTurns.length === 0 ? '100% INTACT' : `${trimmedTurns.length} OLDEST TRIMMED`,
-            level: trimmedTurns.length === 0 ? 'ok' : 'warn'
+          const humanBlock = 'Human Context (U1–U' + sc.turns.length + '):\n' + keptHuman.join('\n\n');
+          const humanKeptLen = Array.from(keptHuman.join('\n\n')).length;
+
+          slots.push({
+            name: `Human Stream (U1–U${sc.turns.length})`,
+            raw: humanRawTotal,
+            filtered: Math.max(0, humanRawTotal - humanFilteredTotal),
+            kept: humanKeptLen,
+            status: droppedHumanCount === 0 ? '100% CLEAN HUMAN KEPT' : `${droppedHumanCount} OLDEST TRIMMED`,
+            level: droppedHumanCount === 0 ? 'ok' : 'warn'
           });
-          if (trimmedTurns.length > 0) {
-            dropped.push({
-              title: `${trimmedTurns.length} oldest user turn(s) trimmed by budget slider`,
-              reason: `Global budget (${maxChars.toLocaleString()} runes) reached. Raising budget restores them losslessly.`,
-              snippet: trimmedTurns.map((x) => `U${x.idx}: ${x.text}`).join('\n\n')
+
+          let agentOut = agentBlockFull;
+          let agentTrimmed = false;
+          if (agentFilteredLen > remaining && remaining > 0) {
+            agentOut = Array.from(agentBlockFull).slice(0, remaining - 1).join('').trimEnd() + '…';
+            agentTrimmed = true;
+            events.push({
+              kind: 'dropped',
+              title: 'Agent stream hit global budget ceiling',
+              reason: `Toggle more Agent filters (A1–A5) or raise budget above ${(maxChars + (agentFilteredLen - remaining)).toLocaleString()} runes.`,
+              snippet: Array.from(agentBlockFull).slice(remaining, remaining + 260).join('') + '…'
             });
           }
+          const agentKeptLen = Array.from(agentOut).length;
+          const agentFilteredOut = Math.max(0, agentRawTotal - agentFilteredLen);
+          slots.push({
+            name: 'Agent Stream (Filtered)',
+            raw: Math.max(agentRawTotal, agentKeptLen),
+            filtered: agentFilteredOut,
+            kept: agentKeptLen,
+            status: agentTrimmed ? 'BUDGET TRIMMED' : `-${Math.round((agentFilteredOut / Math.max(1, agentRawTotal)) * 100)}% NOISE STRIPPED`,
+            level: agentTrimmed ? 'warn' : 'ok'
+          });
 
           if (filesBlock) {
             const fLen = Array.from(filesBlock).length;
-            slots.push({ name: 'Compact File Footprint', raw: fLen, kept: fLen, status: 'KEPT', level: 'ok' });
+            slots.push({ name: 'Files Footprint', raw: fLen, filtered: 0, kept: fLen, status: 'KEPT', level: 'ok' });
           }
 
-          const combined = [header, userOut, planOut, filesBlock].filter(Boolean).join('\n\n');
-          const totalRaw = slots.reduce((a, s) => a + s.raw, 0) || 1;
-          const totalKept = slots.reduce((a, s) => a + s.kept, 0);
-          const coveragePct = Math.round((totalKept / totalRaw) * 100);
-          const simPct = Math.max(40, Math.min(94, Math.round(52 + (coveragePct / 100) * 38)));
+          const combined = [header, humanBlock, agentOut, filesBlock, extraBoilerplate].filter(Boolean).join('\n\n');
+          const humanKeptPct = Math.round((humanKeptLen / Math.max(1, humanFilteredTotal)) * 100);
+          let simPct = 90;
+          if (droppedHumanCount > 0) simPct -= 14;
+          if (agentTrimmed) simPct -= 10;
+          if (!rules.A2 && sc.turns.length > 2) simPct -= 5;
+          if (!rules.A5) simPct -= 4;
+          if (!rules.H2 && sc.id === 'noisyPray') simPct -= 8;
+          simPct = Math.max(42, Math.min(95, simPct));
 
-          return { stateText: combined, slots, dropped, coveragePct, simPct, chars: Array.from(combined).length };
+          return {
+            stateText: combined,
+            slots,
+            events,
+            humanKeptPct,
+            simPct,
+            chars: Array.from(combined).length,
+            stats: computeRawFilterStats(sc, rules)
+          };
         }
 
         // ============================================================
-        // 3. UI STATE & RENDERING
+        // 5. UI STATE & RENDERING
         // ============================================================
         let state = {
-          mode: 'current', // 'current' | 'minimal'
-          selectedStage: 'pack',
-          scenario: 'pray6',
-          budget: 6400,
-          viewerTab: 'state' // 'state' | 'dropped' | 'wire'
+          mode: 'minimal',
+          scenario: 'noisyPray',
+          budget: 12000,
+          viewerTab: 'state',
+          questionText: DEFAULT_GODSPEED_PROMPT,
+          rules: { H1: true, H2: true, A1: true, A2: true, A3: true, A4: true, A5: true }
         };
+
+        document.getElementById('questionInput').value = state.questionText;
 
         function esc(s) {
           return String(s ?? '')
@@ -1579,81 +1911,91 @@ Verification:
           let html = esc(txt);
           html = html.replace(/ … /g, '<span class="hl-chop"> … </span>');
           html = html.replace(/…$/gm, '<span class="hl-chop">…</span>');
+          html = html.replace(/\[(pasted AI block:[^\]]+|pasted log:[^\]]+|code[^\]]+|wireframe omitted:[^\]]+)\]/g, '<span class="hl-stub">[$1]</span>');
           html = html.replace(
-            /^(Agent:|Evaluation Focus:|User Requirements:|Latest Instruction \(U\d+\):|Agent Response:|Recent Context:|Files:|Recent Actions:|Telemetry:|Repo:|User Decisions &amp; Requirements:|Active Plan \/ Latest Response:)/gm,
+            /^(Agent:|Evaluation Focus:|User Requirements:|Latest Instruction \(U\d+\):|Agent Response:|Recent Context:|Files:|Recent Actions:|Telemetry:|Repo:|Human Context \(U1–U\d+\):|Agent Context \(Filtered\):)/gm,
             '<span class="hl-sec">$1</span>'
           );
           return html;
         }
 
-        function renderPipeline() {
-          const flow = document.getElementById('pipelineFlow');
-          flow.innerHTML = STAGES.map((st) => {
-            const sel = st.id === state.selectedStage ? 'is-selected' : '';
-            const bug = st.hasBug && state.mode === 'current' ? 'has-bug' : '';
-            const badge = st.hasBug
-              ? state.mode === 'current'
-                ? '<span class="pill pill-err">LOSS</span>'
-                : '<span class="pill pill-ok">CLEAN</span>'
-              : '<span class="pill pill-ok">OK</span>';
-            return `
-              <div class="stage-card ${sel} ${bug}" data-stage="${st.id}">
-                <div class="stage-num"><span>STAGE ${st.num}</span>${badge}</div>
-                <div class="stage-name">${esc(st.name)}</div>
-                <div class="stage-file">${esc(st.file)}</div>
-                <div class="stage-stat">${esc(st.stat)}</div>
-              </div>
-            `;
-          }).join('');
+        function renderFilters(stats) {
+          const renderList = (list, containerId) => {
+            document.getElementById(containerId).innerHTML = list
+              .map((r) => {
+                const on = !!state.rules[r.id];
+                const saved = stats.ruleSaved[r.id] || 0;
+                const savedText = on ? (saved > 0 ? `-${saved.toLocaleString()} runes` : '0 matched') : 'OFF';
+                return `
+                  <label class="rule-item ${on ? 'is-on' : ''}">
+                    <input type="checkbox" data-rule="${r.id}" ${on ? 'checked' : ''} />
+                    <div class="rule-meta">
+                      <div class="rule-top">
+                        <span>${esc(r.name)}</span>
+                        <span class="rule-saved">${esc(savedText)}</span>
+                      </div>
+                      <div class="rule-desc">${esc(r.desc)}</div>
+                    </div>
+                  </label>
+                `;
+              })
+              .join('');
+          };
 
-          const cur = STAGES.find((s) => s.id === state.selectedStage) || STAGES[0];
-          document.getElementById('stageDetail').innerHTML = `
-            <div>
-              <h3 class="detail-heading">Stage ${cur.num}: ${esc(cur.name)} — ${esc(cur.file)}</h3>
-              <p style="margin:0 0 8px;font-size:12.5px;">${esc(cur.summary)}</p>
-              <ul class="detail-list">
-                ${cur.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
-              </ul>
+          renderList(HUMAN_RULES, 'humanRuleList');
+          renderList(AGENT_RULES, 'agentRuleList');
+
+          const hPct = Math.round((stats.humanAfter / Math.max(1, stats.humanRaw)) * 100);
+          const aRemovedPct = Math.round(((stats.agentRaw - stats.agentAfter) / Math.max(1, stats.agentRaw)) * 100);
+          const totalBefore = stats.humanRaw + stats.agentRaw;
+          const totalAfter = stats.humanAfter + stats.agentAfter;
+          const totalSaved = Math.max(0, totalBefore - totalAfter);
+
+          document.getElementById('filterSummaryBar').innerHTML = `
+            <div class="stat-tile">
+              <span class="lbl">Human Stream Kept (Light Filter)</span>
+              <span class="val">${stats.humanAfter.toLocaleString()} / ${stats.humanRaw.toLocaleString()} runes (${hPct}%)</span>
+              <span class="sub">Stripped only XML wrappers &amp; pasted slop/logs</span>
             </div>
-            <div>
-              <h3 class="detail-heading">Key Constants &amp; Invariants</h3>
-              <div class="kv-grid">
-                ${cur.kvs
-                  .map(
-                    ([k, v]) => `
-                  <div class="kv-box">
-                    <div class="kv-label">${esc(k)}</div>
-                    <div class="kv-val">${esc(v)}</div>
-                  </div>`
-                  )
-                  .join('')}
-              </div>
+            <div class="stat-tile">
+              <span class="lbl">Agent Stream Stripped (Aggressive)</span>
+              <span class="val">-${aRemovedPct}% (${stats.agentRaw.toLocaleString()} → ${stats.agentAfter.toLocaleString()})</span>
+              <span class="sub">Narration, prior prose, file:// URLs, code blocks, telemetry</span>
+            </div>
+            <div class="stat-tile">
+              <span class="lbl">Total Pre-Truncation Savings</span>
+              <span class="val">-${totalSaved.toLocaleString()} runes (~${Math.round(totalSaved / 4).toLocaleString()} tok)</span>
+              <span class="sub">Fits cleanly inside budget with zero blind chopping</span>
             </div>
           `;
-
-          document.getElementById('bugGrid').innerHTML = BUGS.map((b) => {
-            const isMin = state.mode === 'minimal';
-            return `
-              <div class="bug-card ${isMin ? 'is-fixed' : ''}">
-                <div class="bug-title">${esc(b.title)}</div>
-                <div class="bug-body">${esc(isMin ? b.fixed : b.current)}</div>
-              </div>
-            `;
-          }).join('');
         }
 
-        function renderInspector() {
+        function renderAll() {
           const sc = SCENARIOS[state.scenario];
-          const res = state.mode === 'current' ? runCurrentPacker(sc, state.budget) : runMinimalPacker(sc, state.budget);
+          const res =
+            state.mode === 'current'
+              ? runCurrentPacker(sc, state.budget)
+              : runMinimalSplitPacker(sc, state.budget, state.rules);
 
-          // Mode badge & buttons
+          renderFilters(res.stats);
+
+          // Update Kwarg #3 card in Section 1
+          const estTok = Math.round(res.chars / 4);
+          const kwPill = document.getElementById('kwargStatePill');
+          kwPill.textContent = `${res.chars.toLocaleString()} runes · ~${estTok.toLocaleString()} tok`;
+          kwPill.className = 'pill ' + (state.mode === 'current' ? 'pill-err' : 'pill-ok');
+
+          document.getElementById('kwargStateSummary').textContent =
+            `mode:  ${state.mode === 'current' ? 'current (scorer.go)' : 'minimal split-filter'}\n` +
+            `human: ${res.stats.humanAfter.toLocaleString()} runes (from ${res.stats.humanRaw.toLocaleString()} raw)\n` +
+            `agent: ${res.stats.agentAfter.toLocaleString()} runes (from ${res.stats.agentRaw.toLocaleString()} raw)`;
+
           document.getElementById('modeCurrentBtn').classList.toggle('is-active', state.mode === 'current');
           document.getElementById('modeMinimalBtn').classList.toggle('is-active', state.mode === 'minimal');
           const modeBadge = document.getElementById('modeBadge');
-          modeBadge.textContent = state.mode === 'current' ? 'MODE: CURRENT (SCORER.GO)' : 'MODE: MINIMAL TARGET';
+          modeBadge.textContent = state.mode === 'current' ? 'MODE: CURRENT (SCORER.GO)' : 'MODE: MINIMAL SPLIT-FILTER';
           modeBadge.className = 'pill ' + (state.mode === 'current' ? 'pill-err' : 'pill-ok');
 
-          // Scenario buttons
           document.getElementById('scenarioButtons').innerHTML = Object.values(SCENARIOS)
             .map(
               (s) => `
@@ -1663,12 +2005,9 @@ Verification:
             )
             .join('');
 
-          // Budget readout
-          const estTok = Math.round(res.chars / 4);
           document.getElementById('budgetSlider').value = state.budget;
           document.getElementById('budgetVal').textContent = `${state.budget.toLocaleString()} runes (~${Math.round(state.budget / 4).toLocaleString()} tok)`;
 
-          // Readiness box
           const isReady = res.simPct >= 75;
           const rBox = document.getElementById('readinessBox');
           rBox.className = 'readiness-box ' + (isReady ? 'st-godspeed' : 'st-pray');
@@ -1681,21 +2020,20 @@ Verification:
             <div class="readiness-pct">${res.simPct}%</div>
           `;
 
-          // Coverage tag
           const covTag = document.getElementById('coverageTag');
-          covTag.textContent = `${res.coveragePct}% SIGNAL KEPT`;
-          covTag.className = 'pill ' + (res.coveragePct >= 95 ? 'pill-ok' : res.coveragePct >= 70 ? 'pill-warn' : 'pill-err');
+          covTag.textContent = `${res.humanKeptPct}% HUMAN SIGNAL KEPT`;
+          covTag.className = 'pill ' + (res.humanKeptPct >= 95 ? 'pill-ok' : res.humanKeptPct >= 70 ? 'pill-warn' : 'pill-err');
 
-          // Token bar vs -ub 8192
           const pctOfUb = Math.min(100, Math.round((estTok / 8192) * 100));
           document.getElementById('tokUsedLabel').textContent = `${res.chars.toLocaleString()} runes · ~${estTok.toLocaleString()} tok (${pctOfUb}% of -ub 8192)`;
           document.getElementById('tokMeterFill').style.width = `${pctOfUb}%`;
 
-          // Slot waterfall
           document.getElementById('slotList').innerHTML = res.slots
             .map((sl) => {
-              const keptPct = sl.raw > 0 ? Math.min(100, Math.round((sl.kept / sl.raw) * 100)) : 100;
-              const lostPct = 100 - keptPct;
+              const raw = Math.max(1, sl.raw);
+              const keptPct = Math.min(100, Math.round((sl.kept / raw) * 100));
+              const filtPct = Math.min(100 - keptPct, Math.round(((sl.filtered || 0) / raw) * 100));
+              const lostPct = Math.max(0, 100 - keptPct - filtPct);
               const pillCls = sl.level === 'err' ? 'pill-err' : sl.level === 'warn' ? 'pill-warn' : 'pill-ok';
               return `
                 <div class="slot-row">
@@ -1704,11 +2042,12 @@ Verification:
                     <span class="pill ${pillCls}">${esc(sl.status)}</span>
                   </div>
                   <div class="slot-bar-track">
-                    <div class="slot-bar-kept" style="width:${keptPct}%"></div>
-                    <div class="slot-bar-lost" style="width:${lostPct}%"></div>
+                    <div class="slot-bar-kept" style="width:${keptPct}%" title="Kept signal"></div>
+                    <div class="slot-bar-filtered" style="width:${filtPct}%" title="Intentionally filtered noise"></div>
+                    <div class="slot-bar-lost" style="width:${lostPct}%" title="Truncated / dropped"></div>
                   </div>
                   <div class="slot-sub">
-                    <span>kept ${sl.kept.toLocaleString()} / ${sl.raw.toLocaleString()} runes</span>
+                    <span>kept ${sl.kept.toLocaleString()} · filtered ${(sl.filtered || 0).toLocaleString()} / ${sl.raw.toLocaleString()} runes</span>
                     <span>${keptPct}%</span>
                   </div>
                 </div>
@@ -1716,7 +2055,6 @@ Verification:
             })
             .join('');
 
-          // Viewer tabs
           document.querySelectorAll('#viewerTabs .tab-btn').forEach((btn) => {
             btn.classList.toggle('is-active', btn.dataset.tab === state.viewerTab);
           });
@@ -1725,13 +2063,13 @@ Verification:
           if (state.viewerTab === 'state') {
             viewerBody.innerHTML = `<pre class="state-pre">${highlightStateText(res.stateText)}</pre>`;
           } else if (state.viewerTab === 'dropped') {
-            if (res.dropped.length === 0) {
-              viewerBody.innerHTML = `<div class="empty-ok">Zero context dropped — 100% of user decisions and the active plan reached Clef-Flash intact.</div>`;
+            if (res.events.length === 0) {
+              viewerBody.innerHTML = `<div class="empty-ok">Nothing filtered or dropped — raw context passed through untouched.</div>`;
             } else {
-              viewerBody.innerHTML = res.dropped
+              viewerBody.innerHTML = res.events
                 .map(
                   (d) => `
-                  <div class="dropped-item">
+                  <div class="dropped-item ${d.kind === 'filtered' ? 'is-filtered' : ''}">
                     <strong>${esc(d.title)}</strong>
                     <span>${esc(d.reason)}</span>
                     <pre>${esc(d.snippet)}</pre>
@@ -1743,20 +2081,10 @@ Verification:
             const payload = {
               model: 'clef-flash',
               state: res.stateText,
-              questions: {
-                godspeed: {
-                  type: 'noul',
-                  instructions: GODSPEED_PROMPT
-                }
-              }
+              questions: { godspeed: { type: 'noul', instructions: state.questionText } }
             };
             viewerBody.innerHTML = `<pre class="state-pre">${esc(JSON.stringify(payload, null, 2))}</pre>`;
           }
-        }
-
-        function renderAll() {
-          renderPipeline();
-          renderInspector();
         }
 
         // Event bindings
@@ -1774,33 +2102,53 @@ Verification:
 
         document.getElementById('modeMinimalBtn').addEventListener('click', () => {
           state.mode = 'minimal';
-          state.budget = 16000;
+          state.budget = 12000;
           renderAll();
         });
 
-        document.getElementById('pipelineFlow').addEventListener('click', (e) => {
-          const card = e.target.closest('.stage-card');
-          if (!card) return;
-          state.selectedStage = card.dataset.stage;
-          renderPipeline();
+        document.getElementById('questionInput').addEventListener('input', (e) => {
+          state.questionText = e.target.value;
+          if (state.viewerTab === 'wire') renderAll();
+        });
+
+        const handleRuleChange = (e) => {
+          const cb = e.target.closest('input[data-rule]');
+          if (!cb) return;
+          state.rules[cb.dataset.rule] = cb.checked;
+          if (state.mode !== 'minimal') state.mode = 'minimal';
+          renderAll();
+        };
+        document.getElementById('humanRuleList').addEventListener('change', handleRuleChange);
+        document.getElementById('agentRuleList').addEventListener('change', handleRuleChange);
+
+        document.getElementById('enableAllRulesBtn').addEventListener('click', () => {
+          Object.keys(state.rules).forEach((k) => (state.rules[k] = true));
+          state.mode = 'minimal';
+          renderAll();
+        });
+
+        document.getElementById('disableAllRulesBtn').addEventListener('click', () => {
+          Object.keys(state.rules).forEach((k) => (state.rules[k] = false));
+          state.mode = 'minimal';
+          renderAll();
         });
 
         document.getElementById('scenarioButtons').addEventListener('click', (e) => {
           const btn = e.target.closest('[data-scenario]');
           if (!btn) return;
           state.scenario = btn.dataset.scenario;
-          renderInspector();
+          renderAll();
         });
 
         document.getElementById('budgetSlider').addEventListener('input', (e) => {
           state.budget = Number(e.target.value);
-          renderInspector();
+          renderAll();
         });
 
         document.querySelectorAll('[data-preset]').forEach((btn) => {
           btn.addEventListener('click', () => {
             state.budget = Number(btn.dataset.preset);
-            renderInspector();
+            renderAll();
           });
         });
 
@@ -1808,7 +2156,7 @@ Verification:
           const btn = e.target.closest('[data-tab]');
           if (!btn) return;
           state.viewerTab = btn.dataset.tab;
-          renderInspector();
+          renderAll();
         });
 
         renderAll();

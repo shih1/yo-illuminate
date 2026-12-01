@@ -66,6 +66,14 @@
       godspeedSpanIdx: 0,
       lastFetchedAt: 0,
     },
+    s1Debug: {
+      agentId: null,
+      loading: false,
+      data: null,
+      error: null,
+      subTab: 'state', // 'state' | 'log' | 'questions'
+      lastFetchedAt: 0,
+    },
   };
 
   function toggleHumanCheck(key) {

@@ -320,6 +320,54 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, trace)
 	})
 
+	// S1 Model Kwargs / context diagnostics endpoint for the HUD Telemetry tab:
+	// GET /api/s1/debug?pid=<pid> or ?conversation=<id>
+	mux.HandleFunc("/api/s1/debug", func(w http.ResponseWriter, r *http.Request) {
+		pidStr := strings.TrimSpace(r.URL.Query().Get("pid"))
+		convID := strings.TrimSpace(r.URL.Query().Get("conversation"))
+		var filePath string
+		var proc *types.ProcessInfo
+		var pidPtr *int
+
+		if pidStr != "" {
+			pid, err := strconv.Atoi(pidStr)
+			if err != nil || pid <= 0 {
+				writeJSON(w, http.StatusBadRequest, types.S1ContextDebug{OK: false, Error: "invalid pid"})
+				return
+			}
+			pidPtr = &pid
+			filePath, proc = agents.FindTranscriptForPID(pid)
+		} else if convID != "" {
+			filePath = agents.ResolveTranscriptByConversation(convID)
+		} else {
+			writeJSON(w, http.StatusBadRequest, types.S1ContextDebug{OK: false, Error: "pid or conversation is required"})
+			return
+		}
+
+		if filePath == "" {
+			writeJSON(w, http.StatusNotFound, types.S1ContextDebug{
+				OK:             false,
+				PID:            pidPtr,
+				ConversationID: convID,
+				Model:          "clef-flash",
+				QuestionKey:    "godspeed",
+				QuestionPrompt: s1.GodspeedPrompt,
+				S1Status:       "no_context",
+				Error:          "transcript not found",
+			})
+			return
+		}
+
+		dbg := agents.BuildS1DebugForTranscript(filePath, proc, s1.EffectiveDefaultS1URL())
+		if dbg.PID == nil && pidPtr != nil {
+			dbg.PID = pidPtr
+		}
+		if dbg.ConversationID == "" && convID != "" {
+			dbg.ConversationID = convID
+		}
+		writeJSON(w, http.StatusOK, dbg)
+	})
+
 	// Focus the terminal tab / editor hosting a live agent (right-click deeplink in HUD).
 	mux.HandleFunc("/api/agent/focus", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

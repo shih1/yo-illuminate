@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	// Sized for Clef-Flash realtime prefill (~1,500-1,700 tokens, well inside -ub 8192).
-	maxStateChars = 6400
+	// Clean overflow safety cap (~4,000 tokens, half of Clef-Flash's -ub 8192 window).
+	// Most sessions fit well below this after Split Human/Agent filtering with zero truncation.
+	maxStateChars = 16000
 	CTAReadyPct   = 75
 )
 
@@ -123,151 +124,293 @@ func extractRepoFromPaths(paths []string) string {
 	return ""
 }
 
-func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) string {
-	if len(parsed.UserPrompts) == 0 {
+// trimAtLineBoundary cleanly trims text to at most maxRunes without flattening newlines.
+func trimAtLineBoundary(s string, maxRunes int) string {
+	if maxRunes <= 0 {
 		return ""
 	}
-	rootPrompt := parsed.UserPrompts[0]
-	latestPrompt := parsed.UserPrompts[len(parsed.UserPrompts)-1]
-	if rootPrompt == "" && latestPrompt == "" {
-		return ""
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	cut := string(runes[:maxRunes-1])
+	if idx := strings.LastIndex(cut, "\n"); idx > len(cut)/2 {
+		cut = cut[:idx]
+	}
+	return strings.TrimRight(cut, " \t\n") + "…"
+}
+
+// BuildSystemOneStateWithDebug constructs the S1 `state` (context) kwarg using the minimal
+// Split Human vs. Agent filter pipeline:
+//   - Human stream (light filter H1-H2): keep all user turns U1..Uk verbatim after stripping
+//     XML wrappers and collapsing pasted AI slop / terminal logs.
+//   - Agent stream (aggressive filter A1-A5): drop tool narration, drop superseded prior replies,
+//     strip file:// URLs and code/ASCII blocks, keep only the clean latest plan/response
+//     (never suppressed by LastTurnWroteFiles), and omit telemetry counter spam.
+//   - Overflow guard (only if > maxStateChars): drop oldest human turns cleanly at turn boundaries.
+func BuildSystemOneStateWithDebug(agentLabel, repo string, parsed *ParsedTranscript) types.S1ContextDebug {
+	dbg := types.S1ContextDebug{
+		OK:             true,
+		Repo:           repo,
+		Model:          "clef-flash",
+		QuestionKey:    "godspeed",
+		QuestionPrompt: s1.GodspeedPrompt,
+		BudgetChars:    maxStateChars,
+		Events:         []types.S1FilterEvent{},
+	}
+	if parsed == nil || len(parsed.UserPrompts) == 0 {
+		return dbg
 	}
 
-	// Build Telemetry up front so we can always reserve budget for it.
-	cacheStr := "n/a"
-	if parsed.LastCacheHitRate != nil {
-		cacheStr = fmt.Sprintf("%d%%", int(math.Round(*parsed.LastCacheHitRate*100)))
-	}
-	telemetry := fmt.Sprintf(
-		"Telemetry: turns=%d, steps=%d, tools=%d, errors=%d, consecutive_errors=%d, repeated_cmds=%d, cache_hit=%s, context_tokens=%d",
-		parsed.AssistantTurns, parsed.StepsCount, len(parsed.ToolNames), parsed.ErrorCount,
-		parsed.ConsecutiveErrors, parsed.RepeatedCmds, cacheStr, parsed.LastTurnContextTokens,
-	)
-
-	// Priority 1: Header + Latest Instruction + Latest Non-Edit Agent Response/Plan.
-	// Placing Agent Response before older history guarantees /pray Pre-Flight Specs are never tail-chopped.
-	parts := []string{
-		fmt.Sprintf("Agent: %s in repo %s", agentLabel, repo),
-		"Evaluation Focus: Assess whether this context is ready for Godspeed (autonomous end-to-end execution while the user steps away).",
-	}
-
-	if len(parsed.UserPrompts) == 1 {
-		parts = append(parts, "User Requirements:\n"+CompressPrompt(rootPrompt, 1200))
-	} else {
-		parts = append(parts, fmt.Sprintf("Latest Instruction (U%d):\n%s", len(parsed.UserPrompts), CompressPrompt(latestPrompt, 900)))
-	}
-
-	// Resolve the active non-edit assistant response/plan (full /pray Pre-Flight Spec up to 2800 chars).
-	activePlan := ""
-	activePlanFromPrior := false
-	if parsed.LatestAssistantNote != "" && !parsed.LastTurnWroteFiles {
-		activePlan = parsed.LatestAssistantNote
-	} else if n := len(parsed.RecentExchanges); n >= 2 &&
-		parsed.RecentExchanges[n-1].Assistant == "" &&
-		!parsed.RecentExchanges[n-1].WroteFiles &&
-		parsed.RecentExchanges[n-2].Assistant != "" &&
-		!parsed.RecentExchanges[n-2].WroteFiles {
-		activePlan = parsed.RecentExchanges[n-2].Assistant
-		activePlanFromPrior = true
-	}
-	if activePlan != "" {
-		parts = append(parts, "Agent Response:\n"+CompressPrompt(activePlan, 2800))
-	}
-
-	// Priority 2: Optional context sections appended within remaining budget (leaving room for telemetry).
-	budget := maxStateChars - len([]rune(telemetry)) - 4
-	used := len([]rune(strings.Join(parts, "\n\n")))
-	appendOpt := func(section string) {
-		if section == "" {
-			return
-		}
-		need := len([]rune(section)) + 2
-		if used+need <= budget {
-			parts = append(parts, section)
-			used += need
-			return
-		}
-		avail := budget - used - 2
-		if avail >= 120 {
-			runes := []rune(section)
-			parts = append(parts, strings.TrimRight(string(runes[:avail-1]), " \n")+"…")
-			used = budget
+	// 1. Human stream (H1-H2): light filter, keep all turns U1..Uk verbatim.
+	var totalH1, totalH2 int
+	var humanLines []string
+	for i, rawPrompt := range parsed.UserPrompts {
+		rawLen := len([]rune(rawPrompt))
+		dbg.HumanRawChars += rawLen
+		clean, sH1, sH2 := FilterHumanPrompt(rawPrompt)
+		totalH1 += sH1
+		totalH2 += sH2
+		if clean != "" {
+			humanLines = append(humanLines, fmt.Sprintf("U%d: %s", i+1, clean))
 		}
 	}
+	if len(humanLines) == 0 {
+		return dbg
+	}
+	dbg.HumanTurns = len(humanLines)
+	if totalH1 > 0 {
+		dbg.Events = append(dbg.Events, types.S1FilterEvent{
+			Rule:       "H1",
+			Kind:       "filtered",
+			Summary:    "Stripped XML/harness wrappers from human prompts",
+			SavedRunes: totalH1,
+		})
+	}
+	if totalH2 > 0 {
+		dbg.Events = append(dbg.Events, types.S1FilterEvent{
+			Rule:       "H2",
+			Kind:       "filtered",
+			Summary:    "Collapsed pasted AI slop / terminal logs in human prompts",
+			SavedRunes: totalH2,
+		})
+	}
 
-	// Recent prior turns (drop stale U1 once a multi-task session exceeds 4 user prompts).
-	if len(parsed.UserPrompts) > 1 {
-		if len(parsed.RecentExchanges) > 1 {
-			prior := parsed.RecentExchanges[:len(parsed.RecentExchanges)-1]
-			var exLines []string
-			for i, ex := range prior {
-				if ex.User != "" {
-					exLines = append(exLines, "- User: "+CompressPrompt(ex.User, 300))
-				}
-				// Skip duplicating the assistant text if we already promoted it to Agent Response.
-				isPromoted := activePlanFromPrior && i == len(prior)-1
-				if ex.Assistant != "" && !ex.WroteFiles && !isPromoted {
-					exLines = append(exLines, "  Assistant: "+CompressPrompt(ex.Assistant, 500))
-				}
-			}
-			if len(exLines) > 0 {
-				appendOpt("Recent Context:\n" + strings.Join(exLines, "\n"))
-			}
-		} else {
-			// Fallback when ParsedTranscript has UserPrompts without RecentExchanges.
-			if len(parsed.UserPrompts) <= 4 {
-				appendOpt("Initial Request (U1):\n" + CompressPrompt(rootPrompt, 450))
-			}
-			if len(parsed.UserPrompts) > 2 {
-				mid := parsed.UserPrompts[1 : len(parsed.UserPrompts)-1]
-				startIdx := 2
-				if len(mid) > 2 {
-					startIdx += len(mid) - 2
-					mid = mid[len(mid)-2:]
-				}
-				var midLines []string
-				for i, p := range mid {
-					midLines = append(midLines, fmt.Sprintf("- U%d: %s", startIdx+i, CompressPrompt(p, 220)))
-				}
-				appendOpt("Recent Context:\n" + strings.Join(midLines, "\n"))
+	// 2. Agent stream (A1-A5): aggressive filter, keep only the clean latest substantive plan/response.
+	if parsed.NarrationChars > 0 {
+		dbg.AgentRawChars += parsed.NarrationChars
+		dbg.Events = append(dbg.Events, types.S1FilterEvent{
+			Rule:       "A1",
+			Kind:       "filtered",
+			Summary:    "Dropped intermediate tool-calling narration",
+			SavedRunes: parsed.NarrationChars,
+		})
+	}
+
+	// Find the latest non-empty assistant note (never suppressed by LastTurnWroteFiles).
+	activePlanRaw := strings.TrimSpace(parsed.LatestAssistantNote)
+	if activePlanRaw == "" {
+		for i := len(parsed.RecentExchanges) - 1; i >= 0; i-- {
+			if a := strings.TrimSpace(parsed.RecentExchanges[i].Assistant); a != "" {
+				activePlanRaw = a
+				break
 			}
 		}
 	}
 
-	// File footprint & last 4 actions.
+	// A2: count superseded prior assistant replies dropped.
+	var priorAgentDropped int
+	seenActive := false
+	for i := len(parsed.RecentExchanges) - 1; i >= 0; i-- {
+		a := strings.TrimSpace(parsed.RecentExchanges[i].Assistant)
+		if a == "" {
+			continue
+		}
+		if !seenActive && a == activePlanRaw {
+			seenActive = true
+			continue
+		}
+		priorAgentDropped += len([]rune(a))
+	}
+	if priorAgentDropped > 0 {
+		dbg.AgentRawChars += priorAgentDropped
+		dbg.Events = append(dbg.Events, types.S1FilterEvent{
+			Rule:       "A2",
+			Kind:       "filtered",
+			Summary:    "Dropped superseded prior assistant replies (kept latest only)",
+			SavedRunes: priorAgentDropped,
+		})
+	}
+
+	var agentOut string
+	if activePlanRaw != "" {
+		dbg.AgentRawChars += len([]rune(activePlanRaw))
+		filteredPlan, sA3, sA4 := FilterAgentNote(activePlanRaw)
+		if sA3 > 0 {
+			dbg.Events = append(dbg.Events, types.S1FilterEvent{
+				Rule:       "A3",
+				Kind:       "filtered",
+				Summary:    "Stripped file:// link URL bloat from agent response",
+				SavedRunes: sA3,
+			})
+		}
+		if sA4 > 0 {
+			dbg.Events = append(dbg.Events, types.S1FilterEvent{
+				Rule:       "A4",
+				Kind:       "filtered",
+				Summary:    "Stripped fenced code blocks / ASCII wireframes from agent response",
+				SavedRunes: sA4,
+			})
+		}
+		if filteredPlan != "" {
+			agentOut = "Agent Context (Filtered):\n" + filteredPlan
+		}
+	}
+
+	// A5: omit duplicate Evaluation Focus & Telemetry counter spam; keep compact Files footprint only.
+	header := fmt.Sprintf("Repo: %s (%s)", repo, agentLabel)
+	var filesBlock string
 	if len(parsed.UniqueFilesWritten) > 0 || len(parsed.UniqueFilesRead) > 0 {
 		written := parsed.UniqueFilesWritten
-		if len(written) > 10 {
-			written = written[len(written)-10:]
+		if len(written) > 12 {
+			written = written[len(written)-12:]
 		}
 		read := parsed.UniqueFilesRead
-		if len(read) > 10 {
-			read = read[len(read)-10:]
+		if len(read) > 12 {
+			read = read[len(read)-12:]
 		}
 		var fpParts []string
-		if len(written) > 0 {
-			fpParts = append(fpParts, "edited=["+strings.Join(written, ", ")+"]")
-		}
 		if len(read) > 0 {
 			fpParts = append(fpParts, "read=["+strings.Join(read, ", ")+"]")
 		}
-		appendOpt("Files: " + strings.Join(fpParts, " | "))
-	}
-
-	if len(parsed.RecentTrace) > 0 {
-		trace := parsed.RecentTrace
-		if len(trace) > 4 {
-			trace = trace[len(trace)-4:]
+		if len(written) > 0 {
+			fpParts = append(fpParts, "edited=["+strings.Join(written, ", ")+"]")
 		}
-		appendOpt("Recent Actions:\n- " + strings.Join(trace, "\n- "))
+		filesBlock = "Files: " + strings.Join(fpParts, " | ")
 	}
 
-	parts = append(parts, telemetry)
-	combined := strings.Join(parts, "\n\n")
-	if runes := []rune(combined); len(runes) > maxStateChars {
-		return string(runes[:maxStateChars])
+	// 3. Overflow safety guard (zero compression; only trim oldest human turns if total > maxStateChars).
+	assemble := func(hLines []string, aBlock string) string {
+		var parts []string
+		parts = append(parts, header)
+		if len(hLines) > 0 {
+			label := fmt.Sprintf("Human Context (U1–U%d):", len(humanLines))
+			if len(hLines) < len(humanLines) {
+				startTurn := len(humanLines) - len(hLines) + 1
+				label = fmt.Sprintf("Human Context (U%d–U%d of %d):", startTurn, len(humanLines), len(humanLines))
+			}
+			parts = append(parts, label+"\n"+strings.Join(hLines, "\n\n"))
+		}
+		if aBlock != "" {
+			parts = append(parts, aBlock)
+		}
+		if filesBlock != "" {
+			parts = append(parts, filesBlock)
+		}
+		return strings.Join(parts, "\n\n")
 	}
-	return combined
+
+	keptHuman := append([]string(nil), humanLines...)
+	combined := assemble(keptHuman, agentOut)
+
+	for len([]rune(combined)) > maxStateChars && len(keptHuman) > 1 {
+		keptHuman = keptHuman[1:]
+		dbg.DroppedTurns++
+		dbg.Truncated = true
+		combined = assemble(keptHuman, agentOut)
+	}
+	if dbg.DroppedTurns > 0 {
+		dbg.Events = append(dbg.Events, types.S1FilterEvent{
+			Rule:       "OVERFLOW",
+			Kind:       "dropped",
+			Summary:    fmt.Sprintf("Budget cap (%d runes) trimmed %d oldest human turn(s)", maxStateChars, dbg.DroppedTurns),
+			SavedRunes: 0,
+		})
+	}
+
+	// Last-resort line-boundary trim if a single turn + plan alone exceeds maxStateChars.
+	if len([]rune(combined)) > maxStateChars && agentOut != "" {
+		excess := len([]rune(combined)) - maxStateChars
+		agentRunes := len([]rune(agentOut))
+		if agentRunes-excess >= 400 {
+			agentOut = trimAtLineBoundary(agentOut, agentRunes-excess)
+			dbg.Truncated = true
+			combined = assemble(keptHuman, agentOut)
+		}
+	}
+	if len([]rune(combined)) > maxStateChars {
+		combined = trimAtLineBoundary(combined, maxStateChars)
+		dbg.Truncated = true
+	}
+
+	dbg.StateText = combined
+	dbg.HumanKeptChars = len([]rune(strings.Join(keptHuman, "\n\n")))
+	dbg.AgentKeptChars = len([]rune(agentOut))
+	dbg.TotalChars = len([]rune(combined))
+	dbg.EstTokens = (dbg.TotalChars + 3) / 4
+	return dbg
+}
+
+func buildSystemOneState(agentLabel, repo string, parsed *ParsedTranscript) string {
+	return BuildSystemOneStateWithDebug(agentLabel, repo, parsed).StateText
+}
+
+// BuildS1DebugForTranscript builds the live S1 kwargs diagnostic payload for a transcript file
+// without enqueueing a new S1 probe.
+func BuildS1DebugForTranscript(filePath string, proc *types.ProcessInfo, s1Endpoint string) types.S1ContextDebug {
+	parsed := ParseTranscriptCached(filePath)
+	if parsed == nil {
+		return types.S1ContextDebug{
+			OK:             false,
+			Model:          "clef-flash",
+			QuestionKey:    "godspeed",
+			QuestionPrompt: s1.GodspeedPrompt,
+			BudgetChars:    maxStateChars,
+			S1Status:       "no_context",
+			Error:          "transcript not found",
+		}
+	}
+
+	repo := extractRepoFromPaths(parsed.SeenPaths)
+	if proc != nil && proc.RepoFromCWD != nil && *proc.RepoFromCWD != "" {
+		repo = *proc.RepoFromCWD
+	}
+	kind := "AGY"
+	if proc != nil && proc.Kind != "" {
+		kind = proc.Kind
+	}
+	agentLabel := humanizeModel(parsed.LatestModel, kind)
+	dbg := BuildSystemOneStateWithDebug(agentLabel, repo, parsed)
+	dbg.ConversationID = ExtractConversationID(filePath)
+	if proc != nil {
+		pid := proc.PID
+		dbg.PID = &pid
+	}
+
+	// Attach cached S1 score metadata if already evaluated.
+	if dbg.StateText == "" {
+		dbg.S1Status = "no_context"
+		return dbg
+	}
+	s1Key := s1CacheKey(dbg.ConversationID, filePath, "")
+	lookup := s1.GetCachedImpulse(s1Key, dbg.StateText, s1.LookupOptions{
+		Endpoint:      s1Endpoint,
+		Model:         "clef-flash",
+		ModelID:       "clef-flash",
+		TurnHint:      parsed.AssistantTurns,
+		ContextTokens: parsed.LastTurnContextTokens,
+	})
+	dbg.S1Status = lookup.Status
+	if lookup.Result != nil {
+		p := lookup.Result.PPercent
+		dbg.PPercent = &p
+		dbg.InputTokens = lookup.Result.InputTokens
+		dbg.LatencyMs = lookup.Result.LatencyMs
+		if lookup.Result.Model != "" {
+			dbg.Model = lookup.Result.Model
+		}
+	}
+	return dbg
 }
 
 type ScoreOptions struct {

@@ -33,121 +33,179 @@ func TestExtractImpliedObjectiveFromPastedScrollback(t *testing.T) {
 	}
 }
 
-func TestBuildSystemOneStateIncludesCompressedWholeContext(t *testing.T) {
-	rate := 0.85
-	parsed := &ParsedTranscript{
-		StepsCount:            24,
-		AssistantTurns:        3,
-		UserPrompts:           []string{"Initial request: audit S1 probes", "Second prompt: wire hot-swapper", "Third prompt: clean up code into folders"},
-		ToolNames:             []string{"read_file", "edit_file", "run_command"},
-		UniqueFilesRead:       []string{"probes.go", "scorer.go"},
-		UniqueFilesWritten:    []string{"transcripts.go", "explainer.go"},
-		TurnDigest:            []string{"T1: [read probes.go] -> Audited 8-probe bank", "T2: [edit transcripts.go] -> Added full context compression"},
-		RecentTrace:           []string{`edit_file: "edit transcripts.go"`, `run_command: "npm run check"`},
-		LatestAssistantNote:   "All checks passed.",
-		LastTurnWroteFiles:    true,
-		LastTurnContextTokens: 48200,
-		LastCacheHitRate:      &rate,
-	}
-	state := buildSystemOneState("Gemini", "yo-illuminate", parsed)
-	for _, want := range []string{
-		"Initial Request (U1):",
-		"Recent Context:",
-		"Second prompt: wire hot-swapper",
-		"Latest Instruction (U3):",
-		"Third prompt: clean up code into folders",
-		"Files: edited=[transcripts.go, explainer.go] | read=[probes.go, scorer.go]",
-		"Recent Actions:",
-		`edit_file: "edit transcripts.go"`,
-	} {
-		if !strings.Contains(state, want) {
-			t.Fatalf("expected compressed full context to contain %q, got:\n%s", want, state)
-		}
-	}
-	if strings.Contains(state, "All checks passed.") {
-		t.Fatalf("expected post-edit LatestAssistantNote to be omitted, got:\n%s", state)
-	}
+func TestFilterHumanPromptLightFiltering(t *testing.T) {
+	raw := `<USER_REQUEST>
+Here is the failure I hit:
 
-	// When the latest turn did NOT edit files (e.g., /pray Pre-Flight Spec or confirmation),
-	// Agent Response must be included even if earlier turns edited files.
-	parsed.LastTurnWroteFiles = false
-	parsed.LatestAssistantNote = "Yes — Pre-Flight Spec locked. Status: Ready for /godspeed."
-	stateWithPlan := buildSystemOneState("Gemini", "yo-illuminate", parsed)
-	if !strings.Contains(stateWithPlan, "Agent Response:") || !strings.Contains(stateWithPlan, "Ready for /godspeed") {
-		t.Fatalf("expected non-edit Agent Response to be preserved, got:\n%s", stateWithPlan)
+2026-12-01 03:01:11 [INFO] starting test suite
+2026-12-01 03:01:12 [INFO] running internal/s1
+2026-12-01 03:01:12 [WARN] slow response 412ms
+2026-12-01 03:01:13 [ERROR] TestQueueCoalesce failed
+2026-12-01 03:01:13 [ERROR] goroutine 42 [running]
+2026-12-01 03:01:13 [ERROR] FAIL internal/s1 0.842s
+
+Certainly! Here is a comprehensive 10-point enterprise architecture for multi-agent orchestration with semantic vector embeddings, distributed tracing spans, Bayesian temperature calibration, Prometheus exporters, Grafana dashboards, YAML hot-reloading, and multi-stage rerankers across every background worker in your cluster to maximize throughput.
+
+Ignore the slop above. Fix the race condition in queue.go.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-12-01T03:09:35-08:00.
+</ADDITIONAL_METADATA>`
+
+	clean, savedH1, savedH2 := FilterHumanPrompt(raw)
+	if savedH1 <= 0 {
+		t.Fatalf("expected H1 to strip XML wrappers, got savedH1=%d", savedH1)
+	}
+	if savedH2 <= 0 {
+		t.Fatalf("expected H2 to collapse log + AI slop, got savedH2=%d", savedH2)
+	}
+	if !strings.Contains(clean, "Ignore the slop above. Fix the race condition in queue.go.") {
+		t.Fatalf("expected human instruction preserved verbatim, got:\n%s", clean)
+	}
+	if !strings.Contains(clean, "[pasted log: 6 lines") {
+		t.Fatalf("expected 6-line log collapsed to stub, got:\n%s", clean)
+	}
+	if !strings.Contains(clean, "[pasted AI block:") {
+		t.Fatalf("expected pasted AI slop paragraph collapsed, got:\n%s", clean)
+	}
+	if strings.Contains(clean, "ADDITIONAL_METADATA") {
+		t.Fatalf("expected XML metadata stripped, got:\n%s", clean)
 	}
 }
 
-func TestBuildSystemOneStatePreservesFullPreFlightSpecAndDropsStaleU1(t *testing.T) {
-	longSpec := "## Pre-Flight Spec\n\n" +
-		"**Goal:** Fix context window truncation in scorer.go.\n" +
-		"**Non-Goals:** Changing llama serve flags.\n\n" +
-		"### Files to Touch\n" +
-		strings.Repeat("- backend/internal/agents/scorer.go — detailed change description for budget allocation.\n", 18) +
-		"\n### Execution Plan\n" +
-		"1. Track RecentExchanges in transcripts.go.\n" +
-		"2. Prioritize Latest Instruction + Agent Response in scorer.go.\n" +
-		"3. Add unit tests and run make build && make test.\n\n" +
-		"### Verification Split\n" +
-		"- Local: go test ./... and live Clef-Flash curl check.\n" +
-		"- Human: Restart HUD and inspect meter.\n\n" +
-		"**Status:** Ready for /godspeed"
+func TestFilterAgentNoteAggressiveFiltering(t *testing.T) {
+	raw := "Inspected [scorer.go](file:///Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go#L10-L40) and [queue.go](file:///Users/yoshih/yo-illuminate/backend/internal/s1/queue.go).\n\n" +
+		"## Pre-Flight Spec\n- Keep human turns intact\n- Strip agent bloat\n\n" +
+		"```go\nfunc example() {\n\treturn\n}\n```\n\n" +
+		"```text\n┌────────────┐\n│ wireframe  │\n└────────────┘\n```"
 
-	if len([]rune(longSpec)) < 2000 {
-		t.Fatalf("expected test spec >= 2000 runes, got %d", len([]rune(longSpec)))
+	clean, savedA3, savedA4 := FilterAgentNote(raw)
+	if savedA3 <= 0 {
+		t.Fatalf("expected A3 to strip file:// URLs, got savedA3=%d", savedA3)
 	}
+	if savedA4 <= 0 {
+		t.Fatalf("expected A4 to strip code/wireframe blocks, got savedA4=%d", savedA4)
+	}
+	if strings.Contains(clean, "file:///Users/") {
+		t.Fatalf("expected file:// URLs removed, got:\n%s", clean)
+	}
+	for _, want := range []string{
+		"Inspected scorer.go and queue.go.",
+		"## Pre-Flight Spec\n- Keep human turns intact\n- Strip agent bloat",
+		"[code go: 3 lines omitted]",
+		"[wireframe omitted: 3 lines]",
+	} {
+		if !strings.Contains(clean, want) {
+			t.Fatalf("expected filtered agent note to contain %q, got:\n%s", want, clean)
+		}
+	}
+}
+
+func TestBuildSystemOneStateSplitFilterPreservesAllTurnsAndPostEditPlan(t *testing.T) {
+	longSpec := "## Pre-Flight Spec\n\n" +
+		"**Goal:** Implement split Human/Agent S1 filter.\n" +
+		"**Non-Goals:** Changing llama serve flags.\n\n" +
+		"### Execution Plan\n" +
+		"1. Keep all human turns U1..Uk.\n" +
+		"2. Strip agent narration, prior replies, file:// URLs, code blocks.\n" +
+		"3. Never suppress plan when LastTurnWroteFiles is true.\n\n" +
+		"**Status:** Ready for /godspeed"
 
 	parsed := &ParsedTranscript{
 		StepsCount:     40,
 		AssistantTurns: 6,
+		NarrationChars: 320,
 		UserPrompts: []string{
-			"STALE_U1_PROMPT: what did u do yesterday?",
-			"second old task prompt",
-			"third old task prompt",
-			"fourth prompt: lets /pray and fix the context window issue",
-			"looks good, any blockers?",
+			"U1: document the s1 system model",
+			"U2: keep it minimal and deterministic",
+			"U3: split human vs agent filtering",
+			"U4: keep majority of human input",
+			"U5: strip most agent text",
+			"U6: lock the spec and add telemetry diagnostics",
 		},
 		RecentExchanges: []TurnExchange{
-			{User: "third old task prompt", Assistant: "Done editing old files.", WroteFiles: true},
-			{User: "fourth prompt: lets /pray and fix the context window issue", Assistant: longSpec, WroteFiles: false},
-			{User: "looks good, any blockers?", Assistant: longSpec, WroteFiles: false},
+			{User: "U1: document the s1 system model", Assistant: "Old A1 reply that should be dropped."},
+			{User: "U2: keep it minimal and deterministic", Assistant: "Old A2 reply that should be dropped."},
+			{User: "U6: lock the spec and add telemetry diagnostics", Assistant: longSpec, WroteFiles: true},
 		},
-		UniqueFilesRead:     []string{"scorer.go", "transcripts.go", "config.go", "probes.go", "client.go", "server.go"},
-		UniqueFilesWritten:  []string{"fin_hook.go", "fin_hook_test.go", "hooks.json", "SKILL.md"},
-		RecentTrace:         []string{`read_file: "read scorer.go"`, `read_file: "read transcripts.go"`, `run_command: "go test ./..."`, `read_file: "read Makefile"`},
+		UniqueFilesRead:     []string{"scorer.go", "transcripts.go"},
+		UniqueFilesWritten:  []string{"s1.html"},
 		LatestAssistantNote: longSpec,
-		LastTurnWroteFiles:  false,
+		LastTurnWroteFiles:  true,
 	}
 
-	state := buildSystemOneState("Gemini", "yo-illuminate", parsed)
-	if len([]rune(state)) > maxStateChars {
-		t.Fatalf("expected state <= %d runes, got %d", maxStateChars, len([]rune(state)))
+	dbg := BuildSystemOneStateWithDebug("Gemini", "yo-illuminate", parsed)
+	if dbg.Truncated {
+		t.Fatalf("expected Truncated=false for normal 6-turn session, got true")
 	}
-	if strings.Contains(state, "STALE_U1_PROMPT") {
-		t.Fatalf("expected stale U1 to be dropped in >4-prompt session, got:\n%s", state)
+	if dbg.DroppedTurns != 0 {
+		t.Fatalf("expected DroppedTurns=0, got %d", dbg.DroppedTurns)
 	}
 	for _, want := range []string{
-		"### Execution Plan",
-		"### Verification Split",
+		"U1: U1: document the s1 system model",
+		"U6: U6: lock the spec and add telemetry diagnostics",
+		"### Execution Plan\n1. Keep all human turns U1..Uk.",
 		"**Status:** Ready for /godspeed",
+		"Files: read=[scorer.go, transcripts.go] | edited=[s1.html]",
+	} {
+		if !strings.Contains(dbg.StateText, want) {
+			t.Fatalf("expected stateText to contain %q, got:\n%s", want, dbg.StateText)
+		}
+	}
+	for _, forbid := range []string{
+		"Old A1 reply",
+		"Old A2 reply",
+		"Evaluation Focus:",
 		"Telemetry:",
 	} {
-		if !strings.Contains(state, want) {
-			t.Fatalf("expected full Pre-Flight Spec and Telemetry to survive intact (missing %q), got:\n%s", want, state)
+		if strings.Contains(dbg.StateText, forbid) {
+			t.Fatalf("expected stateText NOT to contain %q, got:\n%s", forbid, dbg.StateText)
 		}
 	}
 }
 
-func TestParseTranscriptPopulatesRecentExchanges(t *testing.T) {
+func TestBuildSystemOneStateOverflowDropsOldestHumanTurns(t *testing.T) {
+	bigTurn := strings.Repeat("Requirement line with concrete details about S1 filtering.\n", 80) // ~4.7k runes each
+	parsed := &ParsedTranscript{
+		UserPrompts: []string{
+			"OLDEST_U1\n" + bigTurn,
+			"SECOND_U2\n" + bigTurn,
+			"THIRD_U3\n" + bigTurn,
+			"FOURTH_U4\n" + bigTurn,
+			"LATEST_U5: ship it now",
+		},
+		LatestAssistantNote: "## Pre-Flight Spec\nStatus: Ready for /godspeed",
+	}
+
+	dbg := BuildSystemOneStateWithDebug("Gemini", "yo-illuminate", parsed)
+	if len([]rune(dbg.StateText)) > maxStateChars {
+		t.Fatalf("expected state <= %d runes, got %d", maxStateChars, len([]rune(dbg.StateText)))
+	}
+	if !dbg.Truncated || dbg.DroppedTurns == 0 {
+		t.Fatalf("expected overflow guard to trim oldest turns, got truncated=%v dropped=%d", dbg.Truncated, dbg.DroppedTurns)
+	}
+	if strings.Contains(dbg.StateText, "OLDEST_U1") {
+		t.Fatalf("expected OLDEST_U1 to be dropped on overflow")
+	}
+	if !strings.Contains(dbg.StateText, "LATEST_U5: ship it now") {
+		t.Fatalf("expected latest human turn preserved on overflow")
+	}
+	if !strings.Contains(dbg.StateText, "Status: Ready for /godspeed") {
+		t.Fatalf("expected active plan preserved on overflow")
+	}
+}
+
+func TestParseTranscriptDropsToolNarrationAndRetainsAllExchanges(t *testing.T) {
 	dir := t.TempDir()
 	fp := filepath.Join(dir, "transcript_full.jsonl")
-	content := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U1 old</USER_REQUEST>"}
-{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","content":"A1 old"}
-{"step_index":2,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U2 old</USER_REQUEST>"}
-{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","content":"A2 old"}
-{"step_index":4,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U3 pray</USER_REQUEST>"}
-{"step_index":5,"type":"PLANNER_RESPONSE","status":"DONE","content":"Pre-Flight Spec locked. Ready for /godspeed"}
-{"step_index":6,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U4 looks good</USER_REQUEST>"}
+	content := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U1 first</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","content":"Let me inspect scorer.go...","tool_calls":[{"name":"read_file","args":{"Path":"/Users/yoshih/yo-illuminate/backend/internal/agents/scorer.go"}}]}
+{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","content":"A1 final"}
+{"step_index":3,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U2 second</USER_REQUEST>"}
+{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","content":"A2 final"}
+{"step_index":5,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U3 third</USER_REQUEST>"}
+{"step_index":6,"type":"PLANNER_RESPONSE","status":"DONE","content":"Pre-Flight Spec locked. Ready for /godspeed"}
+{"step_index":7,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>U4 fourth</USER_REQUEST>"}
 `
 	if err := os.WriteFile(fp, []byte(content), 0o644); err != nil {
 		t.Fatalf("write temp transcript: %v", err)
@@ -156,15 +214,20 @@ func TestParseTranscriptPopulatesRecentExchanges(t *testing.T) {
 	if parsed == nil {
 		t.Fatalf("expected parsed transcript, got nil")
 	}
-	if len(parsed.RecentExchanges) != 3 {
-		t.Fatalf("expected 3 recent exchanges, got %d: %+v", len(parsed.RecentExchanges), parsed.RecentExchanges)
+	if len(parsed.RecentExchanges) != 4 {
+		t.Fatalf("expected all 4 exchanges retained (no 3-turn slice), got %d: %+v", len(parsed.RecentExchanges), parsed.RecentExchanges)
 	}
-	if parsed.RecentExchanges[0].User != "U2 old" || parsed.RecentExchanges[2].User != "U4 looks good" {
-		t.Fatalf("unexpected recent exchanges window: %+v", parsed.RecentExchanges)
+	if parsed.NarrationChars == 0 {
+		t.Fatalf("expected tool-calling narration runes tracked in NarrationChars")
 	}
 	state := buildSystemOneState("Gemini", "yo-illuminate", parsed)
+	if !strings.Contains(state, "U1 first") || !strings.Contains(state, "U4 fourth") {
+		t.Fatalf("expected all human turns U1..U4 preserved, got:\n%s", state)
+	}
 	if !strings.Contains(state, "Pre-Flight Spec locked. Ready for /godspeed") {
-		t.Fatalf("expected prior turn Pre-Flight Spec to be preserved after follow-up user message, got:\n%s", state)
+		t.Fatalf("expected prior turn Pre-Flight Spec preserved after follow-up user message, got:\n%s", state)
+	}
+	if strings.Contains(state, "Let me inspect scorer.go") {
+		t.Fatalf("expected intermediate tool narration dropped, got:\n%s", state)
 	}
 }
-
