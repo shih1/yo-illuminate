@@ -83,12 +83,12 @@ body {
   color: var(--h-ink);
 }
 
-.hud-theme-pill {
+.hud-theme-switch {
   position: relative;
   width: 52px;
   height: 26px;
   padding: 0;
-  border-radius: 999px;
+  border-radius: 0;
   border: 1px solid var(--h-border);
   background: var(--h-side);
   display: inline-flex;
@@ -98,11 +98,11 @@ body {
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 
-.hud-theme-pill:hover {
+.hud-theme-switch:hover {
   border-color: #a855f7;
 }
 
-.hud-theme-pill:focus-visible {
+.hud-theme-switch:focus-visible {
   outline: 2px solid #a855f7;
   outline-offset: 2px;
 }
@@ -113,7 +113,7 @@ body {
   left: 2px;
   width: 20px;
   height: 20px;
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--h-surface);
   border: 1px solid var(--h-border);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
