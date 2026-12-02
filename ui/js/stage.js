@@ -6,6 +6,7 @@
     esc,
     formatTokens,
     formatElapsed,
+    formatTimestamp,
     agentPhase,
     unlockedTabsForPhase,
     toggleHumanCheck,
@@ -257,6 +258,163 @@
     renderStage(true);
   }
 
+  async function loadS2WhyForSelected({ auto = false, force = false, trigger = false } = {}) {
+    const agent = getSelectedAgent();
+    if (!agent) {
+      state.s2Why = {
+        agentId: null,
+        sessionKey: null,
+        loading: false,
+        data: null,
+        error: null,
+        lastFetchedAt: 0,
+      };
+      return;
+    }
+
+    const sessionKey = agentSessionKey(agent);
+    const query = traceQueryForAgent(agent);
+    if (!query) {
+      state.s2Why = {
+        agentId: agent.id,
+        sessionKey,
+        loading: false,
+        data: null,
+        error: 'no transcript linked yet',
+        lastFetchedAt: Date.now(),
+      };
+      if (state.activeTab === 'telemetry') renderStage(true);
+      return;
+    }
+
+    const sameSession = state.s2Why.sessionKey === sessionKey;
+    const isRunning = sameSession && state.s2Why.data?.status === 'running';
+    const minIntervalMs = isRunning ? 1800 : (state.activeTab === 'telemetry' ? 5000 : 15000);
+    const age = Date.now() - (state.s2Why.lastFetchedAt || 0);
+    if (!trigger && !force && sameSession && (state.s2Why.loading || age < minIntervalMs)) {
+      return;
+    }
+
+    const targetSessionKey = sessionKey;
+    state.s2Why.agentId = agent.id;
+    state.s2Why.sessionKey = targetSessionKey;
+    state.s2Why.loading = true;
+    if (!sameSession) {
+      state.s2Why.data = null;
+      state.s2Why.error = null;
+      if (state.activeTab === 'telemetry') renderStage(true);
+    }
+
+    try {
+      let resp;
+      if (trigger) {
+        resp = await fetch('/api/s2/why', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pid: agent.pid || 0,
+            conversation: agent.conversationId || '',
+            force: true,
+          }),
+        });
+      } else {
+        const autoSuffix = auto ? '&auto=1' : '';
+        resp = await fetch(`/api/s2/why?${query}${autoSuffix}`);
+      }
+      const res = await resp.json();
+      if (state.s2Why.sessionKey !== targetSessionKey) return;
+      state.s2Why.loading = false;
+      state.s2Why.lastFetchedAt = Date.now();
+      if (!resp.ok && !res.status) {
+        state.s2Why.data = null;
+        state.s2Why.error = res.error || 'system 2 unavailable';
+      } else {
+        state.s2Why.data = res;
+        state.s2Why.error = res.error || null;
+      }
+    } catch (err) {
+      if (state.s2Why.sessionKey !== targetSessionKey) return;
+      state.s2Why.loading = false;
+      state.s2Why.lastFetchedAt = Date.now();
+      state.s2Why.error = err.message || String(err);
+    }
+    if (state.activeTab === 'telemetry') renderStage(true);
+  }
+
+  function renderS2WhyPanelHtml(agent) {
+    const s2 = state.s2Why;
+    const isCurrent = s2.sessionKey === agentSessionKey(agent);
+    const d = isCurrent ? s2.data : null;
+    const status = d?.status || (s2.loading && isCurrent ? 'running' : 'idle');
+    const isRunning = status === 'running';
+
+    let badgeLabel = 'IDLE';
+    let badgeCls = 'is-idle';
+    if (isRunning) {
+      badgeLabel = 'ANALYZING…';
+      badgeCls = 'is-running';
+    } else if (status === 'error') {
+      badgeLabel = 'ERROR';
+      badgeCls = 'is-error';
+    } else if (status === 'ready') {
+      badgeLabel = d?.stale ? 'STALE' : 'READY';
+      badgeCls = d?.stale ? 'is-stale' : 'is-ready';
+    } else if (status === 'no_context') {
+      badgeLabel = 'NO CONTEXT';
+      badgeCls = 'is-idle';
+    }
+
+    const metaParts = [];
+    metaParts.push(d?.agent || 'agy (isolated)');
+    if (typeof d?.pPercent === 'number') {
+      metaParts.push(`scored at ${d.pPercent}%`);
+    } else if (typeof agent.pPercent === 'number') {
+      metaParts.push(`pray bar ${agent.pPercent}%`);
+    }
+    if (typeof d?.latencyMs === 'number' && d.latencyMs > 0) {
+      metaParts.push(`${(d.latencyMs / 1000).toFixed(1)}s`);
+    }
+    if (d?.trigger) {
+      metaParts.push(d.trigger === 'manual' ? 'manual' : 'periodic');
+    }
+    if (d?.updatedAt) {
+      metaParts.push(`updated ${formatTimestamp(d.updatedAt)}`);
+    }
+    metaParts.push('auto 60s');
+
+    let bodyHtml = '';
+    if (d?.answer) {
+      bodyHtml = `<pre class="hud-pre hud-s2-answer">${esc(d.answer)}</pre>`;
+    } else if (isRunning) {
+      bodyHtml = '<div class="hud-empty">running isolated system 2 agent…</div>';
+    } else if (status === 'error' || (isCurrent && s2.error)) {
+      bodyHtml = `<div class="hud-empty hud-s2-error">${esc(d?.error || s2.error || 'system 2 failed')}</div>`;
+    } else if (status === 'no_context') {
+      bodyHtml = '<div class="hud-empty">no s1 context available yet</div>';
+    } else {
+      bodyHtml = '<div class="hud-empty">waiting for periodic system 2 check — or click "Ask S2 Agent" to run now</div>';
+    }
+
+    const btnDisabled = isRunning || !agent.filePath;
+    return `
+      <div class="hud-s2-panel">
+        <div class="hud-s1-head">
+          <div class="hud-handoff-head-left">
+            <span class="hud-s1-title">SYSTEM 2 // WHY ISN'T THE PRAY BAR HIGHER?</span>
+            <span class="hud-s2-badge ${badgeCls}">${esc(badgeLabel)}</span>
+          </div>
+          <div class="hud-s1-actions">
+            <button type="button" class="hud-s1-btn hud-s2-refresh-btn" data-s2-refresh="1" ${btnDisabled ? 'disabled' : ''}>${isRunning ? 'Analyzing…' : '↻ Ask S2 Agent'}</button>
+          </div>
+        </div>
+        <div class="hud-s2-meta-row">
+          <span class="hud-handoff-meta">${esc(metaParts.join(' · '))}</span>
+        </div>
+        <div class="hud-s2-body">${bodyHtml}</div>
+      </div>
+    `;
+  }
+
   function renderS1DiagnosticsHtml(agent) {
     const dbgState = state.s1Debug;
     const isCurrent = dbgState.sessionKey === agentSessionKey(agent);
@@ -456,6 +614,8 @@
             <span class="hud-telem-val">${esc(t.cost)}</span>
           </div>
         </div>
+        ${HUD.renderTurnHistoryChart(agent)}
+        ${renderS2WhyPanelHtml(agent)}
         ${renderHandoffPanelHtml(agent)}
         ${renderS1DiagnosticsHtml(agent)}
       </div>
@@ -556,8 +716,15 @@
         state.activeTab = tabBtn.dataset.tab;
         if (state.activeTab === 'telemetry') {
           loadS1DebugForSelected(true);
+          loadS2WhyForSelected({ auto: true, force: true });
         }
         renderStage(true);
+        return;
+      }
+
+      const s2RefreshBtn = e.target.closest('[data-s2-refresh]');
+      if (s2RefreshBtn && !s2RefreshBtn.disabled) {
+        loadS2WhyForSelected({ trigger: true });
         return;
       }
 
@@ -706,18 +873,25 @@
 
     const tr = state.trace;
     const s1d = state.s1Debug;
+    const s2w = state.s2Why;
     if (state.activeTab === 'telemetry') {
       loadS1DebugForSelected(false);
+      loadS2WhyForSelected({ auto: true, force: false });
     }
     const turns = Array.isArray(tr.data?.turns) ? tr.data.turns : [];
     const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
     const completedCount = (state.latestPayload.completedTasks || []).length;
+    const hist = Array.isArray(agent.history) ? agent.history : [];
+    const lastHist = hist.length > 0 ? hist[hist.length - 1] : null;
     const sig = JSON.stringify({
       agentId: agent.id,
       sessionKey: agentSessionKey(agent),
       phase,
       tab: state.activeTab,
       tabs,
+      pPercent: agent.pPercent,
+      historyLen: hist.length,
+      historyLast: lastHist ? `${lastHist.turn}:${lastHist.p}` : '',
       contextTokens: agent.contextTokens,
       elapsed: agent.elapsed,
       completedTaskId: agent.completedTaskId || '',
@@ -741,6 +915,13 @@
       s1TotalChars: s1d.data ? s1d.data.totalChars : -1,
       s1PPercent: s1d.data ? s1d.data.pPercent : null,
       s1EventsLen: s1d.data && Array.isArray(s1d.data.events) ? s1d.data.events.length : 0,
+      s2SessionKey: s2w.sessionKey,
+      s2Loading: s2w.loading,
+      s2Status: s2w.data ? s2w.data.status : '',
+      s2Stale: s2w.data ? Boolean(s2w.data.stale) : false,
+      s2UpdatedAt: s2w.data ? s2w.data.updatedAt || '' : '',
+      s2AnswerLen: s2w.data && s2w.data.answer ? s2w.data.answer.length : 0,
+      s2Error: s2w.error || '',
     });
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
@@ -779,5 +960,6 @@
   }
 
   HUD.loadTraceForSelected = loadTraceForSelected;
+  HUD.loadS2WhyForSelected = loadS2WhyForSelected;
   HUD.renderStage = renderStage;
 })();

@@ -18,13 +18,15 @@ loc() {
 s_ui=$(loc \
   mac/main.swift \
   ui/index.html ui/styles/app.css \
-  ui/js/state.js ui/js/meters.js ui/js/sidebar.js ui/js/stage.js ui/js/app.js)
+  ui/js/state.js ui/js/meters.js ui/js/sidebar.js ui/js/phases.js ui/js/stage.js ui/js/app.js)
 
 s_backend=$(loc \
   backend/cmd/illuminate/main.go \
   backend/internal/daemon/server.go \
   backend/internal/daemon/godspeed.go \
   backend/internal/daemon/fin_hook.go \
+  backend/internal/daemon/focus.go \
+  backend/internal/daemon/s2_why.go \
   backend/internal/types/types.go \
   backend/internal/agents/processes.go \
   backend/internal/agents/transcripts.go \
@@ -43,7 +45,11 @@ s_tests=$(loc \
   backend/internal/agents/scorer_test.go \
   backend/internal/agents/transcripts_test.go \
   backend/internal/daemon/fin_hook_test.go \
+  backend/internal/daemon/focus_test.go \
+  backend/internal/daemon/refresh_test.go \
+  backend/internal/daemon/s2_why_test.go \
   backend/internal/s1/probes_test.go \
+  backend/internal/s1/queue_test.go \
   backend/internal/tasks/store_test.go)
 
 total=$((s_ui + s_backend + s_s1))

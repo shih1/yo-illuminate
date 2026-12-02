@@ -4,9 +4,9 @@ Minimal real-time agent confidence HUD and completed task log — Go daemon (`ht
 
 ## What It Does
 - **Live Agents (`AGENTS (PS)`):** Discovers strictly running `agy` CLI agent sessions via `ps aux` + `lsof` and tails their on-disk JSONL transcripts.
-- **Local System-1 Readiness (`godspeed`):** Probes local Clef-Flash (`POST http://127.0.0.1:8080/v1/systemone`) with a single Godspeed readiness prompt and plots confidence vs. context size over turns.
-- **Godspeed & Trace Controls:** Launch `/godspeed` → `/fin` runs, inspect local turn traces (`/api/trace`), open PR/commit results, and spin up follow-up agents.
-- **Completed Task Log (`Completed`):** Append-only log (`~/.illuminate/completed-tasks.jsonl`) tracing completed tasks (`PLAN → SESSION → COMMIT → VERIFY`) with an inline plan viewer.
+- **Local System-1 Readiness (`godspeed`):** Probes local Clef-Flash (`POST http://127.0.0.1:8080/v1/systemone`) with a 2-stage load-bearing turn filter + readiness prompt once `/pray` is active, and plots confidence over turns.
+- **Phase Lifecycle, Telemetry & Trace:** Tracks `/pray` → `/godspeed` → `/fin` phases with local turn traces (`/api/trace`), S1 diagnostics (`/api/s1/debug`), System-2 readiness diagnosis (`/api/s2/why`), and terminal focus (`/api/agent/focus`).
+- **Completed Task Log:** Append-only log (`~/.illuminate/completed-tasks.jsonl`) recording `PLAN → SESSION → COMMIT → VERIFY` via `illuminate complete`.
 
 ---
 
@@ -23,7 +23,7 @@ flowchart LR
     OS <--> BE
     BE <-->|"stateText / p(godspeed)"| S1
     S1 <-->|"noul probe"| LLAMA
-    BE <-->|"GET /api/state · GET /api/trace<br/>GET /api/tasks/plan · static ui/"| UI
+    BE <-->|"GET /api/state · /api/trace<br/>/api/s1/debug · /api/s2/why · static ui/"| UI
 ```
 
 ---
@@ -34,10 +34,10 @@ Run `make bloat` (or `./scripts/bloat.sh`) anytime to track LOC per subsystem.
 
 | # | Subsystem | Paths | LOC | Share | What Lives Here |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 2,217 | 35.9% | Native macOS `WKWebView` launcher (~90 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
-| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 3,105 | 50.3% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, transcript/trace parser, scorer, Godspeed runner, `/fin` hook callback, completed task log. |
-| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 846 | 13.7% | Single Godspeed prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, Clef-Flash process detection. |
-| — | **Total (prod)** | *+ 363 LOC Go tests* | **6,168** | **100%** | — |
+| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 4,843 | 48.0% | Native macOS `WKWebView` launcher (~90 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
+| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 4,214 | 41.7% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, transcript/trace parser, scorer, S2 Why?, terminal focus, `/fin` hook callback, completed task log. |
+| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 1,037 | 10.3% | 2-stage Clef-Flash filter & readiness prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, Clef-Flash process detection. |
+| — | **Total (prod)** | *+ 1,365 LOC Go tests* | **10,094** | **100%** | — |
 
 ---
 

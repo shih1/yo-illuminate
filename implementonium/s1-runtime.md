@@ -1,7 +1,5 @@
 # S1 Runtime & Model Kwargs (`backend/internal/s1/{config,client,queue,server}.go`, `backend/internal/agents/{transcripts,scorer}.go`)
 
-> Interactive spec & filter simulator: [s1.html](./s1.html)
-
 ## Design Principle: Hyper-Optimize for Clef-Flash
 Illuminate's System 1 runtime is hyper-optimized around one model: **`Clef-Flash` (`POST /v1/systemone`)** with `output_tokens = 0` (single prefill forward pass, `-ub 8192`).
 

@@ -77,10 +77,37 @@ body {
 }
 
 .hud-brand {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  font-family: inherit;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: var(--h-ink);
+  cursor: pointer;
+  transition: color 140ms ease, opacity 140ms ease;
+}
+
+.hud-brand:hover {
+  color: #a855f7;
+}
+
+.hud-brand:active {
+  opacity: 0.7;
+}
+
+.hud-brand:focus-visible {
+  outline: 2px solid #a855f7;
+  outline-offset: 2px;
+}
+
+.hud-brand.is-refreshing {
+  color: #a855f7;
+  opacity: 0.65;
+  cursor: wait;
 }
 
 .hud-theme-switch {
@@ -259,6 +286,8 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
 }
 
 .hud-side-state {
@@ -275,13 +304,12 @@ body {
   color: var(--h-fin-state);
 }
 
-/* Vertical VU Meter (Left Panel Only, Hard 0px Edges) */
+/* Static vertical readiness bar (Left Panel Only, Hard 0px Edges) */
 .hud-vu {
   position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  cursor: pointer;
 }
 
 .hud-vu-track {
@@ -316,11 +344,9 @@ body {
   transition: height 0.25s ease;
 }
 
-/* Animated VU bar on PRAY only */
+/* Static VU bar on PRAY */
 .st-pray .hud-vu-fill {
   background: linear-gradient(0deg, #5b21b6 0%, #7c3aed 55%, #a78bfa 100%);
-  transform-origin: bottom center;
-  animation: vuFillUp 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 /* Faded darker VU bar on GODSPEED */
@@ -334,28 +360,39 @@ body {
   background: var(--h-vu-fin);
 }
 
-@keyframes vuFillUp {
-  0% { transform: scaleY(0.18); filter: brightness(0.9); }
-  65% { transform: scaleY(1); filter: brightness(1.16); }
-  85% { transform: scaleY(1); filter: brightness(1.04); }
-  100% { transform: scaleY(0.18); filter: brightness(0.9); }
+/* Hover-only % readout on right side of sidebar tile */
+.hud-vu-pct {
+  flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  padding: 2px 6px;
+  border-radius: 0;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  border: 1px solid var(--h-vu-border);
+  background: var(--h-surface);
+  color: var(--h-ink);
+  transition: opacity 0.12s ease;
 }
 
-.hud-vu-peek {
-  position: absolute;
-  top: -22px;
-  left: -4px;
-  z-index: 25;
-  padding: 1px 6px;
-  border-radius: 0;
-  background: #09090b;
-  border: 1px solid #e879f9;
-  color: #f0abfc;
-  font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  font-weight: 800;
-  white-space: nowrap;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+.hud-side-tile:hover .hud-vu-pct {
+  opacity: 1;
+}
+
+.st-godspeed .hud-vu-pct {
+  background: rgba(15, 7, 32, 0.55);
+  border-color: rgba(196, 181, 253, 0.45);
+  color: #f5f3ff;
+}
+
+.st-fin .hud-vu-pct {
+  background: var(--h-surface);
+  border-color: var(--h-fin-border);
+  color: var(--h-fin-ink);
 }
 
 /* Right Stage — Always Selected Agent's Trace | Telemetry View */
@@ -638,6 +675,122 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Telemetry Turn # vs. % Chart */
+.hud-telem-chart {
+  border: 1px solid var(--h-border);
+  background: var(--h-sub);
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hud-telem-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hud-telem-chart-meta {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  color: var(--h-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-telem-chart-meta strong {
+  color: var(--h-ink);
+  font-weight: 800;
+}
+
+.hud-telem-chart-empty {
+  padding: 20px 0;
+  text-align: center;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--h-muted);
+}
+
+.hud-telem-chart-body {
+  width: 100%;
+}
+
+.hud-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+}
+
+.hud-chart-grid {
+  stroke: var(--h-border);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.hud-chart-grid.is-threshold {
+  stroke: #7c3aed;
+  stroke-opacity: 0.5;
+  stroke-dasharray: 4 3;
+}
+
+.hud-chart-axis-line,
+.hud-chart-tick {
+  stroke: var(--h-border);
+  stroke-width: 1;
+}
+
+.hud-chart-axis-y,
+.hud-chart-axis-x {
+  fill: var(--h-muted);
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-chart-axis-y.is-threshold {
+  fill: #8b5cf6;
+  font-weight: 700;
+}
+
+.hud-chart-area {
+  fill: #7c3aed;
+  fill-opacity: 0.14;
+}
+
+.hud-chart-line {
+  fill: none;
+  stroke: #7c3aed;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.hud-chart-single-ref {
+  stroke: #7c3aed;
+  stroke-opacity: 0.45;
+  stroke-width: 1.25;
+  stroke-dasharray: 3 3;
+}
+
+.hud-chart-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.hud-chart-dot {
+  fill: #7c3aed;
+  stroke: var(--h-surface);
+  stroke-width: 1.5;
+  transition: r 0.12s ease;
+}
+
+.hud-chart-pt:hover .hud-chart-dot {
+  r: 5;
+  fill: #a78bfa;
+}
+
 /* S1 Model Kwargs Diagnostics inside Telemetry Tab */
 .hud-s1-diag {
   border: 1px solid var(--h-border);
@@ -773,6 +926,75 @@ body {
   padding: 0 12px 12px;
   border-top: 1px solid var(--h-border);
   padding-top: 10px;
+}
+
+/* System 2 Pray Bar Diagnosis Panel */
+.hud-s2-panel {
+  border: 1px solid var(--h-border);
+  background: var(--h-surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.hud-s2-badge {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border: 1px solid var(--h-border);
+  color: var(--h-muted);
+}
+
+.hud-s2-badge.is-running {
+  border-color: #9333ea;
+  color: #c084fc;
+}
+
+.hud-s2-badge.is-ready {
+  border-color: #7c3aed;
+  color: #a855f7;
+}
+
+.hud-s2-badge.is-stale {
+  border-color: #d97706;
+  color: #f59e0b;
+}
+
+.hud-s2-badge.is-error {
+  border-color: #dc2626;
+  color: #ef4444;
+}
+
+.hud-s2-meta-row {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--h-border);
+  background: var(--h-sub);
+}
+
+.hud-s2-body {
+  padding: 10px 12px;
+  background: var(--h-surface);
+}
+
+.hud-s2-answer {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.hud-s2-error {
+  color: #ef4444;
+  padding: 4px 0;
+}
+
+.hud-s2-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .hud-s1-grid {

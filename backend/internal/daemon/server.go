@@ -153,127 +153,25 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, s.GetCurrentPayload())
 	})
 
-	// Minimal statusline endpoint for Claude Code / Codex status bars.
-	mux.HandleFunc("/api/statusline", func(w http.ResponseWriter, r *http.Request) {
-		payload := s.GetCurrentPayload()
-		pidStr := strings.TrimSpace(r.URL.Query().Get("pid"))
-		var matched *types.AgentCard
-		if pidStr != "" {
-			if pid, err := strconv.Atoi(pidStr); err == nil {
-				for i := range payload.Agents {
-					if payload.Agents[i].PID != nil && *payload.Agents[i].PID == pid {
-						matched = &payload.Agents[i]
-						break
-					}
-				}
-			}
-		} else if len(payload.Agents) > 0 {
-			matched = &payload.Agents[0]
-		}
-		if matched == nil {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":        true,
-				"liveCount": payload.LiveCount,
-				"s1Status":  payload.S1Server.Status,
-			})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":               true,
-			"pid":              matched.PID,
-			"kind":             matched.Kind,
-			"modelProvider":    matched.ModelProvider,
-			"repo":             matched.Repo,
-			"pPercent":         matched.PPercent,
-			"ctaReady":         matched.CTAReady,
-			"s1Status":         matched.S1Status,
-			"contextTokens":    matched.ContextTokens,
-			"humanPhraseCount": matched.Metrics.HumanPhraseCount,
-			"liveCount":        payload.LiveCount,
-		})
-	})
-
-	// Direct P(godspeed | context) scoring endpoint for external tools and skills.
-	mux.HandleFunc("/api/s1/godspeed", func(w http.ResponseWriter, r *http.Request) {
+	// Force-refresh S1 P(godspeed) scores for all live agents currently in pray.
+	mux.HandleFunc("/api/s1/refresh", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
 			return
 		}
-		var req struct {
-			Context   string   `json:"context"`
-			ModelType string   `json:"modelType"`
-			History   []string `json:"history"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		stateText := strings.TrimSpace(req.Context)
-		if len(req.History) > 0 {
-			stateText = strings.TrimSpace(strings.Join(req.History, "\n") + "\n\n" + stateText)
-		}
-		if stateText == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "context is required"})
-			return
-		}
-		endpoint := s1.EffectiveDefaultS1URL()
-		res, err := s1.ProbeSystemOne(stateText, s1.ProbeOptions{Endpoint: endpoint, Model: "clef-flash"})
-		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		phrases := agents.CountHumanPhrases(append(req.History, req.Context))
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":               true,
-			"pConfidence":      res.PConfidence,
-			"pPercent":         res.PPercent,
-			"ctaReady":         res.PPercent >= agents.CTAReadyPct,
-			"humanPhraseCount": phrases,
-			"modelType":        req.ModelType,
-			"s1Model":          res.Model,
-			"inputTokens":      res.InputTokens,
-			"latencyMs":        res.LatencyMs,
-		})
-	})
-
-	// Read-only GET for completed tasks (written to disk directly via CLI).
-	mux.HandleFunc("/api/tasks/completed", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
-				"ok":    false,
-				"error": "read-only endpoint; write completed tasks to disk via `illuminate complete`",
-			})
-			return
-		}
-		list, err := tasks.LoadCompleted(tasks.DefaultStorePath())
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		convFilter := strings.TrimSpace(r.URL.Query().Get("conversation"))
-		if convFilter != "" {
-			var filtered []types.CompletedTask
-			for _, t := range list {
-				if t.Agent.ConversationID == convFilter {
-					filtered = append(filtered, t)
-				}
+		s1.RefreshCache()
+		payload := s.GetCurrentPayload()
+		refreshedCount := 0
+		for _, ag := range payload.Agents {
+			if ag.InPray {
+				refreshedCount++
 			}
-			if filtered == nil {
-				filtered = []types.CompletedTask{}
-			}
-			list = filtered
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":            true,
-			"tasks":         list,
-			"conversations": tasks.GroupByConversation(list),
+			"ok":             true,
+			"refreshedCount": refreshedCount,
+			"payload":        payload,
 		})
-	})
-
-	mux.HandleFunc("/api/tasks/plan", func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("id")
-		res := tasks.ReadTaskPlan(tasks.DefaultStorePath(), id)
-		writeJSON(w, http.StatusOK, res)
 	})
 
 	// Local Braintrust-style turn trace viewer endpoint: GET /api/trace?pid=<pid> or ?conversation=<id>
@@ -368,6 +266,84 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, dbg)
 	})
 
+	// System 2 isolated agent diagnosis: "Why is the pray bar not higher?"
+	// GET  /api/s2/why?pid=<pid>|conversation=<id>[&auto=1]
+	// POST /api/s2/why {"pid": 123, "conversation": "...", "force": true}
+	mux.HandleFunc("/api/s2/why", func(w http.ResponseWriter, r *http.Request) {
+		var pidStr, convID string
+		var autoTrigger, forceTrigger bool
+
+		switch r.Method {
+		case http.MethodGet:
+			pidStr = strings.TrimSpace(r.URL.Query().Get("pid"))
+			convID = strings.TrimSpace(r.URL.Query().Get("conversation"))
+			autoTrigger = r.URL.Query().Get("auto") == "1" || r.URL.Query().Get("auto") == "true"
+			forceTrigger = r.URL.Query().Get("force") == "1" || r.URL.Query().Get("force") == "true"
+		case http.MethodPost:
+			var req struct {
+				PID          int    `json:"pid"`
+				Conversation string `json:"conversation"`
+				Force        bool   `json:"force"`
+				Auto         bool   `json:"auto"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, types.S2WhyResponse{OK: false, Question: s2WhyQuestion, Status: "error", Error: err.Error()})
+				return
+			}
+			if req.PID > 0 {
+				pidStr = strconv.Itoa(req.PID)
+			}
+			convID = strings.TrimSpace(req.Conversation)
+			forceTrigger = req.Force || !req.Auto
+			autoTrigger = req.Auto
+		default:
+			writeJSON(w, http.StatusMethodNotAllowed, types.S2WhyResponse{OK: false, Question: s2WhyQuestion, Status: "error", Error: "GET or POST required"})
+			return
+		}
+
+		var filePath string
+		var proc *types.ProcessInfo
+		var pidPtr *int
+
+		if pidStr != "" {
+			pid, err := strconv.Atoi(pidStr)
+			if err != nil || pid <= 0 {
+				writeJSON(w, http.StatusBadRequest, types.S2WhyResponse{OK: false, Question: s2WhyQuestion, Status: "error", Error: "invalid pid"})
+				return
+			}
+			pidPtr = &pid
+			filePath, proc = agents.FindTranscriptForPID(pid)
+		} else if convID != "" {
+			filePath = agents.ResolveTranscriptByConversation(convID)
+		} else {
+			writeJSON(w, http.StatusBadRequest, types.S2WhyResponse{OK: false, Question: s2WhyQuestion, Status: "error", Error: "pid or conversation is required"})
+			return
+		}
+
+		if filePath == "" {
+			writeJSON(w, http.StatusNotFound, types.S2WhyResponse{
+				OK:             false,
+				PID:            pidPtr,
+				ConversationID: convID,
+				Question:       s2WhyQuestion,
+				Status:         "no_context",
+				Error:          "transcript not found",
+			})
+			return
+		}
+
+		dbg := agents.BuildS1DebugForTranscript(filePath, proc, s1.EffectiveDefaultS1URL())
+		if dbg.PID == nil && pidPtr != nil {
+			dbg.PID = pidPtr
+		}
+		if dbg.ConversationID == "" && convID != "" {
+			dbg.ConversationID = convID
+		}
+
+		res := GetOrTriggerS2Why(dbg, filePath, autoTrigger, forceTrigger)
+		writeJSON(w, http.StatusOK, res)
+	})
+
 	// Focus the terminal tab / editor hosting a live agent (right-click deeplink in HUD).
 	mux.HandleFunc("/api/agent/focus", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -395,30 +371,6 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "via": via})
 	})
 
-	// Launch /godspeed -> /fin for an active agy conversation.
-	mux.HandleFunc("/api/agent/godspeed", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
-			return
-		}
-		var req struct {
-			PID            int    `json:"pid"`
-			ConversationID string `json:"conversationId"`
-			Repo           string `json:"repo"`
-			CWD            string `json:"cwd"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		run, err := LaunchGodspeed(req.PID, req.ConversationID, req.Repo, req.CWD)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": run})
-	})
-
 	// Callback endpoint invoked by the /fin Stop hook when an agent finishes cleanly.
 	mux.HandleFunc("/api/agent/fin", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -440,30 +392,6 @@ func (s *Server) Handler() http.Handler {
 		}
 		run := MarkConversationFin(req.ConversationID, req.CWD, req.Reason)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": run})
-	})
-
-	// Launch a new interactive agy agent seeded with the finished /godspeed + /fin context.
-	mux.HandleFunc("/api/agent/continue", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
-			return
-		}
-		var req struct {
-			ConversationID string `json:"conversationId"`
-			Repo           string `json:"repo"`
-			CWD            string `json:"cwd"`
-			Summary        string `json:"summary"`
-			ResultURL      string `json:"resultUrl"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		if err := LaunchContinueAgent(req.ConversationID, req.Repo, req.CWD, req.Summary, req.ResultURL); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
 	// Open a PR / commit URL in the default browser (used by View Results in WKWebView).

@@ -105,6 +105,29 @@ func ResetCache() {
 	queueMu.Unlock()
 }
 
+// RefreshCache invalidates cached S1 readiness hashes and Stage 1 turn-filter scores
+// so the next discovery pass re-enqueues all pray agents without wiping their prior
+// result or history curve. Also clears any offline backoff window.
+func RefreshCache() {
+	queueMu.Lock()
+	for _, entry := range cacheByAgent {
+		if entry != nil {
+			entry.lastHash = ""
+		}
+	}
+	pendingByAgent = make(map[string]probeJob)
+	pendingOrder = nil
+	turnFilterCache = make(map[string]TurnFilterScore)
+	pendingFilterJobs = make(map[string]filterJob)
+	pendingFilterOrder = nil
+	srvOfflineUntilMs = 0
+	srvLastError = nil
+	if srvStatus == "offline" {
+		srvStatus = "idle"
+	}
+	queueMu.Unlock()
+}
+
 func GetQueueServerStatus() types.S1ServerBadgeStatus {
 	queueMu.Lock()
 	defer queueMu.Unlock()

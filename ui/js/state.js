@@ -3,6 +3,7 @@
 
   const els = {
     hudRoot: byId('hudRoot'),
+    refreshBtn: byId('refreshBtn'),
     themeToggleBtn: byId('themeToggleBtn'),
     agentList: byId('agentList'),
     stage: byId('stage'),
@@ -51,7 +52,6 @@
     },
     selectedId: null,
     activeTab: 'trace', // 'trace' | 'telemetry' | 'pray' | 'godspeed' | 'fin'
-    peekedId: null,
     expandedPrompts: new Set(),
     expandedDrawers: new Set(),
     checkedHuman: savedHumanChecks,
@@ -74,6 +74,14 @@
       data: null,
       error: null,
       subTab: 'state', // 'state' | 'log' | 'questions'
+      lastFetchedAt: 0,
+    },
+    s2Why: {
+      agentId: null,
+      sessionKey: null,
+      loading: false,
+      data: null,
+      error: null,
       lastFetchedAt: 0,
     },
   };
@@ -190,6 +198,19 @@
     return agent.repo || agent.sidebarLabel || agent.id || 'agent';
   }
 
+  function agentSidebarPath(agent) {
+    if (!agent) return '';
+    const raw = String(agent.cwdFull || '').trim();
+    if (!raw) return agentDisplayName(agent);
+    if (raw === '/') return '/';
+    const cleaned = raw.replace(/\/+$/, '');
+    const homeMatch = cleaned.match(/^\/(?:Users|home)\/[^/]+(\/.*)?$/);
+    if (homeMatch) {
+      return homeMatch[1] ? `~${homeMatch[1]}` : '~/';
+    }
+    return cleaned || '/';
+  }
+
   function showToast(msg) {
     state.focusToast = msg;
     if (els.focusToast) {
@@ -214,6 +235,7 @@
     agentPhase,
     unlockedTabsForPhase,
     agentDisplayName,
+    agentSidebarPath,
     toggleHumanCheck,
     showToast,
   };

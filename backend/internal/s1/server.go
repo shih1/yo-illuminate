@@ -92,7 +92,9 @@ func ClassifyProcess(row types.ProcessInfo) *types.ProcessInfo {
 
 	// Hyper-optimized for agy CLI sessions only.
 	if bin == "agy" {
-		if strings.Contains(cmdLower, "remote-control") || strings.Contains(cmdLower, "mic-serve") {
+		if strings.Contains(cmdLower, "remote-control") ||
+			strings.Contains(cmdLower, "mic-serve") ||
+			strings.Contains(cmdLower, "--disable-slash-commands") {
 			return nil
 		}
 		out.Category = "cli_agent"

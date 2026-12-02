@@ -48,6 +48,9 @@
     const sessionChanged = state.selectedId !== prevSelected || curSession !== prevSession;
     renderAll(sessionChanged);
     HUD.loadTraceForSelected(sessionChanged);
+    if (curAgent && curAgent.inPray && HUD.loadS2WhyForSelected) {
+      HUD.loadS2WhyForSelected({ auto: true, force: false });
+    }
   }
 
   if (els.themeToggleBtn) {
@@ -58,13 +61,46 @@
     });
   }
 
-  // Clicking anywhere outside a VU meter dismisses any peeked % pill.
-  document.addEventListener('click', (e) => {
-    if (state.peekedId && !e.target.closest('[data-vu]')) {
-      state.peekedId = null;
-      HUD.renderSidebar(true);
+  let refreshing = false;
+  async function runRefresh() {
+    if (refreshing) return;
+    refreshing = true;
+    if (els.refreshBtn) {
+      els.refreshBtn.classList.add('is-refreshing');
+      els.refreshBtn.disabled = true;
     }
-  });
+    try {
+      const resp = await fetch('/api/s1/refresh', { method: 'POST' });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        state.s1Debug.lastFetchedAt = 0;
+        if (data.payload) {
+          handlePayload(data.payload);
+          renderAll(true);
+        }
+        const n = Number(data.refreshedCount) || 0;
+        if (n > 0) {
+          HUD.showToast(`↻ Refreshing P(godspeed) for ${n} pray ${n === 1 ? 'agent' : 'agents'}`);
+        } else {
+          HUD.showToast('↻ No pray agents to refresh');
+        }
+      } else {
+        HUD.showToast(`↻ Refresh failed: ${data.error || resp.status}`);
+      }
+    } catch (err) {
+      HUD.showToast(`↻ Refresh failed: ${err.message || String(err)}`);
+    } finally {
+      refreshing = false;
+      if (els.refreshBtn) {
+        els.refreshBtn.classList.remove('is-refreshing');
+        els.refreshBtn.disabled = false;
+      }
+    }
+  }
+
+  if (els.refreshBtn) {
+    els.refreshBtn.addEventListener('click', runRefresh);
+  }
 
   HUD.renderAll = renderAll;
 
