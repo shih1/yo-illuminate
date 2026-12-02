@@ -64,16 +64,27 @@ func TestScoreTranscriptFileIsolatesS1CacheAcrossConversationsOnSamePID(t *testi
 	releaseSecond := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			State string `json:"state"`
+			State     string         `json:"state"`
+			Questions map[string]any `json:"questions"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		w.Header().Set("Content-Type", "application/json")
+		if _, isFilter := req.Questions["load_bearing"]; isFilter {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"model": "clef-flash-test",
+				"answers": map[string]any{
+					"load_bearing": map[string]any{"noul": 0.92},
+				},
+			})
+			return
+		}
 
 		noul := 0.88
 		if strings.Contains(req.State, "/illuminate:pray") {
 			<-releaseSecond
 			noul = 0.04
 		}
-		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"model": "clef-flash-test",
 			"answers": map[string]any{
@@ -153,6 +164,115 @@ func TestScoreTranscriptFileIsolatesS1CacheAcrossConversationsOnSamePID(t *testi
 	}
 	if newCard.PPercent == nil || *newCard.PPercent != 4 || newCard.CTAReady {
 		t.Fatalf("expected new /pray conversation to settle at 4%% ctaReady=false, got status=%s p=%v ctaReady=%v", newCard.S1Status, newCard.PPercent, newCard.CTAReady)
+	}
+}
+
+func TestTwoStageS1DropsSideChatterAndPreservesSpec(t *testing.T) {
+	s1.ResetCache()
+	t.Cleanup(s1.ResetCache)
+
+	var filterCalls int
+	var lastStage2State string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			State     string         `json:"state"`
+			Questions map[string]any `json:"questions"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+
+		if _, isFilter := req.Questions["load_bearing"]; isFilter {
+			filterCalls++
+			score := 0.92
+			if strings.Contains(req.State, "pray bar") || strings.Contains(req.State, "/api/s1/debug") {
+				score = 0.04
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"model": "clef-flash-test",
+				"answers": map[string]any{
+					"load_bearing": map[string]any{"noul": score},
+				},
+			})
+			return
+		}
+
+		lastStage2State = req.State
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model": "clef-flash-test",
+			"answers": map[string]any{
+				"godspeed": map[string]any{"noul": 0.91},
+			},
+			"usage": map[string]any{"input_tokens": 200},
+		})
+	}))
+	defer srv.Close()
+
+	root := t.TempDir()
+	fp := filepath.Join(root, "brain", "conv-two-stage", ".system_generated", "logs", "transcript_full.jsonl")
+	if err := os.MkdirAll(filepath.Dir(fp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>Change pwd to ~/yo-illuminate /pray</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","content":"## Pre-Flight Spec\nGoal: Format pwd as ~/yo-illuminate.\nFiles: ui/js/state.js."}
+{"step_index":2,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>why isnt your pray bar more full?</USER_REQUEST>"}
+{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","content":"Checked /api/s1/debug payload — currently 44%."}
+`
+	if err := os.WriteFile(fp, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := "yo-illuminate"
+	proc := &types.ProcessInfo{PID: 55501, Kind: "AGY", RepoFromCWD: &repo}
+	opts := ScoreOptions{
+		S1Endpoint: srv.URL + "/v1/systemone",
+		S1Model:    "clef-flash",
+		S1ModelID:  "clef-flash",
+		Proc:       proc,
+		Kind:       "AGY",
+	}
+
+	var card types.AgentCard
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		card = ScoreTranscriptFile(fp, opts)
+		if card.S1Status == "ready" && card.PPercent != nil {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if card.S1Status != "ready" || card.PPercent == nil || *card.PPercent != 91 {
+		t.Fatalf("expected 2-stage S1 to reach ready 91%%, got status=%s p=%v", card.S1Status, card.PPercent)
+	}
+	if strings.Contains(lastStage2State, "pray bar") {
+		t.Fatalf("expected side-chatter user turn dropped from Stage 2 state:\n%s", lastStage2State)
+	}
+	if strings.Contains(lastStage2State, "/api/s1/debug") {
+		t.Fatalf("expected side-answer agent reply dropped from Stage 2 state:\n%s", lastStage2State)
+	}
+	if !strings.Contains(lastStage2State, "## Pre-Flight Spec") {
+		t.Fatalf("expected Pre-Flight Spec preserved in Stage 2 state:\n%s", lastStage2State)
+	}
+
+	// Verify Stage 1 filter cache prevents repeat calls on subsequent polls.
+	callsBefore := filterCalls
+	_ = ScoreTranscriptFile(fp, opts)
+	if filterCalls != callsBefore {
+		t.Fatalf("expected Stage 1 SHA-1 cache hit (0 new filter calls), got +%d", filterCalls-callsBefore)
+	}
+
+	// Verify BuildS1DebugForTranscript reports H3 and A6 drop events.
+	dbg := BuildS1DebugForTranscript(fp, proc, opts.S1Endpoint)
+	var sawH3, sawA6 bool
+	for _, ev := range dbg.Events {
+		if ev.Rule == "H3" {
+			sawH3 = true
+		}
+		if ev.Rule == "A6" {
+			sawA6 = true
+		}
+	}
+	if !sawH3 || !sawA6 {
+		t.Fatalf("expected H3 and A6 filter events in debug payload, got %+v", dbg.Events)
 	}
 }
 

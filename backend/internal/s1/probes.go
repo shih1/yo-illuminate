@@ -7,10 +7,18 @@ import (
 	"yo-illuminate/backend/internal/types"
 )
 
-const GodspeedPrompt = "Is this context ready for Godspeed? " +
-	"(Godspeed = autonomous execution handoff where the user steps away: " +
-	"the agent stops asking questions, makes only minor reversible assumptions, " +
-	"and executes the task end-to-end without blocking or guessing major requirements.)"
+const (
+	// Plain-English Stage 2 readiness prompt (avoids custom jargon collisions in chat).
+	GodspeedPrompt = "Is the plan clear and complete enough to start coding without asking more questions?"
+
+	// Stage 1 per-turn load-bearing filter prompts (cached forever by turn SHA-1).
+	UserLoadBearingPrompt = "Is this user message load-bearing for defining, constraining, or changing the coding task " +
+		"(as opposed to meta-commentary, chitchat, greetings, or side questions)?"
+	AgentLoadBearingPrompt = "Does this assistant message specify an implementation plan, files to edit, architecture decisions, " +
+		"or code findings needed to complete the coding task?"
+
+	LoadBearingThreshold = 0.50
+)
 
 type ImpulseMeta struct {
 	Model       string

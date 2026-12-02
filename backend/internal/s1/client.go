@@ -131,6 +131,79 @@ func ProbeSystemOne(stateText string, opts ProbeOptions) (*types.ImpulseResult, 
 	return res, nil
 }
 
+// ProbeLoadBearing executes a Stage 1 noul check to decide whether a single user or agent turn
+// is load-bearing for the coding task (returns probability in [0, 1]).
+func ProbeLoadBearing(role, text string, opts ProbeOptions) (float64, error) {
+	endpoint := strings.TrimSpace(opts.Endpoint)
+	if endpoint == "" {
+		endpoint = EffectiveFilterS1URL()
+	}
+	model := strings.TrimSpace(opts.Model)
+	if model == "" {
+		model = "clef-flash"
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = DefaultRequestTimeout
+	}
+	prompt := UserLoadBearingPrompt
+	if role == "agent" {
+		prompt = AgentLoadBearingPrompt
+	}
+
+	bodyBytes, err := json.Marshal(s1RequestPayload{
+		Model: model,
+		State: text,
+		Questions: map[string]noulQuestion{
+			"load_bearing": {Type: "noul", Instructions: prompt},
+		},
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return 0, fmt.Errorf("invalid S1 filter endpoint %s: %w", endpoint, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := s1HTTPClient
+	if timeout != DefaultRequestTimeout {
+		client = &http.Client{Timeout: timeout, Transport: s1HTTPClient.Transport}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	rawBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		snippet := string(rawBody)
+		if len(snippet) > 180 {
+			snippet = snippet[:180]
+		}
+		return 0, fmt.Errorf("S1 filter HTTP %d: %s", resp.StatusCode, snippet)
+	}
+
+	var parsed s1ResponsePayload
+	if err := json.Unmarshal(rawBody, &parsed); err != nil {
+		return 0, fmt.Errorf("S1 filter JSON parse error: %w", err)
+	}
+	ans, ok := parsed.Answers["load_bearing"]
+	if !ok || ans.Noul == nil {
+		return 0, fmt.Errorf("S1 filter returned no valid load_bearing noul answer")
+	}
+	p := *ans.Noul
+	if p < 0 {
+		p = 0
+	} else if p > 1 {
+		p = 1
+	}
+	return p, nil
+}
+
 func CheckHealth(endpoint string, timeout time.Duration) types.HealthStatus {
 	if timeout <= 0 {
 		timeout = 700 * time.Millisecond

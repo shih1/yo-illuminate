@@ -243,7 +243,7 @@ type GodspeedRun struct {
 
 // S1FilterEvent records a single filter or overflow action applied while building S1 state.
 type S1FilterEvent struct {
-	Rule       string `json:"rule"` // "H1" | "H2" | "A1" | "A2" | "A3" | "A4" | "A5" | "OVERFLOW"
+	Rule       string `json:"rule"` // "H1" | "H2" | "H3" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "OVERFLOW"
 	Kind       string `json:"kind"` // "filtered" | "dropped"
 	Summary    string `json:"summary"`
 	SavedRunes int    `json:"savedRunes"`
@@ -251,30 +251,51 @@ type S1FilterEvent struct {
 
 // S1ContextDebug is returned by GET /api/s1/debug for diagnosing S1 kwargs in the HUD Telemetry tab.
 type S1ContextDebug struct {
-	OK             bool            `json:"ok"`
-	PID            *int            `json:"pid,omitempty"`
-	ConversationID string          `json:"conversationId,omitempty"`
-	Repo           string          `json:"repo,omitempty"`
-	Model          string          `json:"model"`
-	QuestionKey    string          `json:"questionKey"`
-	QuestionPrompt string          `json:"questionPrompt"`
-	StateText      string          `json:"stateText"`
-	HumanTurns     int             `json:"humanTurns"`
-	HumanRawChars  int             `json:"humanRawChars"`
-	HumanKeptChars int             `json:"humanKeptChars"`
-	AgentRawChars  int             `json:"agentRawChars"`
-	AgentKeptChars int             `json:"agentKeptChars"`
-	TotalChars     int             `json:"totalChars"`
-	BudgetChars    int             `json:"budgetChars"`
-	EstTokens      int             `json:"estTokens"`
-	Truncated      bool            `json:"truncated"`
-	DroppedTurns   int             `json:"droppedTurns"`
-	Events         []S1FilterEvent `json:"events"`
-	PPercent       *int            `json:"pPercent,omitempty"`
-	S1Status       string          `json:"s1Status"`
-	InputTokens    *int            `json:"inputTokens,omitempty"`
-	LatencyMs      *int64          `json:"latencyMs,omitempty"`
-	Error          string          `json:"error,omitempty"`
+	OK                 bool            `json:"ok"`
+	PID                *int            `json:"pid,omitempty"`
+	ConversationID     string          `json:"conversationId,omitempty"`
+	Repo               string          `json:"repo,omitempty"`
+	Model              string          `json:"model"`
+	QuestionKey        string          `json:"questionKey"`
+	QuestionPrompt     string          `json:"questionPrompt"`
+	StateText          string          `json:"stateText"`
+	HumanTurns         int             `json:"humanTurns"`
+	HumanRawChars      int             `json:"humanRawChars"`
+	HumanKeptChars     int             `json:"humanKeptChars"`
+	AgentRawChars      int             `json:"agentRawChars"`
+	AgentKeptChars     int             `json:"agentKeptChars"`
+	TotalChars         int             `json:"totalChars"`
+	BudgetChars        int             `json:"budgetChars"`
+	EstTokens          int             `json:"estTokens"`
+	Truncated          bool            `json:"truncated"`
+	DroppedTurns       int             `json:"droppedTurns"`
+	PendingFilterCount int             `json:"pendingFilterCount,omitempty"`
+	Events             []S1FilterEvent `json:"events"`
+	PPercent           *int            `json:"pPercent,omitempty"`
+	S1Status           string          `json:"s1Status"`
+	InputTokens        *int            `json:"inputTokens,omitempty"`
+	LatencyMs          *int64          `json:"latencyMs,omitempty"`
+	Error              string          `json:"error,omitempty"`
+}
+
+// S2WhyResponse is returned by GET/POST /api/s2/why for the Telemetry System-2 Pray Bar diagnosis.
+type S2WhyResponse struct {
+	OK              bool   `json:"ok"`
+	PID             *int   `json:"pid,omitempty"`
+	ConversationID  string `json:"conversationId,omitempty"`
+	Repo            string `json:"repo,omitempty"`
+	Status          string `json:"status"` // "idle" | "running" | "ready" | "error" | "no_context"
+	Question        string `json:"question"`
+	Answer          string `json:"answer,omitempty"`
+	PPercent        *int   `json:"pPercent,omitempty"`
+	CurrentPPercent *int   `json:"currentPPercent,omitempty"`
+	Stale           bool   `json:"stale"`
+	Trigger         string `json:"trigger,omitempty"` // "periodic" | "manual"
+	Agent           string `json:"agent,omitempty"`
+	LatencyMs       *int64 `json:"latencyMs,omitempty"`
+	UpdatedAt       string `json:"updatedAt,omitempty"`
+	NextAutoSec     int    `json:"nextAutoSec,omitempty"`
+	Error           string `json:"error,omitempty"`
 }
 
 // HudStatePayload is the top-level state object pushed to the HUD on every poll.

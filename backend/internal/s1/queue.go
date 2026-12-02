@@ -21,6 +21,20 @@ type cacheEntry struct {
 	history    []types.HistoryPoint
 }
 
+type TurnFilterScore struct {
+	Score       float64
+	Keep        bool
+	EvaluatedAt string
+}
+
+type filterJob struct {
+	key      string
+	role     string
+	text     string
+	endpoint string
+	model    string
+}
+
 type probeJob struct {
 	agentID       string
 	stateHash     string
@@ -47,11 +61,15 @@ type LookupOptions struct {
 }
 
 var (
-	queueMu        sync.Mutex
-	cacheByAgent   = make(map[string]*cacheEntry)
-	pendingByAgent = make(map[string]probeJob)
-	pendingOrder   []string
-	activeJob      *probeJob
+	queueMu            sync.Mutex
+	cacheByAgent       = make(map[string]*cacheEntry)
+	pendingByAgent     = make(map[string]probeJob)
+	pendingOrder       []string
+	activeJob          *probeJob
+	turnFilterCache    = make(map[string]TurnFilterScore)
+	pendingFilterJobs  = make(map[string]filterJob)
+	pendingFilterOrder []string
+	activeFilterJob    *filterJob
 
 	srvStatus         = "idle"
 	srvEndpoint       = EffectiveDefaultS1URL()
@@ -76,6 +94,9 @@ func ResetCache() {
 	cacheByAgent = make(map[string]*cacheEntry)
 	pendingByAgent = make(map[string]probeJob)
 	pendingOrder = nil
+	turnFilterCache = make(map[string]TurnFilterScore)
+	pendingFilterJobs = make(map[string]filterJob)
+	pendingFilterOrder = nil
 	srvOfflineUntilMs = 0
 	srvLastError = nil
 	if srvStatus == "offline" {
@@ -87,9 +108,9 @@ func ResetCache() {
 func GetQueueServerStatus() types.S1ServerBadgeStatus {
 	queueMu.Lock()
 	defer queueMu.Unlock()
-	qDepth := len(pendingByAgent)
+	qDepth := len(pendingByAgent) + len(pendingFilterJobs)
 	st := srvStatus
-	if activeJob != nil {
+	if activeJob != nil || activeFilterJob != nil {
 		st = "scoring"
 		qDepth++
 	}
@@ -110,11 +131,74 @@ func GetQueueServerStatus() types.S1ServerBadgeStatus {
 func pumpQueue() {
 	for {
 		queueMu.Lock()
-		if activeJob != nil || len(pendingByAgent) == 0 {
+		if activeJob != nil || activeFilterJob != nil {
 			queueMu.Unlock()
 			return
 		}
 		if srvOfflineUntilMs > time.Now().UnixMilli() {
+			queueMu.Unlock()
+			return
+		}
+
+		// Priority 1: drain Stage 1 per-turn load-bearing filter jobs before Stage 2 readiness.
+		if len(pendingFilterJobs) > 0 {
+			var nextKey string
+			for len(pendingFilterOrder) > 0 {
+				cand := pendingFilterOrder[0]
+				pendingFilterOrder = pendingFilterOrder[1:]
+				if _, ok := pendingFilterJobs[cand]; ok {
+					nextKey = cand
+					break
+				}
+			}
+			if nextKey == "" {
+				for k := range pendingFilterJobs {
+					nextKey = k
+					break
+				}
+			}
+			fjob := pendingFilterJobs[nextKey]
+			delete(pendingFilterJobs, nextKey)
+			activeFilterJob = &fjob
+			queueMu.Unlock()
+
+			p, err := ProbeLoadBearing(fjob.role, fjob.text, ProbeOptions{
+				Endpoint: fjob.endpoint,
+				Model:    fjob.model,
+			})
+
+			queueMu.Lock()
+			if err != nil {
+				msg := err.Error()
+				srvStatus = "offline"
+				srvLastError = &msg
+				srvOfflineUntilMs = time.Now().UnixMilli() + offlineBackoffMs
+				pendingFilterJobs = make(map[string]filterJob)
+				pendingFilterOrder = nil
+				pendingByAgent = make(map[string]probeJob)
+				pendingOrder = nil
+				activeFilterJob = nil
+				queueMu.Unlock()
+				return
+			}
+			srvStatus = "online"
+			srvLastError = nil
+			srvOfflineUntilMs = 0
+			turnFilterCache[fjob.key] = TurnFilterScore{
+				Score:       p,
+				Keep:        p >= LoadBearingThreshold,
+				EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
+			}
+			activeFilterJob = nil
+			moreWork := (len(pendingFilterJobs) > 0 || len(pendingByAgent) > 0) && time.Now().UnixMilli() >= srvOfflineUntilMs
+			queueMu.Unlock()
+			if !moreWork {
+				return
+			}
+			continue
+		}
+
+		if len(pendingByAgent) == 0 {
 			queueMu.Unlock()
 			return
 		}
@@ -192,13 +276,91 @@ func pumpQueue() {
 			}
 		}
 		activeJob = nil
-		moreWork := len(pendingByAgent) > 0 && time.Now().UnixMilli() >= srvOfflineUntilMs
+		moreWork := (len(pendingFilterJobs) > 0 || len(pendingByAgent) > 0) && time.Now().UnixMilli() >= srvOfflineUntilMs
 		queueMu.Unlock()
 
 		if !moreWork {
 			return
 		}
 	}
+}
+
+// LookupTurnLoadBearing checks the permanent per-turn SHA-1 filter cache for a user or agent turn.
+// If not cached and enqueue is true (and not in offline backoff), it enqueues a Stage 1 filter job
+// on the background worker without blocking the caller.
+func LookupTurnLoadBearing(role, text string, opts ProbeOptions, enqueue bool) (TurnFilterScore, bool) {
+	clean := strings.TrimSpace(text)
+	if clean == "" {
+		return TurnFilterScore{Score: 0, Keep: false}, true
+	}
+	endpoint := strings.TrimSpace(opts.Endpoint)
+	if endpoint == "" {
+		endpoint = EffectiveFilterS1URL()
+	}
+	model := strings.TrimSpace(opts.Model)
+	if model == "" {
+		model = "clef-flash"
+	}
+
+	h := sha1.Sum([]byte(endpoint + "\n" + model + "\n" + role + "\n" + clean))
+	key := hex.EncodeToString(h[:])
+
+	queueMu.Lock()
+	if cached, ok := turnFilterCache[key]; ok {
+		queueMu.Unlock()
+		return cached, true
+	}
+	inBackoff := time.Now().UnixMilli() < srvOfflineUntilMs
+	shouldPump := false
+	if enqueue && !inBackoff {
+		isActive := activeFilterJob != nil && activeFilterJob.key == key
+		if !isActive {
+			if _, exists := pendingFilterJobs[key]; !exists {
+				pendingFilterOrder = append(pendingFilterOrder, key)
+				pendingFilterJobs[key] = filterJob{
+					key:      key,
+					role:     role,
+					text:     clean,
+					endpoint: endpoint,
+					model:    model,
+				}
+			}
+			shouldPump = activeJob == nil && activeFilterJob == nil
+		}
+	}
+	queueMu.Unlock()
+
+	if shouldPump {
+		go pumpQueue()
+	}
+	return TurnFilterScore{}, false
+}
+
+// PeekLastImpulse returns the last cached readiness result for agentID without enqueueing Stage 2.
+// Used while Stage 1 turn filters are still pending on brand-new turns.
+func PeekLastImpulse(agentID string) LookupResult {
+	queueMu.Lock()
+	defer queueMu.Unlock()
+	inBackoff := time.Now().UnixMilli() < srvOfflineUntilMs
+	entry := cacheByAgent[agentID]
+	histCopy := []types.HistoryPoint{}
+	if entry != nil && len(entry.history) > 0 {
+		histCopy = make([]types.HistoryPoint, len(entry.history))
+		copy(histCopy, entry.history)
+	}
+	if entry != nil && entry.lastResult != nil {
+		st := "updating"
+		var errPtr *string
+		if inBackoff {
+			st = "offline"
+			errPtr = srvLastError
+		}
+		return LookupResult{Status: st, Result: entry.lastResult, History: histCopy, Error: errPtr}
+	}
+	if inBackoff {
+		return LookupResult{Status: "offline", History: histCopy, Error: srvLastError}
+	}
+	return LookupResult{Status: "scoring", History: histCopy}
 }
 
 // GetCachedImpulse returns cached S1 readiness scores or enqueues a background evaluation.
@@ -256,7 +418,7 @@ func GetCachedImpulse(agentID, stateText string, opts LookupOptions) LookupResul
 			turnHint:      opts.TurnHint,
 			contextTokens: opts.ContextTokens,
 		}
-		shouldPump = activeJob == nil
+		shouldPump = activeJob == nil && activeFilterJob == nil
 	}
 
 	var lastRes *types.ImpulseResult

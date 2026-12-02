@@ -140,15 +140,28 @@ func trimAtLineBoundary(s string, maxRunes int) string {
 	return strings.TrimRight(cut, " \t\n") + "…"
 }
 
-// BuildSystemOneStateWithDebug constructs the S1 `state` (context) kwarg using the minimal
-// Split Human vs. Agent filter pipeline:
-//   - Human stream (light filter H1-H2): keep all user turns U1..Uk verbatim after stripping
-//     XML wrappers and collapsing pasted AI slop / terminal logs.
-//   - Agent stream (aggressive filter A1-A5): drop tool narration, drop superseded prior replies,
-//     strip file:// URLs and code/ASCII blocks, keep only the clean latest plan/response
-//     (never suppressed by LastTurnWroteFiles), and omit telemetry counter spam.
-//   - Overflow guard (only if > maxStateChars): drop oldest human turns cleanly at turn boundaries.
+type StateBuildOptions struct {
+	UseStage1Filter bool
+	EnqueueStage1   bool
+	FilterEndpoint  string
+	FilterModel     string
+}
+
+// BuildSystemOneStateWithDebug constructs the S1 `state` (context) kwarg using deterministic
+// Split Human/Agent filtering (no Stage 1 S1 network filter).
 func BuildSystemOneStateWithDebug(agentLabel, repo string, parsed *ParsedTranscript) types.S1ContextDebug {
+	return BuildSystemOneStateWithOptions(agentLabel, repo, parsed, StateBuildOptions{})
+}
+
+// BuildSystemOneStateWithOptions constructs the S1 `state` (context) kwarg using the 2-stage
+// Split Human vs. Agent filter pipeline:
+//   - Human stream (H1-H2 + optional Stage 1 H3 load-bearing gate): strip XML wrappers and pasted
+//     logs/slop, then keep only load-bearing user turns when Stage 1 filtering is enabled.
+//   - Agent stream (A1, A3-A5 + Stage 1 A6 load-bearing gate when enabled, else A2 latest-only):
+//     drop tool narration, strip file:// URLs and code/ASCII blocks, and keep all load-bearing
+//     agent plans/findings so side answers never evict the active Pre-Flight Spec.
+//   - Overflow guard (only if > maxStateChars): drop oldest human turns cleanly at turn boundaries.
+func BuildSystemOneStateWithOptions(agentLabel, repo string, parsed *ParsedTranscript, opts StateBuildOptions) types.S1ContextDebug {
 	dbg := types.S1ContextDebug{
 		OK:             true,
 		Repo:           repo,
@@ -162,7 +175,12 @@ func BuildSystemOneStateWithDebug(agentLabel, repo string, parsed *ParsedTranscr
 		return dbg
 	}
 
-	// 1. Human stream (H1-H2): light filter, keep all turns U1..Uk verbatim.
+	probeOpts := s1.ProbeOptions{
+		Endpoint: opts.FilterEndpoint,
+		Model:    opts.FilterModel,
+	}
+
+	// 1. Human stream (H1-H2 + optional Stage 1 H3 load-bearing gate).
 	var totalH1, totalH2 int
 	var humanLines []string
 	for i, rawPrompt := range parsed.UserPrompts {
@@ -171,11 +189,26 @@ func BuildSystemOneStateWithDebug(agentLabel, repo string, parsed *ParsedTranscr
 		clean, sH1, sH2 := FilterHumanPrompt(rawPrompt)
 		totalH1 += sH1
 		totalH2 += sH2
-		if clean != "" {
-			humanLines = append(humanLines, fmt.Sprintf("U%d: %s", i+1, clean))
+		if clean == "" {
+			continue
 		}
+		if opts.UseStage1Filter {
+			score, known := s1.LookupTurnLoadBearing("user", clean, probeOpts, opts.EnqueueStage1)
+			if !known {
+				dbg.PendingFilterCount++
+			} else if !score.Keep {
+				dbg.Events = append(dbg.Events, types.S1FilterEvent{
+					Rule:       "H3",
+					Kind:       "dropped",
+					Summary:    fmt.Sprintf("Stage 1 dropped non-load-bearing user turn U%d (%.0f%%)", i+1, score.Score*100),
+					SavedRunes: len([]rune(clean)),
+				})
+				continue
+			}
+		}
+		humanLines = append(humanLines, fmt.Sprintf("U%d: %s", i+1, clean))
 	}
-	if len(humanLines) == 0 {
+	if len(humanLines) == 0 && dbg.PendingFilterCount == 0 {
 		return dbg
 	}
 	dbg.HumanTurns = len(humanLines)
@@ -196,7 +229,7 @@ func BuildSystemOneStateWithDebug(agentLabel, repo string, parsed *ParsedTranscr
 		})
 	}
 
-	// 2. Agent stream (A1-A5): aggressive filter, keep only the clean latest substantive plan/response.
+	// 2. Agent stream (A1, A3-A5 + Stage 1 A6 load-bearing gate when enabled).
 	if parsed.NarrationChars > 0 {
 		dbg.AgentRawChars += parsed.NarrationChars
 		dbg.Events = append(dbg.Events, types.S1FilterEvent{
@@ -207,63 +240,121 @@ func BuildSystemOneStateWithDebug(agentLabel, repo string, parsed *ParsedTranscr
 		})
 	}
 
-	// Find the latest non-empty assistant note (never suppressed by LastTurnWroteFiles).
-	activePlanRaw := strings.TrimSpace(parsed.LatestAssistantNote)
-	if activePlanRaw == "" {
-		for i := len(parsed.RecentExchanges) - 1; i >= 0; i-- {
-			if a := strings.TrimSpace(parsed.RecentExchanges[i].Assistant); a != "" {
-				activePlanRaw = a
-				break
+	var agentOut string
+	if opts.UseStage1Filter {
+		// Collect all non-empty assistant replies in chronological order; Stage 1 decides which survive.
+		var rawReplies []string
+		for _, ex := range parsed.RecentExchanges {
+			if a := strings.TrimSpace(ex.Assistant); a != "" {
+				rawReplies = append(rawReplies, a)
 			}
 		}
-	}
-
-	// A2: count superseded prior assistant replies dropped.
-	var priorAgentDropped int
-	seenActive := false
-	for i := len(parsed.RecentExchanges) - 1; i >= 0; i-- {
-		a := strings.TrimSpace(parsed.RecentExchanges[i].Assistant)
-		if a == "" {
-			continue
+		if lat := strings.TrimSpace(parsed.LatestAssistantNote); lat != "" {
+			if len(rawReplies) == 0 || rawReplies[len(rawReplies)-1] != lat {
+				rawReplies = append(rawReplies, lat)
+			}
 		}
-		if !seenActive && a == activePlanRaw {
-			seenActive = true
-			continue
-		}
-		priorAgentDropped += len([]rune(a))
-	}
-	if priorAgentDropped > 0 {
-		dbg.AgentRawChars += priorAgentDropped
-		dbg.Events = append(dbg.Events, types.S1FilterEvent{
-			Rule:       "A2",
-			Kind:       "filtered",
-			Summary:    "Dropped superseded prior assistant replies (kept latest only)",
-			SavedRunes: priorAgentDropped,
-		})
-	}
 
-	var agentOut string
-	if activePlanRaw != "" {
-		dbg.AgentRawChars += len([]rune(activePlanRaw))
-		filteredPlan, sA3, sA4 := FilterAgentNote(activePlanRaw)
-		if sA3 > 0 {
+		var totalA3, totalA4 int
+		var keptReplies []string
+		for i, rawReply := range rawReplies {
+			dbg.AgentRawChars += len([]rune(rawReply))
+			filtered, sA3, sA4 := FilterAgentNote(rawReply)
+			totalA3 += sA3
+			totalA4 += sA4
+			if filtered == "" {
+				continue
+			}
+			score, known := s1.LookupTurnLoadBearing("agent", filtered, probeOpts, opts.EnqueueStage1)
+			if !known {
+				dbg.PendingFilterCount++
+			} else if !score.Keep {
+				dbg.Events = append(dbg.Events, types.S1FilterEvent{
+					Rule:       "A6",
+					Kind:       "dropped",
+					Summary:    fmt.Sprintf("Stage 1 dropped non-load-bearing agent reply A%d (%.0f%%)", i+1, score.Score*100),
+					SavedRunes: len([]rune(filtered)),
+				})
+				continue
+			}
+			keptReplies = append(keptReplies, fmt.Sprintf("A%d: %s", i+1, filtered))
+		}
+		if totalA3 > 0 {
 			dbg.Events = append(dbg.Events, types.S1FilterEvent{
 				Rule:       "A3",
 				Kind:       "filtered",
-				Summary:    "Stripped file:// link URL bloat from agent response",
-				SavedRunes: sA3,
+				Summary:    "Stripped file:// link URL bloat from agent responses",
+				SavedRunes: totalA3,
 			})
 		}
-		if sA4 > 0 {
+		if totalA4 > 0 {
 			dbg.Events = append(dbg.Events, types.S1FilterEvent{
 				Rule:       "A4",
 				Kind:       "filtered",
-				Summary:    "Stripped fenced code blocks / ASCII wireframes from agent response",
-				SavedRunes: sA4,
+				Summary:    "Stripped fenced code blocks / ASCII wireframes from agent responses",
+				SavedRunes: totalA4,
 			})
 		}
-		if filteredPlan != "" {
-			agentOut = "Agent Context (Filtered):\n" + filteredPlan
+		if len(keptReplies) > 0 {
+			agentOut = "Agent Context (Filtered):\n" + strings.Join(keptReplies, "\n\n")
+		}
+	} else {
+		// Deterministic mode (no Stage 1 S1 server): keep latest substantive reply (A2).
+		activePlanRaw := strings.TrimSpace(parsed.LatestAssistantNote)
+		if activePlanRaw == "" {
+			for i := len(parsed.RecentExchanges) - 1; i >= 0; i-- {
+				if a := strings.TrimSpace(parsed.RecentExchanges[i].Assistant); a != "" {
+					activePlanRaw = a
+					break
+				}
+			}
+		}
+
+		var priorAgentDropped int
+		seenActive := false
+		for i := len(parsed.RecentExchanges) - 1; i >= 0; i-- {
+			a := strings.TrimSpace(parsed.RecentExchanges[i].Assistant)
+			if a == "" {
+				continue
+			}
+			if !seenActive && a == activePlanRaw {
+				seenActive = true
+				continue
+			}
+			priorAgentDropped += len([]rune(a))
+		}
+		if priorAgentDropped > 0 {
+			dbg.AgentRawChars += priorAgentDropped
+			dbg.Events = append(dbg.Events, types.S1FilterEvent{
+				Rule:       "A2",
+				Kind:       "filtered",
+				Summary:    "Dropped superseded prior assistant replies (kept latest only)",
+				SavedRunes: priorAgentDropped,
+			})
+		}
+
+		if activePlanRaw != "" {
+			dbg.AgentRawChars += len([]rune(activePlanRaw))
+			filteredPlan, sA3, sA4 := FilterAgentNote(activePlanRaw)
+			if sA3 > 0 {
+				dbg.Events = append(dbg.Events, types.S1FilterEvent{
+					Rule:       "A3",
+					Kind:       "filtered",
+					Summary:    "Stripped file:// link URL bloat from agent response",
+					SavedRunes: sA3,
+				})
+			}
+			if sA4 > 0 {
+				dbg.Events = append(dbg.Events, types.S1FilterEvent{
+					Rule:       "A4",
+					Kind:       "filtered",
+					Summary:    "Stripped fenced code blocks / ASCII wireframes from agent response",
+					SavedRunes: sA4,
+				})
+			}
+			if filteredPlan != "" {
+				agentOut = "Agent Context (Filtered):\n" + filteredPlan
+			}
 		}
 	}
 
@@ -380,7 +471,16 @@ func BuildS1DebugForTranscript(filePath string, proc *types.ProcessInfo, s1Endpo
 		kind = proc.Kind
 	}
 	agentLabel := humanizeModel(parsed.LatestModel, kind)
-	dbg := BuildSystemOneStateWithDebug(agentLabel, repo, parsed)
+	filterEndpoint := s1Endpoint
+	if envFilter := strings.TrimSpace(os.Getenv("ILLUMINATE_S1_FILTER_URL")); envFilter != "" {
+		filterEndpoint = envFilter
+	}
+	dbg := BuildSystemOneStateWithOptions(agentLabel, repo, parsed, StateBuildOptions{
+		UseStage1Filter: parsed.HasPray,
+		EnqueueStage1:   false,
+		FilterEndpoint:  filterEndpoint,
+		FilterModel:     "clef-flash",
+	})
 	dbg.ConversationID = ExtractConversationID(filePath)
 	if proc != nil {
 		pid := proc.PID
@@ -393,13 +493,18 @@ func BuildS1DebugForTranscript(filePath string, proc *types.ProcessInfo, s1Endpo
 		return dbg
 	}
 	s1Key := s1CacheKey(dbg.ConversationID, filePath, "")
-	lookup := s1.GetCachedImpulse(s1Key, dbg.StateText, s1.LookupOptions{
-		Endpoint:      s1Endpoint,
-		Model:         "clef-flash",
-		ModelID:       "clef-flash",
-		TurnHint:      parsed.AssistantTurns,
-		ContextTokens: parsed.LastTurnContextTokens,
-	})
+	var lookup s1.LookupResult
+	if dbg.PendingFilterCount > 0 {
+		lookup = s1.PeekLastImpulse(s1Key)
+	} else {
+		lookup = s1.GetCachedImpulse(s1Key, dbg.StateText, s1.LookupOptions{
+			Endpoint:      s1Endpoint,
+			Model:         "clef-flash",
+			ModelID:       "clef-flash",
+			TurnHint:      parsed.AssistantTurns,
+			ContextTokens: parsed.LastTurnContextTokens,
+		})
+	}
 	dbg.S1Status = lookup.Status
 	if lookup.Result != nil {
 		p := lookup.Result.PPercent
@@ -553,12 +658,24 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	convID := ExtractConversationID(filePath)
 	s1Key := s1CacheKey(convID, filePath, id)
 
-	stateText := buildSystemOneState(agentLabel, repo, parsed)
+	filterEndpoint := s1Endpoint
+	if envFilter := strings.TrimSpace(os.Getenv("ILLUMINATE_S1_FILTER_URL")); envFilter != "" {
+		filterEndpoint = envFilter
+	}
+	stateDbg := BuildSystemOneStateWithOptions(agentLabel, repo, parsed, StateBuildOptions{
+		UseStage1Filter: parsed.HasPray && !opts.SkipS1,
+		EnqueueStage1:   parsed.HasPray && !opts.SkipS1,
+		FilterEndpoint:  filterEndpoint,
+		FilterModel:     s1Model,
+	})
+	stateText := stateDbg.StateText
 	hasContext := stateText != ""
 
 	lookup := s1.LookupResult{Status: "no_context", History: []types.HistoryPoint{}}
 	if !parsed.HasPray {
 		lookup.Status = "idle"
+	} else if !opts.SkipS1 && stateDbg.PendingFilterCount > 0 {
+		lookup = s1.PeekLastImpulse(s1Key)
 	} else if hasContext && !opts.SkipS1 {
 		turnHint := parsed.AssistantTurns
 		if turnHint <= 0 {

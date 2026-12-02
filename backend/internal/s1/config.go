@@ -59,6 +59,13 @@ func EffectiveDefaultS1URL() string {
 	return DefaultS1URL
 }
 
+func EffectiveFilterS1URL() string {
+	if v := strings.TrimSpace(os.Getenv("ILLUMINATE_S1_FILTER_URL")); v != "" {
+		return v
+	}
+	return EffectiveDefaultS1URL()
+}
+
 type EndpointInfo struct {
 	Protocol string
 	Host     string
