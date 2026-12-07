@@ -79,16 +79,6 @@ var (
 	srvOfflineUntilMs int64
 )
 
-func ClearOfflineBackoff() {
-	queueMu.Lock()
-	defer queueMu.Unlock()
-	srvOfflineUntilMs = 0
-	srvLastError = nil
-	if srvStatus == "offline" {
-		srvStatus = "idle"
-	}
-}
-
 func ResetCache() {
 	queueMu.Lock()
 	cacheByAgent = make(map[string]*cacheEntry)

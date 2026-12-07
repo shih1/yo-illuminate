@@ -68,15 +68,6 @@ type AgentCard struct {
 	UpdatedAt        string         `json:"updatedAt"`
 }
 
-// HealthStatus reports `/health` status of the S1 server.
-type HealthStatus struct {
-	Reachable  bool    `json:"reachable"`
-	HTTPStatus int     `json:"httpStatus"`
-	State      string  `json:"state"`
-	StatusText string  `json:"statusText"`
-	Error      *string `json:"error"`
-}
-
 // S1ServerBadgeStatus is the compact Clef-Flash status summary included in every HUD state poll.
 type S1ServerBadgeStatus struct {
 	Status        string  `json:"status"`
@@ -106,7 +97,6 @@ type ProcessInfo struct {
 	Elapsed     string  `json:"elapsed"`
 	Command     string  `json:"command"`
 	IsS1Server  bool    `json:"isS1Server,omitempty"`
-	ModelPath   *string `json:"modelPath,omitempty"`
 	Port        *int    `json:"port,omitempty"`
 	CWD                  *string `json:"cwd,omitempty"`
 	RepoFromCWD          *string `json:"repoFromCwd,omitempty"`

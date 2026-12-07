@@ -19,10 +19,10 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 | :--- | :--- |
 | **1. UI** — `mac/main.swift`, `ui/` | Native macOS `WKWebView` launcher (79 KB binary, zero deps) + vanilla HTML/JS/CSS served directly by Go on `:17171` |
 | **2. Daemon & API** — `backend/{cmd,internal/{daemon,agents,tasks,types}}` | Single Go binary (`illuminate`) serving `:17171` HTTP API + `ui/` static files, CLI, `ps`/`lsof` discovery, transcript parsing, scorer, and completed task log |
-| **3. System 1** — `backend/internal/s1/` | Single-prompt Godspeed readiness probe (`POST http://127.0.0.1:8080/v1/systemone`), SHA-1 cache/queue, GGUF registry, and `llama serve` manager |
-| `scripts/bloat.sh` | Live per-subsystem LOC & % share bloat monitor |
+| **3. System 1** — `backend/internal/s1/` | 2-stage Clef-Flash readiness engine (`POST http://127.0.0.1:8080/v1/systemone` load-bearing turn filter + plain-English readiness probe), SHA-1 cache/queue, and `llama serve` detection |
+| `scripts/bloat.sh`, `scripts/eval_s1.py` | Live per-subsystem LOC & % share bloat monitor + local S1 prompt/filter evaluation suite |
 | `README.md`, `AGENTS.md`, `yo_commandments.MD` | Architecture flow diagram, operating contract, ADRs, commandments |
-| `implementonium/`, `skills/` | Human-readable behavioral mirror & `godspeed` skill |
+| `implementonium/`, `.agents/{skills,plugins}` | Human-readable behavioral mirror, top-level `/pray`, `/godspeed`, `/fin` skills, and `illuminate` hook plugin |
 
 ---
 
@@ -164,6 +164,20 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - `PreToolUse` hook denies further tool calls while `fin-pending` is armed, forcing the agent to print its wake-up report and stop.
   - `Stop` hook clears `fin-pending`, marks the conversation `fin` in `~/.illuminate/godspeed-runs.json`, and POSTs the callback to `http://127.0.0.1:17171/api/agent/fin`.
 - **Why:** Turns `/fin` from advisory prompt prose into an enforced stop guard + deterministic HUD callback packaged directly with Illuminate.
+
+### ADR-024: `/pray` Phase Gate, `lsof` Active-Conversation Binding, Progressive HUD Tabs & Top-Level `.agents/skills/`
+- **Decision:**
+  - Gate System-1 readiness scoring on explicit `/pray` entry (`inPray: true`) and lock finished conversations via `PreInvocation` hook.
+  - Use `lsof` open-file inspection (`backend/internal/agents/processes.go`) to bind each live `agy` PID to its active conversation ID so `/clear` cleanly resets HUD state without stale transcript carryover.
+  - Move `/pray`, `/godspeed`, and `/fin` to top-level `.agents/skills/` (no `illuminate:` prefix) while keeping `hooks.json` in `.agents/plugins/illuminate/`.
+  - Render progressive phase tabs (`Trace`, `Telemetry`, `Pray`, `Godspeed`, `Fin`), sidebar `~/pwd` left-truncation, light/dark toggle, and Session Handoff Copy in `ui/`.
+- **Why:** Eliminates false-positive scoring on casual Q&A, fixes `/clear` session drift, and keeps skill invocation short (`/pray`, `/godspeed`, `/fin`).
+
+### ADR-025: 2-Stage Load-Bearing S1 Turn Filter, Plain-English Readiness Prompt & Isolated S2 `Why?` Diagnosis
+- **Decision:**
+  - Upgrade S1 scoring (`backend/internal/s1/{client,probes,queue}.go`, `backend/internal/agents/scorer.go`) to a 2-stage pipeline: (1) split human/agent context filtering + Clef-Flash load-bearing turn filter, then (2) plain-English autonomous-readiness `noul` probe, backed by `scripts/eval_s1.py` and `POST /api/s1/refresh`.
+  - Add on-demand isolated System-2 `Why?` diagnosis (`backend/internal/daemon/s2_why.go`, `GET/POST /api/s2/why`) to explain concrete readiness gaps in the Telemetry tab without polling overhead.
+- **Why:** Keeps S1 context focused on load-bearing turns (preventing noisy tool logs from diluting readiness probability) while giving operators a concrete gap diagnosis on demand.
 
 ---
 
