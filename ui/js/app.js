@@ -41,14 +41,17 @@
     const prevSelected = state.selectedId;
     const prevAgent = (state.latestPayload.agents || []).find((a) => a.id === prevSelected);
     const prevSession = prevAgent ? `${prevAgent.id}::${prevAgent.conversationId || ''}::${prevAgent.filePath || ''}` : null;
+    const prevLastActiveMs = prevAgent ? Number(prevAgent.lastActiveMs) || 0 : 0;
     state.latestPayload = payload;
     reconcileSelection();
     const curAgent = (state.latestPayload.agents || []).find((a) => a.id === state.selectedId);
     const curSession = curAgent ? `${curAgent.id}::${curAgent.conversationId || ''}::${curAgent.filePath || ''}` : null;
+    const curLastActiveMs = curAgent ? Number(curAgent.lastActiveMs) || 0 : 0;
     const sessionChanged = state.selectedId !== prevSelected || curSession !== prevSession;
+    const transcriptAdvanced = !sessionChanged && curLastActiveMs > prevLastActiveMs;
     renderAll(sessionChanged);
-    HUD.loadTraceForSelected(sessionChanged);
-    if (curAgent && curAgent.inPray && HUD.loadS2WhyForSelected) {
+    HUD.loadTraceForSelected(sessionChanged || transcriptAdvanced);
+    if (curAgent && curAgent.inPray && !curAgent.inGodspeed && !curAgent.isCompleted && HUD.loadS2WhyForSelected) {
       HUD.loadS2WhyForSelected({ auto: true, force: false });
     }
   }
@@ -62,7 +65,7 @@
   }
 
   let refreshing = false;
-  async function runRefresh() {
+  async function runRefresh(mode = 'full') {
     if (refreshing) return;
     refreshing = true;
     if (els.refreshBtn) {
@@ -70,19 +73,31 @@
       els.refreshBtn.disabled = true;
     }
     try {
-      const resp = await fetch('/api/s1/refresh', { method: 'POST' });
+      const m = mode === 'fast' ? 'fast' : 'full';
+      const resp = await fetch(`/api/refresh?mode=${m}`, { method: 'POST' });
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.ok) {
-        state.s1Debug.lastFetchedAt = 0;
+        if (m === 'full') {
+          state.s1Debug.lastFetchedAt = 0;
+          state.s2Why.lastFetchedAt = 0;
+        }
         if (data.payload) {
           handlePayload(data.payload);
           renderAll(true);
         }
-        const n = Number(data.refreshedCount) || 0;
-        if (n > 0) {
-          HUD.showToast(`↻ Refreshing P(godspeed) for ${n} pray ${n === 1 ? 'agent' : 'agents'}`);
+        HUD.loadTraceForSelected(true);
+        if (m === 'full' && HUD.loadS2WhyForSelected) {
+          HUD.loadS2WhyForSelected({ auto: true, force: true });
+        }
+        if (m === 'fast') {
+          HUD.showToast('⚡ Fast deterministic refresh');
         } else {
-          HUD.showToast('↻ No pray agents to refresh');
+          const n = Number(data.refreshedCount) || 0;
+          if (n > 0) {
+            HUD.showToast(`↻ Full refresh (${n} pray ${n === 1 ? 'agent' : 'agents'} re-scoring)`);
+          } else {
+            HUD.showToast('↻ Full refresh complete');
+          }
         }
       } else {
         HUD.showToast(`↻ Refresh failed: ${data.error || resp.status}`);
@@ -99,7 +114,11 @@
   }
 
   if (els.refreshBtn) {
-    els.refreshBtn.addEventListener('click', runRefresh);
+    els.refreshBtn.addEventListener('click', () => runRefresh('full'));
+    els.refreshBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      runRefresh('fast');
+    });
   }
 
   HUD.renderAll = renderAll;
@@ -121,5 +140,5 @@
   }
 
   fetchState();
-  setInterval(fetchState, 1000);
+  setInterval(fetchState, 500);
 })();

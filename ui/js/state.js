@@ -141,11 +141,11 @@
     return `${secs}s`;
   }
 
-  // Classify a live AgentCard into 'fin' | 'godspeed' | 'pray' | 'idle'.
+  // Deterministically classify a live AgentCard into 'fin' | 'godspeed' | 'pray' | 'idle' (zero AI).
   function agentPhase(agent) {
     if (!agent) return 'idle';
     if (agent.isCompleted) return 'fin';
-    if (agent.inPray && agent.ctaReady) return 'godspeed';
+    if (agent.inGodspeed) return 'godspeed';
     const runs = state.latestPayload.godspeedRuns || [];
     if (
       agent.conversationId &&
@@ -155,6 +155,12 @@
     }
     if (agent.inPray) return 'pray';
     return 'idle';
+  }
+
+  // Separate orthogonal out-of-date detector: true when S1 score is behind the latest transcript.
+  function isAgentOutOfDate(agent) {
+    if (!agent) return false;
+    return Boolean(agent.isOutOfDate);
   }
 
   // Progressive tab unlock list based on agent lifecycle phase.
@@ -233,6 +239,7 @@
     formatDurationMs,
     formatTimestamp,
     agentPhase,
+    isAgentOutOfDate,
     unlockedTabsForPhase,
     agentDisplayName,
     agentSidebarPath,

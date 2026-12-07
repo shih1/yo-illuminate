@@ -247,6 +247,21 @@ body {
   box-shadow: none;
 }
 
+/* Out-of-date PRAY tile: faded grey instead of purple while S1 catches up */
+.hud-side-tile.st-pray.is-out-of-date {
+  border: 1.5px dashed #a1a1aa;
+  background: linear-gradient(135deg, #f4f4f6 0%, #e7e7ec 100%);
+  color: #52525b;
+  opacity: 0.78;
+}
+
+.hud[data-hud-theme="dark"] .hud-side-tile.st-pray.is-out-of-date {
+  border-color: #52525b;
+  background: linear-gradient(135deg, #222228 0%, #1c1c21 100%);
+  color: #a1a1aa;
+  opacity: 0.78;
+}
+
 @keyframes godspeedPulse {
   0%, 100% {
     background-color: #6d28d9;
@@ -300,6 +315,14 @@ body {
   color: var(--pray-badge, #7c3aed);
 }
 
+.hud-side-tile.st-pray.is-out-of-date .hud-side-state {
+  color: #71717a;
+}
+
+.hud[data-hud-theme="dark"] .hud-side-tile.st-pray.is-out-of-date .hud-side-state {
+  color: #8a8a96;
+}
+
 .hud-side-tile.st-fin .hud-side-state {
   color: var(--h-fin-state);
 }
@@ -327,6 +350,16 @@ body {
   border: 1px solid var(--h-vu-border);
 }
 
+.st-pray.is-out-of-date .hud-vu-track {
+  background: #e4e4e7;
+  border-color: #a1a1aa;
+}
+
+.hud[data-hud-theme="dark"] .st-pray.is-out-of-date .hud-vu-track {
+  background: #18181d;
+  border-color: #3f3f46;
+}
+
 .st-godspeed .hud-vu-track {
   background: rgba(15, 7, 32, 0.42);
   border: 1px solid rgba(196, 181, 253, 0.2);
@@ -347,6 +380,14 @@ body {
 /* Static VU bar on PRAY */
 .st-pray .hud-vu-fill {
   background: linear-gradient(0deg, #5b21b6 0%, #7c3aed 55%, #a78bfa 100%);
+}
+
+.st-pray.is-out-of-date .hud-vu-fill {
+  background: linear-gradient(0deg, #71717a 0%, #a1a1aa 100%);
+}
+
+.hud[data-hud-theme="dark"] .st-pray.is-out-of-date .hud-vu-fill {
+  background: linear-gradient(0deg, #52525b 0%, #71717a 100%);
 }
 
 /* Faded darker VU bar on GODSPEED */

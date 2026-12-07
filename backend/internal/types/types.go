@@ -52,7 +52,9 @@ type AgentCard struct {
 	ImpliedObjective string         `json:"impliedObjective"`
 	PPercent         *int           `json:"pPercent"`
 	InPray           bool           `json:"inPray"`
+	InGodspeed       bool           `json:"inGodspeed"`
 	CTAReady         bool           `json:"ctaReady"`
+	IsOutOfDate      bool           `json:"isOutOfDate"`
 	IsCompleted      bool           `json:"isCompleted"`
 	CompletedAt      string         `json:"completedAt,omitempty"`
 	CompletedTaskID  string         `json:"completedTaskId,omitempty"`

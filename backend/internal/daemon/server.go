@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"yo-illuminate/backend/internal/agents"
@@ -18,12 +19,96 @@ import (
 	"yo-illuminate/backend/internal/workspace"
 )
 
+const slowRefreshInterval = 5 * time.Second
+
+type slowStateSnapshot struct {
+	disc           agents.DiscoverySnapshot
+	workspaces     []types.Workspace
+	resultURLByCWD map[string]string
+	updatedAt      time.Time
+}
+
 type Server struct {
-	workspaces *workspace.Manager
+	workspaces     *workspace.Manager
+	slowMu         sync.RWMutex
+	slow           slowStateSnapshot
+	slowRefreshing bool
 }
 
 func NewServer() *Server {
 	return &Server{workspaces: workspace.DefaultManager()}
+}
+
+func (s *Server) refreshSlowSnapshot() slowStateSnapshot {
+	activeEndpoint := s1.EffectiveDefaultS1URL()
+	disc := agents.DiscoverSnapshot(activeEndpoint)
+
+	workspaces, _ := s.wsMgr().List()
+	if workspaces == nil {
+		workspaces = []types.Workspace{}
+	}
+
+	// Collect unique CWDs from completed tasks, fin runs, and live processes so
+	// slow `gh pr view` / `git rev-parse` calls never run on the fast /api/state path.
+	cwds := make(map[string]struct{})
+	for _, p := range disc.LiveProcs {
+		if p.CWD != nil && strings.TrimSpace(*p.CWD) != "" {
+			cwds[strings.TrimSpace(*p.CWD)] = struct{}{}
+		}
+	}
+	if completed, _ := tasks.LoadCompleted(tasks.DefaultStorePath()); len(completed) > 0 {
+		for _, t := range completed {
+			if c := strings.TrimSpace(t.CWD); c != "" {
+				cwds[c] = struct{}{}
+			}
+		}
+	}
+	for _, r := range ListGodspeedRuns() {
+		if r.Status == "fin" && strings.TrimSpace(r.CWD) != "" {
+			cwds[strings.TrimSpace(r.CWD)] = struct{}{}
+		}
+	}
+	urlByCWD := make(map[string]string, len(cwds))
+	for cwd := range cwds {
+		if u, _ := resolveResultURL(cwd); u != "" {
+			urlByCWD[cwd] = u
+		}
+	}
+
+	snap := slowStateSnapshot{
+		disc:           disc,
+		workspaces:     workspaces,
+		resultURLByCWD: urlByCWD,
+		updatedAt:      time.Now(),
+	}
+
+	s.slowMu.Lock()
+	s.slow = snap
+	s.slowRefreshing = false
+	s.slowMu.Unlock()
+	return snap
+}
+
+func (s *Server) getSlowSnapshot(triggerAsync bool) slowStateSnapshot {
+	s.slowMu.RLock()
+	snap := s.slow
+	age := time.Since(snap.updatedAt)
+	isCold := snap.updatedAt.IsZero()
+	refreshing := s.slowRefreshing
+	s.slowMu.RUnlock()
+
+	if isCold {
+		return s.refreshSlowSnapshot()
+	}
+	if triggerAsync && age >= slowRefreshInterval && !refreshing {
+		s.slowMu.Lock()
+		if !s.slowRefreshing && time.Since(s.slow.updatedAt) >= slowRefreshInterval {
+			s.slowRefreshing = true
+			go s.refreshSlowSnapshot()
+		}
+		s.slowMu.Unlock()
+	}
+	return snap
 }
 
 func (s *Server) wsMgr() *workspace.Manager {
@@ -51,6 +136,14 @@ func mergeS1Status(probeStatus types.S1ServerBadgeStatus, s1Proc *types.ProcessI
 }
 
 func (s *Server) GetCurrentPayload() types.HudStatePayload {
+	return s.buildPayload(s.getSlowSnapshot(true))
+}
+
+func (s *Server) GetCurrentPayloadFast() types.HudStatePayload {
+	return s.buildPayload(s.getSlowSnapshot(false))
+}
+
+func (s *Server) buildPayload(slow slowStateSnapshot) types.HudStatePayload {
 	activeEndpoint := s1.EffectiveDefaultS1URL()
 	activeAPIModel := "clef-flash"
 
@@ -60,7 +153,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	}
 	conversations := tasks.GroupByConversation(completedTasks)
 
-	disc := agents.DiscoverAgents(agents.ScoreOptions{
+	disc := agents.ScoreFromSnapshot(slow.disc, agents.ScoreOptions{
 		S1Endpoint: activeEndpoint,
 		S1Model:    activeAPIModel,
 		S1ModelID:  activeAPIModel,
@@ -68,10 +161,8 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 
 	godspeedRuns := ListGodspeedRuns()
 
-	workspaces, _ := s.wsMgr().List()
-	if workspaces == nil {
-		workspaces = []types.Workspace{}
-	}
+	workspaces := make([]types.Workspace, len(slow.workspaces))
+	copy(workspaces, slow.workspaces)
 	wsByID := make(map[string]types.Workspace, len(workspaces))
 	wsByConv := make(map[string]types.Workspace, len(workspaces))
 	for _, ws := range workspaces {
@@ -150,6 +241,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		if doneMs > 0 && (ag.LastUserPromptMs == 0 || doneMs+5000 >= ag.LastUserPromptMs) {
 			ag.IsCompleted = true
 			ag.CTAReady = false
+			ag.IsOutOfDate = false
 			ag.CompletedAt = doneAt
 			ag.CompletedTaskID = taskID
 			if resURL == "" {
@@ -157,11 +249,15 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 				if cwd == "" && ag.CWDFull != nil {
 					cwd = *ag.CWDFull
 				}
-				if u, _ := resolveResultURL(cwd); u != "" {
+				if u, ok := slow.resultURLByCWD[strings.TrimSpace(cwd)]; ok && u != "" {
 					resURL = u
 				}
 			}
 			ag.ResultURL = resURL
+		} else if ag.IsCompleted && ag.ResultURL == "" && ag.CWDFull != nil {
+			if u, ok := slow.resultURLByCWD[strings.TrimSpace(*ag.CWDFull)]; ok && u != "" {
+				ag.ResultURL = u
+			}
 		}
 		if ws, ok := wsByConv[ag.ConversationID]; ok {
 			copyWS := ws
@@ -199,25 +295,50 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, s.GetCurrentPayload())
 	})
 
-	// Force-refresh S1 P(godspeed) scores for all live agents currently in pray.
-	mux.HandleFunc("/api/s1/refresh", func(w http.ResponseWriter, r *http.Request) {
+	handleRefresh := func(w http.ResponseWriter, r *http.Request, defaultMode string) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
 			return
 		}
-		s1.RefreshCache()
-		payload := s.GetCurrentPayload()
+		mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
+		if mode == "" {
+			mode = defaultMode
+		}
+		if mode != "fast" && mode != "full" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "mode must be 'fast' or 'full'"})
+			return
+		}
+
+		var payload types.HudStatePayload
+		if mode == "fast" {
+			payload = s.GetCurrentPayloadFast()
+		} else {
+			s1.RefreshCache()
+			snap := s.refreshSlowSnapshot()
+			payload = s.buildPayload(snap)
+		}
 		refreshedCount := 0
 		for _, ag := range payload.Agents {
-			if ag.InPray {
+			if ag.InPray && !ag.InGodspeed && !ag.IsCompleted {
 				refreshedCount++
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":             true,
+			"mode":           mode,
 			"refreshedCount": refreshedCount,
 			"payload":        payload,
 		})
+	}
+
+	// Unified refresh endpoint: POST /api/refresh?mode=fast|full
+	mux.HandleFunc("/api/refresh", func(w http.ResponseWriter, r *http.Request) {
+		handleRefresh(w, r, "full")
+	})
+
+	// Backwards-compatible alias for full refresh (recalculates S1 + slow snapshot).
+	mux.HandleFunc("/api/s1/refresh", func(w http.ResponseWriter, r *http.Request) {
+		handleRefresh(w, r, "full")
 	})
 
 	// Local Braintrust-style turn trace viewer endpoint: GET /api/trace?pid=<pid> or ?conversation=<id>
@@ -479,6 +600,7 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
 			return
 		}
+		go s.refreshSlowSnapshot()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
 	})
 
@@ -503,6 +625,7 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
 			return
 		}
+		go s.refreshSlowSnapshot()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
 	})
 

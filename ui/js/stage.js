@@ -902,6 +902,7 @@
       tab: state.activeTab,
       tabs,
       pPercent: agent.pPercent,
+      isOutOfDate: Boolean(agent.isOutOfDate),
       historyLen: hist.length,
       historyLast: lastHist ? `${lastHist.turn}:${lastHist.p}` : '',
       contextTokens: agent.contextTokens,

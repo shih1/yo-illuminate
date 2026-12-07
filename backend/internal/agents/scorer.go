@@ -662,9 +662,10 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	if envFilter := strings.TrimSpace(os.Getenv("ILLUMINATE_S1_FILTER_URL")); envFilter != "" {
 		filterEndpoint = envFilter
 	}
+	inActivePray := parsed.HasPray && !parsed.HasGodspeed && !parsed.HasFin
 	stateDbg := BuildSystemOneStateWithOptions(agentLabel, repo, parsed, StateBuildOptions{
-		UseStage1Filter: parsed.HasPray && !opts.SkipS1,
-		EnqueueStage1:   parsed.HasPray && !opts.SkipS1,
+		UseStage1Filter: inActivePray && !opts.SkipS1,
+		EnqueueStage1:   inActivePray && !opts.SkipS1,
 		FilterEndpoint:  filterEndpoint,
 		FilterModel:     s1Model,
 	})
@@ -674,6 +675,13 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 	lookup := s1.LookupResult{Status: "no_context", History: []types.HistoryPoint{}}
 	if !parsed.HasPray {
 		lookup.Status = "idle"
+	} else if !inActivePray {
+		// Once deterministically in /godspeed or /fin, preserve the last S1 score/history
+		// without enqueueing new S1 scoring work.
+		lookup = s1.PeekLastImpulse(s1Key)
+		if lookup.Result != nil && lookup.Status == "updating" {
+			lookup.Status = "ready"
+		}
 	} else if !opts.SkipS1 && stateDbg.PendingFilterCount > 0 {
 		lookup = s1.PeekLastImpulse(s1Key)
 	} else if hasContext && !opts.SkipS1 {
@@ -697,6 +705,21 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		pPct := res.PPercent
 		pPercent = &pPct
 		ctaReady = pPct >= CTAReadyPct
+	}
+
+	// Separate orthogonal out-of-date detector: true when in active PRAY and the
+	// displayed S1 score is behind the latest transcript (queued, filtering, scoring, or offline).
+	isOutOfDate := false
+	if inActivePray && !opts.SkipS1 && hasContext {
+		if stateDbg.PendingFilterCount > 0 || lookup.Status == "updating" || lookup.Status == "scoring" {
+			isOutOfDate = true
+		} else if lookup.Status == "offline" {
+			if res == nil || res.EvaluatedAt == "" {
+				isOutOfDate = true
+			} else if evalTs, err := time.Parse(time.RFC3339, res.EvaluatedAt); err == nil && parsed.FileMtimeMs > evalTs.UnixMilli()+1500 {
+				isOutOfDate = true
+			}
+		}
 	}
 
 	humanPhrases := CountHumanPhrases(parsed.UserPrompts)
@@ -757,7 +780,10 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		ImpliedObjective: ExtractImpliedObjective(objRaw, 44),
 		PPercent:         pPercent,
 		InPray:           parsed.HasPray,
+		InGodspeed:       parsed.HasGodspeed,
 		CTAReady:         ctaReady,
+		IsOutOfDate:      isOutOfDate,
+		IsCompleted:      parsed.HasFin,
 		LastUserPromptMs: parsed.LastUserPromptMs,
 		Impulse:          res,
 		S1Status:         lookup.Status,
@@ -881,29 +907,59 @@ func matchProcsToTranscripts(
 	return matchedPaths
 }
 
-func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
+// DiscoverySnapshot holds the result of a slow OS/filesystem discovery pass
+// (ps aux, lsof, transcript directory walk, PID-to-transcript matching, and S1 process check).
+type DiscoverySnapshot struct {
+	LiveProcs    []types.ProcessInfo
+	MatchedPaths []string
+	S1Proc       *types.ProcessInfo
+	CapturedAt   time.Time
+}
+
+// DiscoverSnapshot executes the slow OS/filesystem discovery pass.
+func DiscoverSnapshot(s1Endpoint string) DiscoverySnapshot {
 	liveProcs := FindAgents()
 	transcripts := DiscoverAllTranscripts()
 	matchedPaths := matchProcsToTranscripts(liveProcs, transcripts, ResolveTranscriptByConversation)
+	s1Proc := s1.FindS1Process(s1Endpoint, nil)
+	return DiscoverySnapshot{
+		LiveProcs:    liveProcs,
+		MatchedPaths: matchedPaths,
+		S1Proc:       s1Proc,
+		CapturedAt:   time.Now(),
+	}
+}
 
-	agents := make([]types.AgentCard, 0, len(liveProcs))
-	for i := range liveProcs {
-		proc := liveProcs[i]
+// ScoreFromSnapshot executes the fast deterministic path: re-stats/re-parses only the
+// already-matched transcript files (using mtime+size cache) and reads cached S1 status.
+func ScoreFromSnapshot(snap DiscoverySnapshot, opts ScoreOptions) DiscoveryResult {
+	agents := make([]types.AgentCard, 0, len(snap.LiveProcs))
+	for i := range snap.LiveProcs {
+		proc := snap.LiveProcs[i]
+		fp := ""
+		if i < len(snap.MatchedPaths) {
+			fp = snap.MatchedPaths[i]
+		}
+		if fp == "" && proc.ActiveConversationID != "" {
+			fp = ResolveTranscriptByConversation(proc.ActiveConversationID)
+		}
 		pOpts := opts
 		pOpts.Proc = &proc
 		pOpts.Kind = proc.Kind
-		agents = append(agents, ScoreTranscriptFile(matchedPaths[i], pOpts))
+		agents = append(agents, ScoreTranscriptFile(fp, pOpts))
 	}
-
-	s1Proc := s1.FindS1Process(opts.S1Endpoint, nil)
 
 	return DiscoveryResult{
 		Agents:    agents,
-		LiveCount: len(liveProcs),
-		S1Proc:    s1Proc,
+		LiveCount: len(snap.LiveProcs),
+		S1Proc:    snap.S1Proc,
 		S1Server:  s1.GetQueueServerStatus(),
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+func DiscoverAgents(opts ScoreOptions) DiscoveryResult {
+	return ScoreFromSnapshot(DiscoverSnapshot(opts.S1Endpoint), opts)
 }
 
 // FindTranscriptForPID resolves the live ProcessInfo and matched agy transcript path for a PID.

@@ -58,6 +58,8 @@ type ParsedTranscript struct {
 	LastStepType          string
 	LastUserPromptMs      int64
 	HasPray               bool
+	HasGodspeed           bool
+	HasFin                bool
 }
 
 var (
@@ -79,8 +81,26 @@ var (
 	boxDrawingRe  = regexp.MustCompile(`[┌┐└┘│─]{4,}`)
 	logLineRe     = regexp.MustCompile(`^\s*(?:at \S+|Traceback\b|FAIL\b|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|\[(?:INFO|WARN|ERROR|DEBUG)\]|goroutine \d+)`)
 	aiSlopHeadRe  = regexp.MustCompile(`(?i)^(?:certainly!|sure!|here(?:'s| is) a (?:comprehensive|detailed|complete)\b)`)
-	prayCmdRe     = regexp.MustCompile(`(?i)(?:^|\s)/(?:illuminate[:\-])?pray\b`)
+	prayCmdRe            = regexp.MustCompile(`(?i)(?:^|\s)/(?:illuminate[:\-])?pray\b`)
+	godspeedCmdLineRe    = regexp.MustCompile(`(?i)^\s*/(?:illuminate[:\-])?godspeed\b`)
+	finCmdLineRe         = regexp.MustCompile(`(?i)^\s*/(?:illuminate[:\-])?fin\b`)
+	invokedSkillPrayRe   = regexp.MustCompile(`(?i)explicitly invoked the \(pray\) skill`)
+	invokedSkillGodspRe  = regexp.MustCompile(`(?i)explicitly invoked the \(godspeed\) skill`)
+	invokedSkillFinRe    = regexp.MustCompile(`(?i)explicitly invoked the \(fin\) skill`)
 )
+
+func hasLineMatch(text string, re *regexp.Regexp) bool {
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, ">") {
+			continue
+		}
+		if re.MatchString(trimmed) {
+			return true
+		}
+	}
+	return false
+}
 
 func CleanUserPrompt(text string) string {
 	if text == "" {
@@ -572,10 +592,19 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 		stepType := strField(step, "type")
 		if stepType == "USER_INPUT" {
 			flushTurn()
-			if c := CleanUserPrompt(strField(step, "content")); c != "" {
+			rawContent := strField(step, "content")
+			if c := CleanUserPrompt(rawContent); c != "" {
 				out.UserPrompts = append(out.UserPrompts, c)
-				if prayCmdRe.MatchString(c) {
+				switch {
+				case invokedSkillFinRe.MatchString(rawContent) || hasLineMatch(c, finCmdLineRe):
+					out.HasFin = true
+				case invokedSkillGodspRe.MatchString(rawContent) || hasLineMatch(c, godspeedCmdLineRe):
+					out.HasGodspeed = true
+					out.HasFin = false
+				case invokedSkillPrayRe.MatchString(rawContent) || prayCmdRe.MatchString(c):
 					out.HasPray = true
+					out.HasGodspeed = false
+					out.HasFin = false
 				}
 				curTurnUser = c
 				if ts := strField(step, "created_at"); ts != "" {
@@ -631,8 +660,17 @@ func ParseTranscriptCached(filePath string) *ParsedTranscript {
 							filesWrittenOrder = append(filesWrittenOrder, base)
 						}
 					} else if name == "read_file" {
-						if strings.HasSuffix(filepath.ToSlash(p), "/skills/pray/SKILL.md") {
+						slashP := filepath.ToSlash(p)
+						switch {
+						case strings.HasSuffix(slashP, "/skills/fin/SKILL.md"):
+							out.HasFin = true
+						case strings.HasSuffix(slashP, "/skills/godspeed/SKILL.md"):
+							out.HasGodspeed = true
+							out.HasFin = false
+						case strings.HasSuffix(slashP, "/skills/pray/SKILL.md"):
 							out.HasPray = true
+							out.HasGodspeed = false
+							out.HasFin = false
 						}
 						if !seenRead[base] {
 							seenRead[base] = true

@@ -1,6 +1,6 @@
 (() => {
   const HUD = window.HUD;
-  const { els, state, esc, agentPhase, agentDisplayName, agentSidebarPath, showToast } = HUD;
+  const { els, state, esc, agentPhase, isAgentOutOfDate, agentDisplayName, agentSidebarPath, showToast } = HUD;
 
   let lastSidebarSig = '';
   let bound = false;
@@ -84,7 +84,7 @@
     const sig = JSON.stringify({
       theme: state.theme,
       selectedId: state.selectedId,
-      agents: agents.map((a) => [a.id, a.conversationId || '', agentSidebarPath(a), agentPhase(a), a.pPercent]),
+      agents: agents.map((a) => [a.id, a.conversationId || '', agentSidebarPath(a), agentPhase(a), a.pPercent, isAgentOutOfDate(a)]),
     });
     if (!force && sig === lastSidebarSig) return;
     lastSidebarSig = sig;
@@ -97,14 +97,16 @@
     els.agentList.innerHTML = agents
       .map((a) => {
         const phase = agentPhase(a);
+        const outOfDate = phase === 'pray' && isAgentOutOfDate(a);
         const isSel = state.selectedId === a.id;
-        const styleAttr = phase === 'pray' ? `style="${HUD.prayStyle(a.pPercent, state.theme)}"` : '';
+        const styleAttr = phase === 'pray' && !outOfDate ? `style="${HUD.prayStyle(a.pPercent, state.theme)}"` : '';
         const path = agentSidebarPath(a);
         const label = HUD.stateLabel(phase);
         const stateHtml = label ? `<div class="hud-side-state">${label}</div>` : '';
+        const staleHint = outOfDate ? ' · S1 score out of date (pending)' : '';
 
         return `
-          <div class="hud-side-tile st-${phase} ${isSel ? 'is-selected' : ''}" data-tile="${esc(a.id)}" ${styleAttr} title="${esc(path)} · Click: Trace · Double-click: Telemetry · Right-click: Focus terminal">
+          <div class="hud-side-tile st-${phase} ${outOfDate ? 'is-out-of-date' : ''} ${isSel ? 'is-selected' : ''}" data-tile="${esc(a.id)}" ${styleAttr} title="${esc(path)}${staleHint} · Click: Trace · Double-click: Telemetry · Right-click: Focus terminal">
             ${HUD.renderSidebarVU(a, phase)}
             <div class="hud-side-meta">
               <div class="hud-side-name"><span dir="ltr">${esc(path)}</span></div>

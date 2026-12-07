@@ -231,3 +231,55 @@ func TestParseTranscriptDropsToolNarrationAndRetainsAllExchanges(t *testing.T) {
 		t.Fatalf("expected intermediate tool narration dropped, got:\n%s", state)
 	}
 }
+
+func TestDeterministicPhaseDetection(t *testing.T) {
+	dir := t.TempDir()
+
+	writeAndParse := func(name, lines string) *ParsedTranscript {
+		t.Helper()
+		fp := filepath.Join(dir, name+".jsonl")
+		if err := os.WriteFile(fp, []byte(lines), 0o644); err != nil {
+			t.Fatalf("write transcript: %v", err)
+		}
+		p := ParseTranscriptCached(fp)
+		if p == nil {
+			t.Fatalf("expected parsed transcript, got nil")
+		}
+		return p
+	}
+
+	// 1. /pray sets HasPray only.
+	p1 := writeAndParse("p1", `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray build fast refresh</USER_REQUEST>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","content":"Ready for /godspeed"}
+`)
+	if !p1.HasPray || p1.HasGodspeed || p1.HasFin {
+		t.Fatalf("expected pray only (assistant mention of /godspeed must not trigger), got pray=%v godspeed=%v fin=%v", p1.HasPray, p1.HasGodspeed, p1.HasFin)
+	}
+
+	// 2. User invoking /godspeed sets HasGodspeed deterministically without AI.
+	p2 := writeAndParse("p2", `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray build fast refresh</USER_REQUEST>"}
+{"step_index":1,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/godspeed</USER_REQUEST>"}
+`)
+	if !p2.HasPray || !p2.HasGodspeed || p2.HasFin {
+		t.Fatalf("expected pray+godspeed, got pray=%v godspeed=%v fin=%v", p2.HasPray, p2.HasGodspeed, p2.HasFin)
+	}
+
+	// 3. Reading /skills/fin/SKILL.md or invoking /fin sets HasFin.
+	p3 := writeAndParse("p3", `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray build fast refresh</USER_REQUEST>"}
+{"step_index":1,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/godspeed</USER_REQUEST>"}
+{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","content":"","tool_calls":[{"name":"read_file","args":{"Path":"/Users/yoshih/yo-illuminate/.agents/skills/fin/SKILL.md"}}]}
+`)
+	if !p3.HasFin {
+		t.Fatalf("expected HasFin=true after reading fin skill")
+	}
+
+	// 4. Invoking /pray again resets godspeed and fin cleanly back to pray.
+	p4 := writeAndParse("p4", `{"step_index":0,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray task 1</USER_REQUEST>"}
+{"step_index":1,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/godspeed</USER_REQUEST>"}
+{"step_index":2,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/fin</USER_REQUEST>"}
+{"step_index":3,"type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>/pray task 2</USER_REQUEST>"}
+`)
+	if !p4.HasPray || p4.HasGodspeed || p4.HasFin {
+		t.Fatalf("expected later /pray to reset godspeed & fin, got pray=%v godspeed=%v fin=%v", p4.HasPray, p4.HasGodspeed, p4.HasFin)
+	}
+}
