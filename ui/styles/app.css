@@ -1630,6 +1630,121 @@ body {
   text-overflow: ellipsis;
 }
 
+.hud-ws-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border: 1px solid var(--h-border);
+  background: var(--h-sub);
+  color: var(--h-ink);
+}
+.hud-ws-badge.is-isolated {
+  border-color: #2563eb;
+  color: #60a5fa;
+  background: rgba(37, 99, 235, 0.12);
+}
+.hud[data-hud-theme="light"] .hud-ws-badge.is-isolated {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.hud-ws-badge.is-shipped {
+  border-color: #16a34a;
+  color: #4ade80;
+  background: rgba(22, 163, 74, 0.12);
+}
+.hud[data-hud-theme="light"] .hud-ws-badge.is-shipped {
+  color: #15803d;
+  background: #f0fdf4;
+}
+.hud-ws-badge.is-discarded {
+  color: var(--h-muted);
+}
+.hud-ws-badge.is-conflict {
+  border-color: #dc2626;
+  color: #f87171;
+  background: rgba(220, 38, 38, 0.12);
+}
+
+.hud-ws-bar {
+  padding: 10px 12px;
+  border: 1px solid var(--h-border);
+  background: var(--h-sub);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hud-ws-bar.is-isolated {
+  border-color: #2563eb;
+}
+.hud-ws-bar.is-shipped {
+  border-color: #16a34a;
+}
+.hud-ws-bar.is-conflict {
+  border-color: #dc2626;
+}
+.hud-ws-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hud-ws-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hud-ws-bar-meta {
+  font-size: 11.5px;
+  color: var(--h-muted);
+}
+.hud-ws-bar-meta strong {
+  color: var(--h-ink);
+}
+.hud-ws-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hud-ws-btn {
+  padding: 5px 11px;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--h-border);
+  background: var(--h-bg);
+  color: var(--h-ink);
+  cursor: pointer;
+}
+.hud-ws-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.hud-ws-btn-ship {
+  border-color: #16a34a;
+  background: #16a34a;
+  color: #ffffff;
+}
+.hud-ws-btn-ship:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.hud-ws-btn-discard:hover:not(:disabled) {
+  border-color: #dc2626;
+  color: #f87171;
+}
+.hud-ws-err {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  color: #f87171;
+  white-space: pre-wrap;
+}
+
 .hud-human-box {
   padding: 10px 12px;
   border: 1px solid #7c3aed;

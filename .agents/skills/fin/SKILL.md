@@ -12,14 +12,17 @@ Wrap up the current turn cleanly and hand control back to Illuminate.
 
 ## Rules
 1. **Finish the active turn only.** Do not start new features, refactors, or speculative follow-up work.
-2. **Record completion as your final tool call:** Run:
-   ```bash
-   illuminate complete \
-     --title "<short title>" \
-     --summary "<what changed>" \
-     --conversation "<conversation-id>" \
-     --verify "<check>"
-   ```
+2. **Commit isolated work (if using a Workspace) & record completion as your final tool call:**
+   - If this session ran inside an isolated Illuminate Workspace (`<repo>/.illuminate/worktrees/<id>`), stage and commit your verified changes inside that worktree first (do **not** merge into `main` yourself — the user clicks **Ship** or **Discard** in the HUD).
+   - Run:
+     ```bash
+     illuminate complete \
+       --title "<short title>" \
+       --summary "<what changed>" \
+       --conversation "<conversation-id>" \
+       --cwd "<worktreePath-or-repo>" \
+       --verify "<check>"
+     ```
    Passing `--conversation "<conversation-id>"` arms the bundled `illuminate-fin` lifecycle hook:
    - **`PreToolUse` stop guard:** blocks any further tool calls in this turn so the agent cannot keep looping after completion.
    - **`Stop` callback hook:** fires automatically as soon as your turn ends, updating `~/.illuminate/godspeed-runs.json` and calling `POST http://127.0.0.1:17171/api/agent/fin` so the Illuminate HUD flips to **COMPLETE**.

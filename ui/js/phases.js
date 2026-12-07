@@ -572,12 +572,14 @@
       `;
     }
 
+    const ws = findWorkspaceForAgent(agent, null);
     return `
       <div class="hud-phase-view">
         <div class="hud-phase-bar">
           <div class="hud-phase-bar-left">
             <span class="hud-phase-badge badge-pray">◌ PRAY</span>
             ${pctBadge}
+            ${renderWorkspaceBadgeHtml(ws)}
             <span class="hud-phase-meta">${prayTurns.length} turn${prayTurns.length === 1 ? '' : 's'}</span>
           </div>
           ${specTurn.timestamp ? `<span class="hud-phase-meta">Locked ${esc(formatTimestamp(specTurn.timestamp))}</span>` : ''}
@@ -832,12 +834,14 @@
             })
             .join('');
 
+    const ws = findWorkspaceForAgent(agent, null);
     return `
       <div class="hud-phase-view">
         <div class="hud-phase-bar">
           <div class="hud-phase-bar-left">
             <span class="hud-phase-badge badge-godspeed">⚡ GODSPEED</span>
             <span class="hud-phase-chip">${esc(ledger.duration)}</span>
+            ${renderWorkspaceBadgeHtml(ws)}
             <span class="hud-phase-meta">${ledger.files.length} file${ledger.files.length === 1 ? '' : 's'} · ${ledger.commands.length} cmd${ledger.commands.length === 1 ? '' : 's'} · ${errLabel}</span>
           </div>
         </div>
@@ -901,8 +905,97 @@
     return { hasStructured, whatChanged, verifiedLocally, humanChecks, assumptions };
   }
 
+  function findWorkspaceForAgent(agent, task) {
+    if (!agent) return null;
+    const all = Array.isArray(state.latestPayload?.workspaces) ? state.latestPayload.workspaces : [];
+    const candidate = agent.workspace || task?.workspace || null;
+    if (candidate?.id) {
+      const latest = all.find((w) => w.id === candidate.id);
+      return latest || candidate;
+    }
+    const cid = String(agent.conversationId || task?.agent?.conversationId || '').trim();
+    if (cid) {
+      const match = all.find((w) => w.conversationId === cid);
+      if (match) return match;
+    }
+    return null;
+  }
+
+  function renderWorkspaceBadgeHtml(ws) {
+    if (!ws) return '';
+    const status = String(ws.status || 'isolated');
+    const title = `${ws.repo || ''} · ${ws.worktreePath || ws.branch || ws.id}`;
+    if (status === 'shipped') {
+      return `<span class="hud-ws-badge is-shipped" title="${esc(title)}">✓ SHIPPED</span>`;
+    }
+    if (status === 'discarded') {
+      return `<span class="hud-ws-badge is-discarded" title="${esc(title)}">✕ DISCARDED</span>`;
+    }
+    if (status === 'conflict') {
+      return `<span class="hud-ws-badge is-conflict" title="${esc(ws.lastError || title)}">⚠ CONFLICT</span>`;
+    }
+    return `<span class="hud-ws-badge is-isolated" title="${esc(title)}">⑂ ISOLATED</span>`;
+  }
+
+  function renderWorkspaceActionBarHtml(ws, defaultTitle) {
+    if (!ws) return '';
+    const status = String(ws.status || 'isolated');
+    const base = ws.baseBranch || 'main';
+    const diffText =
+      ws.filesChanged || ws.insertions || ws.deletions
+        ? `${ws.filesChanged || 0} file${ws.filesChanged === 1 ? '' : 's'} · +${ws.insertions || 0} / -${ws.deletions || 0}`
+        : ws.hasChanges
+          ? 'uncommitted changes'
+          : 'no changes';
+
+    if (status === 'shipped') {
+      return `
+        <div class="hud-ws-bar is-shipped">
+          <div class="hud-ws-bar-info">
+            <span class="hud-ws-badge is-shipped">✓ SHIPPED</span>
+            <span class="hud-ws-bar-meta">Squash-merged into <strong>${esc(base)}</strong>${ws.shippedCommit ? ` · <code>${esc(ws.shippedCommit)}</code>` : ''}</span>
+          </div>
+        </div>
+      `;
+    }
+    if (status === 'discarded') {
+      return `
+        <div class="hud-ws-bar is-discarded">
+          <div class="hud-ws-bar-info">
+            <span class="hud-ws-badge is-discarded">✕ DISCARDED</span>
+            <span class="hud-ws-bar-meta">Isolated workspace removed; <strong>${esc(base)}</strong> untouched.</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const errHtml = ws.lastError ? `<div class="hud-ws-err">${esc(ws.lastError)}</div>` : '';
+    return `
+      <div class="hud-ws-bar ${status === 'conflict' ? 'is-conflict' : 'is-isolated'}">
+        <div class="hud-ws-bar-top">
+          <div class="hud-ws-bar-info">
+            ${renderWorkspaceBadgeHtml(ws)}
+            <span class="hud-ws-bar-meta">
+              Ready to squash-merge into <strong>${esc(base)}</strong> · ${esc(diffText)}
+            </span>
+          </div>
+          <div class="hud-ws-actions">
+            <button type="button" class="hud-ws-btn hud-ws-btn-ship" data-ws-ship="${esc(ws.id)}" data-ws-msg="${esc(defaultTitle || '')}">
+              ↑ Ship
+            </button>
+            <button type="button" class="hud-ws-btn hud-ws-btn-discard" data-ws-discard="${esc(ws.id)}">
+              ✕ Discard
+            </button>
+          </div>
+        </div>
+        ${errHtml}
+      </div>
+    `;
+  }
+
   function renderFinHtml(agent) {
     const task = findCompletedTaskForAgent(agent);
+    const ws = findWorkspaceForAgent(agent, task);
     const run = findGodspeedRunForAgent(agent);
     const tr = state.trace.agentId === agent.id ? state.trace.data : null;
     const turns = Array.isArray(tr?.turns) ? tr.turns : [];
@@ -1081,6 +1174,7 @@
           ${summary ? `<p class="hud-fin-subtitle">${esc(summary)}</p>` : ''}
         </div>
 
+        ${renderWorkspaceActionBarHtml(ws, title)}
         ${gitHtml}
         ${twoColHtml}
         ${humanHtml}

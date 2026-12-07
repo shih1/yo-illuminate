@@ -15,12 +15,22 @@ import (
 	"yo-illuminate/backend/internal/s1"
 	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
+	"yo-illuminate/backend/internal/workspace"
 )
 
-type Server struct{}
+type Server struct {
+	workspaces *workspace.Manager
+}
 
 func NewServer() *Server {
-	return &Server{}
+	return &Server{workspaces: workspace.DefaultManager()}
+}
+
+func (s *Server) wsMgr() *workspace.Manager {
+	if s != nil && s.workspaces != nil {
+		return s.workspaces
+	}
+	return workspace.DefaultManager()
 }
 
 func mergeS1Status(probeStatus types.S1ServerBadgeStatus, s1Proc *types.ProcessInfo) types.S1ServerBadgeStatus {
@@ -57,6 +67,37 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 	})
 
 	godspeedRuns := ListGodspeedRuns()
+
+	workspaces, _ := s.wsMgr().List()
+	if workspaces == nil {
+		workspaces = []types.Workspace{}
+	}
+	wsByID := make(map[string]types.Workspace, len(workspaces))
+	wsByConv := make(map[string]types.Workspace, len(workspaces))
+	for _, ws := range workspaces {
+		wsByID[ws.ID] = ws
+		if ws.ConversationID != "" {
+			if _, exists := wsByConv[ws.ConversationID]; !exists {
+				wsByConv[ws.ConversationID] = ws
+			}
+		}
+	}
+
+	// Hydrate completed tasks with the latest workspace status (e.g. isolated -> shipped/discarded).
+	for i := range completedTasks {
+		t := &completedTasks[i]
+		if t.Workspace != nil {
+			if latest, ok := wsByID[t.Workspace.ID]; ok {
+				copyWS := latest
+				t.Workspace = &copyWS
+			}
+		} else if cid := strings.TrimSpace(t.Agent.ConversationID); cid != "" {
+			if latest, ok := wsByConv[cid]; ok {
+				copyWS := latest
+				t.Workspace = &copyWS
+			}
+		}
+	}
 
 	// Reconcile live agents with completed tasks / fin runs:
 	// if a conversation was completed at or after its latest user prompt, mark it COMPLETE (not READY).
@@ -122,6 +163,10 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 			}
 			ag.ResultURL = resURL
 		}
+		if ws, ok := wsByConv[ag.ConversationID]; ok {
+			copyWS := ws
+			ag.Workspace = &copyWS
+		}
 	}
 
 	return types.HudStatePayload{
@@ -130,6 +175,7 @@ func (s *Server) GetCurrentPayload() types.HudStatePayload {
 		CompletedTasks: completedTasks,
 		Conversations:  conversations,
 		GodspeedRuns:   godspeedRuns,
+		Workspaces:     workspaces,
 		LiveCount:      disc.LiveCount,
 		S1Server:       mergeS1Status(disc.S1Server, disc.S1Proc),
 		UpdatedAt:      disc.UpdatedAt,
@@ -392,6 +438,72 @@ func (s *Server) Handler() http.Handler {
 		}
 		run := MarkConversationFin(req.ConversationID, req.CWD, req.Reason)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": run})
+	})
+
+	// Managed git worktree workspaces (higher-order zero-git isolation).
+	mux.HandleFunc("/api/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET required"})
+			return
+		}
+		list, err := s.wsMgr().List()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if list == nil {
+			list = []types.Workspace{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspaces": list})
+	})
+
+	mux.HandleFunc("/api/workspace/ship", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ID      string `json:"id"`
+			Message string `json:"message"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.ID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id is required"})
+			return
+		}
+		ws, err := s.wsMgr().Ship(req.ID, req.Message)
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
+	})
+
+	mux.HandleFunc("/api/workspace/discard", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.ID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id is required"})
+			return
+		}
+		ws, err := s.wsMgr().Discard(req.ID)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
 	})
 
 	// Open a PR / commit URL in the default browser (used by View Results in WKWebView).

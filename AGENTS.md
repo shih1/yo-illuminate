@@ -18,7 +18,7 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
 | Subsystem / Path | Role |
 | :--- | :--- |
 | **1. UI** — `mac/main.swift`, `ui/` | Native macOS `WKWebView` launcher (79 KB binary, zero deps) + vanilla HTML/JS/CSS served directly by Go on `:17171` |
-| **2. Daemon & API** — `backend/{cmd,internal/{daemon,agents,tasks,types}}` | Single Go binary (`illuminate`) serving `:17171` HTTP API + `ui/` static files, CLI, `ps`/`lsof` discovery, transcript parsing, scorer, and completed task log |
+| **2. Daemon & API** — `backend/{cmd,internal/{daemon,agents,tasks,workspace,types}}` | Single Go binary (`illuminate`) serving `:17171` HTTP API + `ui/` static files, CLI, `ps`/`lsof` discovery, transcript parsing, scorer, isolated git worktree workspaces, and completed task log |
 | **3. System 1** — `backend/internal/s1/` | 2-stage Clef-Flash readiness engine (`POST http://127.0.0.1:8080/v1/systemone` load-bearing turn filter + plain-English readiness probe), SHA-1 cache/queue, and `llama serve` detection |
 | `scripts/bloat.sh`, `scripts/eval_s1.py` | Live per-subsystem LOC & % share bloat monitor + local S1 prompt/filter evaluation suite |
 | `README.md`, `AGENTS.md`, `yo_commandments.MD` | Architecture flow diagram, operating contract, ADRs, commandments |
@@ -178,6 +178,13 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - Upgrade S1 scoring (`backend/internal/s1/{client,probes,queue}.go`, `backend/internal/agents/scorer.go`) to a 2-stage pipeline: (1) split human/agent context filtering + Clef-Flash load-bearing turn filter, then (2) plain-English autonomous-readiness `noul` probe, backed by `scripts/eval_s1.py` and `POST /api/s1/refresh`.
   - Add on-demand isolated System-2 `Why?` diagnosis (`backend/internal/daemon/s2_why.go`, `GET/POST /api/s2/why`) to explain concrete readiness gaps in the Telemetry tab without polling overhead.
 - **Why:** Keeps S1 context focused on load-bearing turns (preventing noisy tool logs from diluting readiness probability) while giving operators a concrete gap diagnosis on demand.
+
+### ADR-026: Higher-Order Zero-Git Worktree Isolation (`backend/internal/workspace/`, `/pray` → `/godspeed` → `/fin` → Ship/Discard)
+- **Decision:**
+  - Introduce a higher-order **Workspace** abstraction (`backend/internal/workspace/workspace.go`) backed by `~/.illuminate/workspaces.json` that provisions per-task git worktrees inside the target repo at `<repoRoot>/.illuminate/worktrees/<id>` (automatically added to `.git/info/exclude` so `git status` stays clean without touching `.gitignore`).
+  - Expose 4 intent-level primitives via CLI (`illuminate workspace create|list|status|ship|discard`) and daemon API (`GET /api/workspaces`, `POST /api/workspace/ship`, `POST /api/workspace/discard`).
+  - Extend `/pray` to idempotently provision the isolated workspace, `/godspeed` to execute exclusively inside it, `/fin` to commit inside it and link metadata on `CompletedTask`, and the HUD (`ui/js/phases.js`, `ui/js/stage.js`) to render an `Isolated` pill during Pray/Godspeed plus one-click **Ship** (squash-merge into base branch + cleanup) and **Discard** buttons in Fin.
+- **Why:** Abstracts away raw git branching, worktree management, merging, and cleanup behind the `/pray` → `/godspeed` → `/fin` workflow while keeping the main checkout completely untouched until the user explicitly ships.
 
 ---
 

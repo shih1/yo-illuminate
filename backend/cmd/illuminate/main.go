@@ -19,6 +19,7 @@ import (
 	"yo-illuminate/backend/internal/daemon"
 	"yo-illuminate/backend/internal/tasks"
 	"yo-illuminate/backend/internal/types"
+	"yo-illuminate/backend/internal/workspace"
 )
 
 type stringSliceFlag []string
@@ -46,6 +47,7 @@ COMMANDS:
   procs       List detected live agy PIDs and CWDs
   complete    Record a completed task for an agent conversation (writes directly to disk)
   completed   List completed tasks [--conversation <id>]
+  workspace   Manage isolated task worktrees (create | list | status | ship | discard)
   hook        Handle Antigravity lifecycle hook JSON on stdin (PreToolUse / Stop)
   help        Show this help message
 
@@ -182,6 +184,9 @@ func main() {
 		}
 		printJSON(rec)
 
+	case "workspace":
+		handleWorkspaceCLI(args[1:])
+
 	case "hook":
 		if err := daemon.HandleHook(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "illuminate hook error: %v\n", err)
@@ -214,6 +219,94 @@ func main() {
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
 		printMainHelp()
+		os.Exit(1)
+	}
+}
+
+func handleWorkspaceCLI(args []string) {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Print(`USAGE:
+  illuminate workspace create  [--cwd <repo>] [--conversation <id>] [--slug <name>]
+  illuminate workspace list
+  illuminate workspace status  <workspace-id>
+  illuminate workspace ship    <workspace-id> [--message <commit-msg>]
+  illuminate workspace discard <workspace-id>
+`)
+		return
+	}
+
+	mgr := workspace.DefaultManager()
+	sub := args[0]
+	switch sub {
+	case "create", "ensure":
+		fs := flag.NewFlagSet("workspace create", flag.ExitOnError)
+		cwd := fs.String("cwd", "", "Target git repository directory (defaults to current directory)")
+		convID := fs.String("conversation", "", "Originating conversation ID (idempotent reuse)")
+		slug := fs.String("slug", "", "Short task slug for branch/worktree naming")
+		_ = fs.Parse(args[1:])
+		ws, err := mgr.Ensure(workspace.EnsureInput{
+			RepoCWD:        *cwd,
+			ConversationID: *convID,
+			Slug:           *slug,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace create error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	case "list", "ls":
+		list, err := mgr.List()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace list error: %v\n", err)
+			os.Exit(1)
+		}
+		if list == nil {
+			list = []types.Workspace{}
+		}
+		printJSON(list)
+
+	case "status":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "illuminate workspace status requires <workspace-id>")
+			os.Exit(1)
+		}
+		ws, err := mgr.Get(args[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace status error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	case "ship":
+		fs := flag.NewFlagSet("workspace ship", flag.ExitOnError)
+		msg := fs.String("message", "", "Squash-merge commit message")
+		_ = fs.Parse(args[1:])
+		id := ""
+		if fs.NArg() > 0 {
+			id = fs.Arg(0)
+		}
+		ws, err := mgr.Ship(id, *msg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace ship error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	case "discard":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "illuminate workspace discard requires <workspace-id>")
+			os.Exit(1)
+		}
+		ws, err := mgr.Discard(args[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace discard error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	default:
+		fmt.Fprintf(os.Stderr, "unknown workspace subcommand %q\n", sub)
 		os.Exit(1)
 	}
 }

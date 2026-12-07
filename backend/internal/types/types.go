@@ -57,6 +57,7 @@ type AgentCard struct {
 	CompletedAt      string         `json:"completedAt,omitempty"`
 	CompletedTaskID  string         `json:"completedTaskId,omitempty"`
 	ResultURL        string         `json:"resultUrl,omitempty"`
+	Workspace        *Workspace     `json:"workspace,omitempty"`
 	LastUserPromptMs int64          `json:"lastUserPromptMs,omitempty"`
 	Impulse          *ImpulseResult `json:"impulse"`
 	S1Status         string         `json:"s1Status"`
@@ -141,6 +142,28 @@ type CompletedTask struct {
 	Agent        CompletedTaskAgent `json:"agent"`
 	Plan         CompletedTaskPlan  `json:"plan"`
 	Git          CompletedTaskGit   `json:"git"`
+	Workspace    *Workspace         `json:"workspace,omitempty"`
+}
+
+// Workspace represents a managed per-task git worktree abstracting away raw git operations.
+type Workspace struct {
+	ID             string `json:"id"`
+	Repo           string `json:"repo"`
+	RepoRoot       string `json:"repoRoot"`
+	WorktreePath   string `json:"worktreePath"`
+	Branch         string `json:"branch"`
+	BaseBranch     string `json:"baseBranch"`
+	ConversationID string `json:"conversationId,omitempty"`
+	Slug           string `json:"slug,omitempty"`
+	Status         string `json:"status"` // "isolated" | "shipped" | "discarded" | "conflict"
+	FilesChanged   int    `json:"filesChanged,omitempty"`
+	Insertions     int    `json:"insertions,omitempty"`
+	Deletions      int    `json:"deletions,omitempty"`
+	HasChanges     bool   `json:"hasChanges,omitempty"`
+	ShippedCommit  string `json:"shippedCommit,omitempty"`
+	LastError      string `json:"lastError,omitempty"`
+	CreatedAt      string `json:"createdAt"`
+	UpdatedAt      string `json:"updatedAt"`
 }
 
 // CompletedTaskPlanResponse is returned by GET /api/tasks/plan?id=<taskId>.
@@ -295,6 +318,7 @@ type HudStatePayload struct {
 	CompletedTasks []CompletedTask     `json:"completedTasks"`
 	Conversations  []ConversationGroup `json:"conversations"`
 	GodspeedRuns   []GodspeedRun       `json:"godspeedRuns"`
+	Workspaces     []Workspace         `json:"workspaces"`
 	LiveCount      int                 `json:"liveCount"`
 	S1Server       S1ServerBadgeStatus `json:"s1Server"`
 	UpdatedAt      string              `json:"updatedAt"`

@@ -18,6 +18,7 @@ import (
 
 	"yo-illuminate/backend/internal/s1"
 	"yo-illuminate/backend/internal/types"
+	"yo-illuminate/backend/internal/workspace"
 )
 
 var (
@@ -39,8 +40,9 @@ type RecordInput struct {
 	ConversationID string   `json:"conversationId,omitempty"`
 	TranscriptPath string   `json:"transcriptPath,omitempty"`
 	AgentKind      string   `json:"agentKind,omitempty"`
-	Commit         string   `json:"commit,omitempty"`
-	Verification   []string `json:"verification,omitempty"`
+	Commit         string           `json:"commit,omitempty"`
+	Verification   []string         `json:"verification,omitempty"`
+	Workspace      *types.Workspace `json:"workspace,omitempty"`
 }
 
 func DefaultStorePath() string {
@@ -181,9 +183,21 @@ func RecordCompleted(storePath, brainDir string, in RecordInput) (types.Complete
 
 	gitMeta, gitRepo := captureGitMetadata(cwd, in.Commit)
 
+	ws := in.Workspace
+	if ws == nil {
+		if cid := strings.TrimSpace(in.ConversationID); cid != "" {
+			ws = workspace.DefaultManager().FindByConversation(cid)
+		}
+		if ws == nil && cwd != "" {
+			ws = workspace.DefaultManager().FindByPath(cwd)
+		}
+	}
+
 	repo := strings.TrimSpace(in.Repo)
 	if repo == "" {
-		if gitRepo != "" {
+		if ws != nil && ws.Repo != "" {
+			repo = ws.Repo
+		} else if gitRepo != "" {
 			repo = gitRepo
 		} else if cwd != "" {
 			repo = filepath.Base(cwd)
@@ -246,8 +260,9 @@ func RecordCompleted(storePath, brainDir string, in RecordInput) (types.Complete
 			ConversationID: convID,
 			TranscriptPath: transcriptPath,
 		},
-		Plan: parsePlanMetadata(planPath),
-		Git:  gitMeta,
+		Plan:      parsePlanMetadata(planPath),
+		Git:       gitMeta,
+		Workspace: ws,
 	}
 
 	line, err := json.Marshal(rec)

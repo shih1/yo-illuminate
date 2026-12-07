@@ -6,6 +6,7 @@ Minimal real-time agent confidence HUD and completed task log — Go daemon (`ht
 - **Live Agents (`AGENTS (PS)`):** Discovers strictly running `agy` CLI agent sessions via `ps aux` + `lsof` and tails their on-disk JSONL transcripts.
 - **Local System-1 Readiness (`godspeed`):** Probes local Clef-Flash (`POST http://127.0.0.1:8080/v1/systemone`) with a 2-stage load-bearing turn filter + readiness prompt once `/pray` is active, and plots confidence over turns.
 - **Phase Lifecycle, Telemetry & Trace:** Tracks `/pray` → `/godspeed` → `/fin` phases with local turn traces (`/api/trace`), S1 diagnostics (`/api/s1/debug`), System-2 readiness diagnosis (`/api/s2/why`), and terminal focus (`/api/agent/focus`).
+- **Zero-Git Worktree Isolation:** `/pray` provisions an isolated per-task worktree inside `<repo>/.illuminate/worktrees/<id>` (excluded via `.git/info/exclude`), `/godspeed` executes inside it leaving `main` clean, and the HUD `Fin` tab provides 1-click **Ship** (squash-merge + cleanup) or **Discard**.
 - **Completed Task Log:** Append-only log (`~/.illuminate/completed-tasks.jsonl`) recording `PLAN → SESSION → COMMIT → VERIFY` via `illuminate complete`.
 
 ---
@@ -34,10 +35,10 @@ Run `make bloat` (or `./scripts/bloat.sh`) anytime to track LOC per subsystem.
 
 | # | Subsystem | Paths | LOC | Share | What Lives Here |
 | :--- | :--- | :--- | ---: | ---: | :--- |
-| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 4,843 | 48.0% | Native macOS `WKWebView` launcher (~90 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
-| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [types/](backend/internal/types/) | 4,214 | 41.7% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, transcript/trace parser, scorer, S2 Why?, terminal focus, `/fin` hook callback, completed task log. |
-| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 1,037 | 10.3% | 2-stage Clef-Flash filter & readiness prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, Clef-Flash process detection. |
-| — | **Total (prod)** | *+ 1,365 LOC Go tests* | **10,094** | **100%** | — |
+| **1** | **UI (mac + web)** | [mac/main.swift](mac/main.swift), [ui/](ui/) | 5,100 | 45.9% | Native macOS `WKWebView` launcher (~90 KB binary) + vanilla HTML/JS/CSS (`ui/`). Zero npm dependencies. |
+| **2** | **Daemon & API** | [backend/cmd/](backend/cmd/), [daemon/](backend/internal/daemon/), [agents/](backend/internal/agents/), [tasks/](backend/internal/tasks/), [workspace/](backend/internal/workspace/), [types/](backend/internal/types/) | 5,035 | 45.4% | HTTP server (`:17171`), CLI, `ps`/`lsof` discovery, transcript/trace parser, scorer, isolated git worktree workspaces, S2 Why?, terminal focus, `/fin` hook callback, completed task log. |
+| **3** | **System 1** | [backend/internal/s1/](backend/internal/s1/) | 966 | 8.7% | 2-stage Clef-Flash filter & readiness prompt, `/v1/systemone` client (`:8080`), SHA-1 cache/queue, Clef-Flash process detection. |
+| — | **Total (prod)** | *+ 1,678 LOC Go tests* | **11,101** | **100%** | — |
 
 ---
 
@@ -68,4 +69,9 @@ make bloat
 # Log / list completed tasks
 ./backend/bin/illuminate complete --title "<title>" --summary "<summary>" --verify "<check>"
 ./backend/bin/illuminate completed
+
+# Manage isolated task workspaces (create / list / ship squash-merge / discard)
+./backend/bin/illuminate workspace create --conversation "<id>" --slug "<slug>"
+./backend/bin/illuminate workspace ship "<workspace-id>" --message "<commit-msg>"
+./backend/bin/illuminate workspace discard "<workspace-id>"
 ```

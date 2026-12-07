@@ -13,7 +13,7 @@ Lock in a crystal-clear **Pre-Flight Spec** *before* writing code so the user ca
 
 ## Hard Guardrails
 1. **Do NOT build or edit source files yet.**
-   - Allowed: read-only codebase inspection (`read_file`, search, `git status`/`git diff`/`git log`), asking clarifying questions, and writing a plan document/artifact.
+   - Allowed: read-only codebase inspection (`read_file`, search, `git status`/`git diff`/`git log`), provisioning an isolated task workspace via `illuminate workspace create`, asking clarifying questions, and writing a plan document/artifact.
    - Forbidden: editing or creating source files, running builds/migrations/commits, or "getting a head start" on implementation.
 2. **Stay concise and high-signal.** No filler prose. Every line should raise $P(\text{godspeed} \mid \text{context})$.
 3. **Ask only high-leverage questions.**
@@ -21,14 +21,19 @@ Lock in a crystal-clear **Pre-Flight Spec** *before* writing code so the user ca
    - Ask *only* about genuine product ambiguity, architectural forks, or irreversible choices (at most 3–5 crisp questions per round).
 
 ## Workflow
-1. **Inspect first:** Read the relevant files in the codebase so your plan cites real paths, symbols, and constraints rather than guesses.
-2. **Detect the task type** and cover its required checklist items:
-   - **Code / Implementation:** exact goal & finishing criteria, **Folder Scope** (the primary folder(s) where the bulk of the change should live — ask the user to confirm if ambiguous), non-goals, exact files to touch + what changes in each, ordered steps (starting with `yo-git branch create <branch> --scope "<folders>"` when creating a branch), and **Verification Split** (local automated checks vs. human-only checks).
+1. **Provision isolated workspace (when in a git repo):** Run:
+   ```bash
+   illuminate workspace create --conversation "<conversation-id>" --slug "<short-task-slug>"
+   ```
+   This idempotently creates an isolated worktree inside `<repo>/.illuminate/worktrees/<id>` (leaving the user's main checkout clean and abstracting away git branches/worktrees). Record the returned `worktreePath` as `Workspace` in the Pre-Flight Spec. Do **not** edit any files inside it during `/pray`.
+2. **Inspect first:** Read the relevant files in the codebase so your plan cites real paths, symbols, and constraints rather than guesses.
+3. **Detect the task type** and cover its required checklist items:
+   - **Code / Implementation:** exact goal & finishing criteria, **Workspace** (the isolated `worktreePath` returned above), **Folder Scope** (the primary folder(s) where the bulk of the change should live — ask the user to confirm if ambiguous), non-goals, exact files to touch + what changes in each, ordered steps, and **Verification Split** (local automated checks vs. human-only checks).
    - **UI / Design:** visual reference/inspiration, ASCII layout wireframe, key interactive states (empty/loading/error/ready), and how visual output will be verified.
    - **Data / Analysis Workflows:** input files/sources & schemas, transformation logic, output contracts, sanity/validation invariants, and cascade dependencies.
    - **Parallel / Swarm Work:** subsystem split, file-ownership boundaries, dependency order (stacked vs. parallel PRs), and agent-to-agent contract handoffs.
-3. **Resolve blockers:** If any blocking ambiguity remains, present your draft Pre-Flight Spec with a short **Open Questions** section and **stop** — wait for the user's answers before locking the plan.
-4. **Lock & signal readiness:** Once all blocking questions are answered, output the finalized **Pre-Flight Spec** using the template below and stop so the user can invoke `/godspeed`.
+4. **Resolve blockers:** If any blocking ambiguity remains, present your draft Pre-Flight Spec with a short **Open Questions** section and **stop** — wait for the user's answers before locking the plan.
+5. **Lock & signal readiness:** Once all blocking questions are answered, output the finalized **Pre-Flight Spec** using the template below and stop so the user can invoke `/godspeed`.
 
 ## Pre-Flight Spec Template
 
@@ -36,7 +41,8 @@ Lock in a crystal-clear **Pre-Flight Spec** *before* writing code so the user ca
 ## Pre-Flight Spec
 
 **Goal:** <1-2 sentences defining exact outcome and finishing criteria>
-**Folder Scope:** `<folder1/>, <folder2/>` *(where the bulk of the change should stay; wire via `yo-git branch create <name> --scope "<folders>"` — soft warning on drift)*
+**Workspace:** `<worktreePath>` *(isolated via `illuminate workspace create`; main checkout stays untouched until Ship)*
+**Folder Scope:** `<folder1/>, <folder2/>`
 **Non-Goals:** <what is explicitly out of scope>
 
 ### Files to Touch

@@ -807,6 +807,18 @@
         return;
       }
 
+      const shipBtn = e.target.closest('[data-ws-ship]');
+      if (shipBtn) {
+        runWorkspaceAction('ship', shipBtn.dataset.wsShip, shipBtn.dataset.wsMsg || '', shipBtn);
+        return;
+      }
+
+      const discardBtn = e.target.closest('[data-ws-discard]');
+      if (discardBtn) {
+        runWorkspaceAction('discard', discardBtn.dataset.wsDiscard, '', discardBtn);
+        return;
+      }
+
       const drawerBtn = e.target.closest('[data-drawer]');
       if (drawerBtn) {
         const key = drawerBtn.dataset.drawer;
@@ -957,6 +969,42 @@
         ${panelBody}
       </div>
     `;
+  }
+
+  async function runWorkspaceAction(action, wsId, message, btnEl) {
+    if (!wsId) return;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = action === 'ship' ? 'Shipping…' : 'Discarding…';
+    }
+    try {
+      const endpoint = action === 'ship' ? '/api/workspace/ship' : '/api/workspace/discard';
+      const payload = action === 'ship' ? { id: wsId, message } : { id: wsId };
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.ok) {
+        if (action === 'ship') {
+          const sha = data.workspace?.shippedCommit ? ` (${data.workspace.shippedCommit})` : '';
+          HUD.showToast(`✓ Shipped to ${data.workspace?.baseBranch || 'main'}${sha}`);
+        } else {
+          HUD.showToast('✕ Workspace discarded');
+        }
+      } else {
+        HUD.showToast(`${action === 'ship' ? 'Ship' : 'Discard'} failed: ${data.error || resp.status}`);
+      }
+      const stResp = await fetch('/api/state');
+      if (stResp.ok) {
+        state.latestPayload = await stResp.json();
+        renderStage(true);
+      }
+    } catch (err) {
+      HUD.showToast(`Workspace ${action} error: ${err.message || String(err)}`);
+      if (btnEl) btnEl.disabled = false;
+    }
   }
 
   HUD.loadTraceForSelected = loadTraceForSelected;
