@@ -15,6 +15,7 @@
     renderGodspeedHtml,
     renderFinHtml,
     getFinHandoffInfo,
+    FIN_HANDOFF_PRESETS,
     openResultUrl,
   } = HUD;
 
@@ -29,6 +30,8 @@
   let lastStageSig = '';
   let bound = false;
   let handoffCopiedAgentId = '';
+  let handoffCopiedPreset = '';
+  let handoffPreviewPreset = 'continue';
   let handoffCopiedTimer = null;
 
   function copyTextToClipboard(text) {
@@ -557,8 +560,8 @@
       `;
     }
 
-    const info = getFinHandoffInfo(agent);
-    const copied = handoffCopiedAgentId === agent.id;
+    const presets = Array.isArray(FIN_HANDOFF_PRESETS) ? FIN_HANDOFF_PRESETS : [];
+    const info = getFinHandoffInfo(agent, handoffPreviewPreset);
     const previewKey = `telem-handoff:${agent.id}`;
     const previewOpen = state.expandedDrawers.has(previewKey);
 
@@ -567,10 +570,18 @@
     if (info.branch && info.shortSha) metaParts.push(`${info.branch} @ ${info.shortSha}`);
     else if (info.branch) metaParts.push(info.branch);
     else if (info.shortSha) metaParts.push(info.shortSha);
-    metaParts.push(`${info.text.length.toLocaleString()} chars`);
+    metaParts.push(`${info.presetLabel}: ${info.text.length.toLocaleString()} chars`);
     if (!info.hasWakeup && state.trace.loading && state.trace.agentId === agent.id) {
       metaParts.push('loading wake-up report…');
     }
+
+    const presetBtnsHtml = presets
+      .map((p) => {
+        const pInfo = p.id === info.preset ? info : getFinHandoffInfo(agent, p.id);
+        const copied = handoffCopiedAgentId === agent.id && handoffCopiedPreset === p.id;
+        return `<button type="button" class="hud-s1-btn hud-handoff-btn ${copied ? 'is-copied' : ''}" data-copy-handoff="1" data-handoff-preset="${p.id}" title="${esc(p.hint)}" ${pInfo.text ? '' : 'disabled'}>${copied ? '✓ Copied' : `⧉ ${esc(p.label)}`}</button>`;
+      })
+      .join('');
 
     return `
       <div class="hud-handoff-panel">
@@ -580,7 +591,7 @@
             <span class="hud-handoff-badge is-ready">✓ FIN READY</span>
           </div>
           <div class="hud-s1-actions">
-            <button type="button" class="hud-s1-btn hud-handoff-btn ${copied ? 'is-copied' : ''}" data-copy-handoff="1" ${info.text ? '' : 'disabled'}>${copied ? '✓ Copied' : '⧉ Copy Handoff'}</button>
+            ${presetBtnsHtml}
           </div>
         </div>
         <div class="hud-handoff-meta-row">
@@ -741,23 +752,36 @@
         return;
       }
 
+      const previewPresetBtn = e.target.closest('[data-handoff-preview-preset]');
+      if (previewPresetBtn) {
+        handoffPreviewPreset = previewPresetBtn.dataset.handoffPreviewPreset || 'continue';
+        renderStage(true);
+        return;
+      }
+
       const copyHandoffBtn = e.target.closest('[data-copy-handoff]');
       if (copyHandoffBtn && !copyHandoffBtn.disabled) {
         const agent = getSelectedAgent();
         if (agent && agentPhase(agent) === 'fin') {
-          const info = getFinHandoffInfo(agent);
+          const preset = copyHandoffBtn.dataset.handoffPreset || 'continue';
+          const info = getFinHandoffInfo(agent, preset);
           if (info.text) {
+            handoffPreviewPreset = info.preset;
             copyTextToClipboard(info.text).then(
               () => {
                 handoffCopiedAgentId = agent.id;
+                handoffCopiedPreset = info.preset;
                 if (handoffCopiedTimer) clearTimeout(handoffCopiedTimer);
                 handoffCopiedTimer = setTimeout(() => {
                   handoffCopiedAgentId = '';
+                  handoffCopiedPreset = '';
                   handoffCopiedTimer = null;
                   renderStage(true);
                 }, 1500);
                 renderStage(true);
-                if (HUD.showToast) HUD.showToast('Copied /fin handoff to clipboard');
+                if (HUD.showToast) {
+                  HUD.showToast(`Copied "${info.presetLabel}" handoff to clipboard`);
+                }
               },
               () => HUD.showToast && HUD.showToast('Copy failed')
             );
@@ -934,6 +958,8 @@
       s2UpdatedAt: s2w.data ? s2w.data.updatedAt || '' : '',
       s2AnswerLen: s2w.data && s2w.data.answer ? s2w.data.answer.length : 0,
       s2Error: s2w.error || '',
+      handoffCopied: handoffCopiedAgentId === agent.id ? handoffCopiedPreset : '',
+      handoffPreviewPreset,
     });
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
@@ -946,7 +972,10 @@
     } else if (state.activeTab === 'godspeed') {
       panelBody = renderGodspeedHtml(agent);
     } else if (state.activeTab === 'fin') {
-      panelBody = renderFinHtml(agent);
+      panelBody = renderFinHtml(agent, {
+        copiedPreset: handoffCopiedAgentId === agent.id ? handoffCopiedPreset : '',
+        previewPreset: handoffPreviewPreset,
+      });
     } else {
       panelBody = renderTraceHtml(agent);
     }

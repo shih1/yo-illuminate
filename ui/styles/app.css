@@ -1604,6 +1604,127 @@ body {
   color: #ffffff;
 }
 
+/* Fin Tab One-Click Handoff Strip */
+.hud-fin-handoff-strip {
+  border: 1px solid var(--h-border);
+  background: var(--h-surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.hud-fin-handoff-bar {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-fin-handoff-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hud-fin-handoff-label {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--h-muted);
+  flex-shrink: 0;
+}
+
+.hud-fin-handoff-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hud-fin-handoff-btn {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 0;
+  border: 1px solid #7c3aed;
+  background: var(--h-fin-bg);
+  color: var(--h-fin-ink);
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.hud-fin-handoff-btn:hover:not(:disabled),
+.hud-fin-handoff-btn.is-copied:not(:disabled) {
+  background: #7c3aed;
+  border-color: #7c3aed;
+  color: #ffffff;
+}
+
+.hud-fin-handoff-btn.is-previewed:not(:disabled):not(.is-copied) {
+  box-shadow: inset 0 -2px 0 #7c3aed;
+}
+
+.hud-fin-handoff-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hud-fin-handoff-preview {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--h-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  user-select: text;
+}
+
+.hud-fin-handoff-preview-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 10px;
+  color: var(--h-muted);
+}
+
+.hud-fin-handoff-preview-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-fin-handoff-tab {
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 0;
+  border: 1px solid var(--h-border);
+  background: var(--h-sub);
+  color: var(--h-muted);
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hud-fin-handoff-tab:hover {
+  color: var(--h-ink);
+  border-color: #7c3aed;
+}
+
+.hud-fin-handoff-tab.active {
+  background: var(--h-fin-bg);
+  border-color: #7c3aed;
+  color: var(--h-fin-ink);
+}
+
 .hud-fin-git-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -993,7 +993,96 @@
     `;
   }
 
-  function renderFinHtml(agent) {
+  const FIN_HANDOFF_PRESETS = [
+    {
+      id: 'continue',
+      label: 'Continue Work',
+      hint: 'Compact, action-oriented prompt to resume follow-up work in a fresh agent window',
+    },
+    {
+      id: 'full',
+      label: 'Full Handoff',
+      hint: 'Complete session metadata, Pre-Flight Spec, and verbatim wake-up report',
+    },
+    {
+      id: 'review',
+      label: 'Review / QA',
+      hint: 'Fresh code review & verification brief with diff target and focus areas',
+    },
+  ];
+
+  function normalizeHandoffPreset(preset) {
+    const p = String(preset || 'continue').toLowerCase();
+    return FIN_HANDOFF_PRESETS.some((item) => item.id === p) ? p : 'continue';
+  }
+
+  function renderFinHandoffStripHtml(agent, opts = {}) {
+    const copiedPreset = String(opts.copiedPreset || '');
+    const previewPreset = normalizeHandoffPreset(opts.previewPreset || 'continue');
+    const previewKey = `fin-handoff:${agent.id}`;
+    const previewOpen = state.expandedDrawers.has(previewKey);
+    const activeInfo = getFinHandoffInfo(agent, previewPreset);
+
+    const buttonsHtml = FIN_HANDOFF_PRESETS.map((p) => {
+      const info = p.id === previewPreset ? activeInfo : getFinHandoffInfo(agent, p.id);
+      const isCopied = copiedPreset === p.id;
+      const isPreviewed = previewOpen && previewPreset === p.id;
+      return `
+        <button
+          type="button"
+          class="hud-fin-handoff-btn ${isCopied ? 'is-copied' : ''} ${isPreviewed ? 'is-previewed' : ''}"
+          data-copy-handoff="1"
+          data-handoff-preset="${p.id}"
+          title="${esc(p.hint)}"
+          ${info.text ? '' : 'disabled'}
+        >${isCopied ? '✓ Copied' : `⧉ ${esc(p.label)}`}</button>
+      `;
+    }).join('');
+
+    const previewHtml = !previewOpen
+      ? ''
+      : `
+        <div class="hud-fin-handoff-preview">
+          <div class="hud-fin-handoff-preview-meta">
+            <span>${esc(activeInfo.presetLabel)} · ${activeInfo.text.length.toLocaleString()} chars</span>
+            <div class="hud-fin-handoff-preview-tabs">
+              ${FIN_HANDOFF_PRESETS.map(
+                (p) => `
+                  <button
+                    type="button"
+                    class="hud-fin-handoff-tab ${p.id === previewPreset ? 'active' : ''}"
+                    data-handoff-preview-preset="${p.id}"
+                  >${esc(p.label)}</button>
+                `
+              ).join('')}
+            </div>
+          </div>
+          <pre class="hud-pre hud-s1-pre">${esc(activeInfo.text || '(empty handoff)')}</pre>
+        </div>
+      `;
+
+    return `
+      <div class="hud-fin-handoff-strip">
+        <div class="hud-fin-handoff-bar">
+          <div class="hud-fin-handoff-left">
+            <span class="hud-fin-handoff-label">HANDOFF</span>
+            <div class="hud-fin-handoff-btns">
+              ${buttonsHtml}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="hud-inspect-btn ${previewOpen ? 'is-open' : ''}"
+            data-drawer="${esc(previewKey)}"
+            title="Preview handoff prompt"
+          >Preview ${previewOpen ? '▾' : '▸'}</button>
+        </div>
+        ${previewHtml}
+      </div>
+    `;
+  }
+
+  function renderFinHtml(agent, opts = {}) {
     const task = findCompletedTaskForAgent(agent);
     const ws = findWorkspaceForAgent(agent, task);
     const run = findGodspeedRunForAgent(agent);
@@ -1174,6 +1263,7 @@
           ${summary ? `<p class="hud-fin-subtitle">${esc(summary)}</p>` : ''}
         </div>
 
+        ${renderFinHandoffStripHtml(agent, opts)}
         ${renderWorkspaceActionBarHtml(ws, title)}
         ${gitHtml}
         ${twoColHtml}
@@ -1185,89 +1275,281 @@
   }
 
   // Build a paste-ready markdown handoff prompt + compact display metadata for a /fin session.
-  function getFinHandoffInfo(agent) {
+  // Supports presets: 'continue' (compact resume), 'full' (zero-loss transfer), 'review' (code review / QA).
+  function getFinHandoffInfo(agent, preset = 'continue') {
+    const normalizedPreset = normalizeHandoffPreset(preset);
+    const presetMeta =
+      FIN_HANDOFF_PRESETS.find((item) => item.id === normalizedPreset) || FIN_HANDOFF_PRESETS[0];
+
     if (!agent) {
-      return { text: '', repo: '', branch: '', shortSha: '', hasWakeup: false };
+      return {
+        preset: normalizedPreset,
+        presetLabel: presetMeta.label,
+        text: '',
+        repo: '',
+        branch: '',
+        shortSha: '',
+        hasWakeup: false,
+        wsStatus: '',
+      };
     }
+
     const task = findCompletedTaskForAgent(agent);
+    const ws = findWorkspaceForAgent(agent, task);
     const run = findGodspeedRunForAgent(agent);
     const tr = state.trace && state.trace.agentId === agent.id ? state.trace.data : null;
     const turns = Array.isArray(tr?.turns) ? tr.turns : [];
     const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
     const wakeupText = String(lastTurn?.assistantOutput || '').trim();
+    const parsed = parseWakeupSections(wakeupText);
 
-    const repo = String(task?.repo || run?.repo || agent.repo || '').trim();
-    const cwd = String(task?.cwd || run?.cwd || agent.cwdFull || agent.pwd || '').trim();
+    let praySpec = null;
+    if (turns.length > 0) {
+      const { prayTurns } = splitPhaseTurns(turns);
+      for (let i = prayTurns.length - 1; i >= 0; i -= 1) {
+        const candidate = parsePraySpec(prayTurns[i]?.assistantOutput || '');
+        if (candidate.isStructured) {
+          praySpec = candidate;
+          break;
+        }
+      }
+    }
+
+    const repo = String(task?.repo || ws?.repo || run?.repo || agent.repo || '').trim();
+    const wsStatus = ws ? String(ws.status || 'isolated').trim() : '';
+    const wsWorktree = ws ? String(ws.worktreePath || '').trim() : '';
+    const wsBase = ws ? String(ws.baseBranch || 'main').trim() : 'main';
+    const wsBranch = ws ? String(ws.branch || '').trim() : '';
+    const wsRepoRoot = ws ? String(ws.repoRoot || '').trim() : '';
+
+    const isUnshippedWs = Boolean(ws && (wsStatus === 'isolated' || wsStatus === 'conflict') && wsWorktree);
+    const cwd = String(
+      (isUnshippedWs ? wsWorktree : '') ||
+        (wsStatus === 'shipped' && wsRepoRoot ? wsRepoRoot : '') ||
+        task?.cwd ||
+        run?.cwd ||
+        agent.cwdFull ||
+        agent.pwd ||
+        ''
+    ).trim();
+
+    let wsLine = '';
+    if (ws) {
+      if (wsStatus === 'isolated') {
+        wsLine = `Isolated worktree (unshipped) at \`${wsWorktree}\`${wsBranch ? ` on branch \`${wsBranch}\`` : ''} (base \`${wsBase}\`)`;
+      } else if (wsStatus === 'conflict') {
+        wsLine = `Isolated worktree (merge conflict) at \`${wsWorktree}\`${wsBranch ? ` on branch \`${wsBranch}\`` : ''} vs \`${wsBase}\``;
+      } else if (wsStatus === 'shipped') {
+        wsLine = `Shipped — squash-merged into \`${wsBase}\`${ws.shippedCommit ? ` at \`${ws.shippedCommit}\`` : ''}`;
+      } else if (wsStatus === 'discarded') {
+        wsLine = `Discarded (\`${wsBase}\` untouched)`;
+      }
+    }
+
     const git = task?.git || {};
-    const branch = String(git.branch || '').trim();
+    const branch = String(git.branch || (wsStatus === 'shipped' ? wsBase : wsBranch) || '').trim();
     const shortSha = String(
       git.shortSha ||
         (git.commit ? git.commit.slice(0, 7) : '') ||
+        (wsStatus === 'shipped' && ws?.shippedCommit ? ws.shippedCommit.slice(0, 7) : '') ||
         (run?.commitSha ? run.commitSha.slice(0, 7) : '')
     ).trim();
-    const hasDiff = Boolean(git.filesChanged || git.insertions || git.deletions);
+    const filesChanged = git.filesChanged || ws?.filesChanged || 0;
+    const insertions = git.insertions || ws?.insertions || 0;
+    const deletions = git.deletions || ws?.deletions || 0;
+    const hasDiff = Boolean(filesChanged || insertions || deletions);
     const diffStat = hasDiff
-      ? `${git.filesChanged || 0} file${git.filesChanged === 1 ? '' : 's'}, +${git.insertions || 0} / -${git.deletions || 0}`
+      ? `${filesChanged} file${filesChanged === 1 ? '' : 's'}, +${insertions} / -${deletions}`
       : '';
+
     const resultUrl = String(agent.resultUrl || run?.resultUrl || '').trim();
     const convId = String(agent.conversationId || task?.agent?.conversationId || run?.conversationId || '').trim();
     const transcriptPath = String(tr?.transcriptPath || task?.agent?.transcriptPath || agent.filePath || '').trim();
     const planPath = String(task?.plan?.path || '').trim();
     const completedAt = String(task?.completedAt || run?.finishedAt || agent.completedAt || '').trim();
+    const title = String(task?.title || '').trim();
+    const summary = String(task?.summary || run?.summary || agent.summary || '').trim();
+    const taskKey = task?.id || agent.conversationId || agent.id;
 
-    const metaLines = [];
-    if (repo) metaLines.push(`- **Repo:** \`${repo}\``);
-    if (cwd) metaLines.push(`- **CWD:** \`${cwd}\``);
-    if (branch) metaLines.push(`- **Branch:** \`${branch}\``);
-    if (shortSha) {
-      metaLines.push(`- **Commit:** \`${shortSha}\`${diffStat ? ` (${diffStat})` : ''}`);
-    } else if (diffStat) {
-      metaLines.push(`- **Diff:** ${diffStat}`);
-    }
-    if (resultUrl) metaLines.push(`- **Result URL:** ${resultUrl}`);
-    if (convId) metaLines.push(`- **Prior Conversation:** \`${convId}\``);
-    if (transcriptPath) metaLines.push(`- **Transcript:** \`${transcriptPath}\``);
-    if (planPath) metaLines.push(`- **Plan:** \`${planPath}\``);
-    if (completedAt) metaLines.push(`- **Completed At:** ${completedAt}`);
+    const taskChecks = Array.isArray(task?.verification)
+      ? task.verification.map((v) => String(v || '').trim()).filter(Boolean)
+      : [];
+    const verifiedItems = parsed.verifiedLocally.length > 0 ? parsed.verifiedLocally : taskChecks;
 
-    const sections = [
-      'Continuing after a finished `/godspeed` → `/fin` run. Use the handoff context below to answer my questions or continue the work (inspect recent git commits or the prior transcript if you need deeper details).',
-    ];
+    const formatChangedItem = (item) =>
+      item.path ? `- \`${item.path}\`${item.desc ? ` — ${item.desc}` : ''}` : `- ${item.desc}`;
 
-    if (metaLines.length > 0) {
-      sections.push(`## Session Context\n${metaLines.join('\n')}`);
-    }
+    const openHumanChecks = [];
+    const allHumanChecks = [];
+    parsed.humanChecks.forEach((hc, i) => {
+      const done = state.checkedHuman.has(`${taskKey}:hc:${i}`);
+      allHumanChecks.push(`- [${done ? 'x' : ' '}] ${hc}`);
+      if (!done) openHumanChecks.push(`- [ ] ${hc}`);
+    });
 
-    if (wakeupText) {
-      sections.push(`## Wake-Up Report\n${wakeupText}`);
-    } else {
-      const title = String(task?.title || '').trim();
-      const summary = String(task?.summary || run?.summary || agent.summary || '').trim();
-      const checks = Array.isArray(task?.verification)
-        ? task.verification.map((v) => String(v || '').trim()).filter(Boolean)
-        : [];
-      const fallbackLines = [];
-      if (title) fallbackLines.push(`**Title:** ${title}`);
-      if (summary) fallbackLines.push(summary);
-      if (checks.length > 0) {
-        fallbackLines.push(`**Verified Locally:**\n${checks.map((c) => `- ${c}`).join('\n')}`);
+    const sections = [];
+
+    if (normalizedPreset === 'continue') {
+      sections.push(
+        'Continuing work after a finished `/godspeed` → `/fin` run. Do not re-litigate completed decisions below. Inspect the referenced files/branch, briefly confirm your understanding of the current state, and wait for my next instruction.'
+      );
+
+      const stateLines = [];
+      if (title) stateLines.push(`- **Task:** ${title}`);
+      if (praySpec?.goal) stateLines.push(`- **Goal:** ${praySpec.goal}`);
+      else if (summary && summary !== title) stateLines.push(`- **Summary:** ${summary}`);
+      if (repo) stateLines.push(`- **Repo:** \`${repo}\``);
+      if (cwd) stateLines.push(`- **Working Path:** \`${cwd}\``);
+      if (wsLine) stateLines.push(`- **Workspace:** ${wsLine}`);
+      if (branch) stateLines.push(`- **Branch:** \`${branch}\``);
+      if (shortSha) {
+        stateLines.push(`- **Commit:** \`${shortSha}\`${diffStat ? ` (${diffStat})` : ''}`);
+      } else if (diffStat) {
+        stateLines.push(`- **Diff:** ${diffStat}`);
       }
-      if (fallbackLines.length > 0) {
-        sections.push(`## Completion Summary\n${fallbackLines.join('\n\n')}`);
+      if (stateLines.length > 0) {
+        sections.push(`## Current State\n${stateLines.join('\n')}`);
+      }
+
+      if (parsed.whatChanged.length > 0) {
+        sections.push(`## Files Changed\n${parsed.whatChanged.map(formatChangedItem).join('\n')}`);
+      } else if (summary && !stateLines.some((l) => l.includes(summary))) {
+        sections.push(`## What Changed\n${summary}`);
+      }
+
+      if (openHumanChecks.length > 0) {
+        sections.push(`## Open Human Checks\n${openHumanChecks.join('\n')}`);
+      }
+
+      if (parsed.assumptions.length > 0) {
+        sections.push(
+          `## Locked Assumptions\n${parsed.assumptions.map((a) => `- ${a}`).join('\n')}`
+        );
+      }
+
+      const refLines = [];
+      if (convId) refLines.push(`- **Prior Conversation:** \`${convId}\``);
+      if (transcriptPath) refLines.push(`- **Transcript:** \`${transcriptPath}\``);
+      if (refLines.length > 0) {
+        sections.push(`## Reference\n${refLines.join('\n')}`);
+      }
+    } else if (normalizedPreset === 'review') {
+      sections.push(
+        'Please perform a fresh code review and QA verification pass on the completed `/godspeed` → `/fin` changes below. Check for bugs, edge cases, regressions, missing tests, and unverified assumptions.'
+      );
+
+      const targetLines = [];
+      if (title) targetLines.push(`- **Task:** ${title}`);
+      if (repo) targetLines.push(`- **Repo:** \`${repo}\``);
+      if (cwd) targetLines.push(`- **Working Path:** \`${cwd}\``);
+      if (wsLine) targetLines.push(`- **Workspace:** ${wsLine}`);
+      if (branch) targetLines.push(`- **Branch:** \`${branch}\``);
+      if (wsBase) targetLines.push(`- **Base Branch:** \`${wsBase}\``);
+      if (shortSha) {
+        targetLines.push(`- **Commit:** \`${shortSha}\`${diffStat ? ` (${diffStat})` : ''}`);
+      } else if (diffStat) {
+        targetLines.push(`- **Diff:** ${diffStat}`);
+      }
+      if (branch && wsBase && branch !== wsBase) {
+        targetLines.push(`- **Inspect Diff:** \`git diff ${wsBase}...HEAD\``);
+      } else if (shortSha) {
+        targetLines.push(`- **Inspect Commit:** \`git show ${shortSha}\``);
+      }
+      if (resultUrl) targetLines.push(`- **Result URL:** ${resultUrl}`);
+      if (targetLines.length > 0) {
+        sections.push(`## Review Target\n${targetLines.join('\n')}`);
+      }
+
+      if (summary || praySpec?.goal) {
+        const sumLines = [];
+        if (praySpec?.goal) sumLines.push(`**Goal:** ${praySpec.goal}`);
+        if (summary && summary !== praySpec?.goal) sumLines.push(summary);
+        sections.push(`## Summary\n${sumLines.join('\n\n')}`);
+      }
+
+      if (parsed.whatChanged.length > 0) {
+        sections.push(`## Files Changed\n${parsed.whatChanged.map(formatChangedItem).join('\n')}`);
+      }
+
+      if (verifiedItems.length > 0) {
+        sections.push(
+          `## Already Verified Locally\n${verifiedItems.map((v) => `- ${v}`).join('\n')}`
+        );
+      }
+
+      const focusLines = [...allHumanChecks];
+      parsed.assumptions.forEach((a) => focusLines.push(`- *Assumption to verify:* ${a}`));
+      if (focusLines.length > 0) {
+        sections.push(`## Focus Areas & Human Checks\n${focusLines.join('\n')}`);
+      }
+    } else {
+      // 'full' preset — comprehensive zero-loss context transfer
+      sections.push(
+        'Full session handoff from a finished `/godspeed` → `/fin` run. Use the complete context below to answer my questions or continue the work with zero context loss (inspect recent git commits or the prior transcript if you need deeper details).'
+      );
+
+      const metaLines = [];
+      if (repo) metaLines.push(`- **Repo:** \`${repo}\``);
+      if (cwd) metaLines.push(`- **CWD:** \`${cwd}\``);
+      if (wsLine) metaLines.push(`- **Workspace:** ${wsLine}`);
+      if (branch) metaLines.push(`- **Branch:** \`${branch}\``);
+      if (shortSha) {
+        metaLines.push(`- **Commit:** \`${shortSha}\`${diffStat ? ` (${diffStat})` : ''}`);
+      } else if (diffStat) {
+        metaLines.push(`- **Diff:** ${diffStat}`);
+      }
+      if (resultUrl) metaLines.push(`- **Result URL:** ${resultUrl}`);
+      if (convId) metaLines.push(`- **Prior Conversation:** \`${convId}\``);
+      if (transcriptPath) metaLines.push(`- **Transcript:** \`${transcriptPath}\``);
+      if (planPath) metaLines.push(`- **Plan:** \`${planPath}\``);
+      if (completedAt) metaLines.push(`- **Completed At:** ${completedAt}`);
+      if (metaLines.length > 0) {
+        sections.push(`## Session Context\n${metaLines.join('\n')}`);
+      }
+
+      if (praySpec) {
+        const specLines = [];
+        if (praySpec.goal) specLines.push(`- **Goal:** ${praySpec.goal}`);
+        if (praySpec.scope.length > 0) {
+          specLines.push(`- **Folder Scope:** ${praySpec.scope.map((s) => `\`${s}\``).join(', ')}`);
+        }
+        if (praySpec.nonGoals) specLines.push(`- **Non-Goals:** ${praySpec.nonGoals}`);
+        if (specLines.length > 0) {
+          sections.push(`## Original Pre-Flight Spec\n${specLines.join('\n')}`);
+        }
+      }
+
+      if (wakeupText) {
+        sections.push(`## Wake-Up Report\n${wakeupText}`);
+      } else {
+        const fallbackLines = [];
+        if (title) fallbackLines.push(`**Title:** ${title}`);
+        if (summary) fallbackLines.push(summary);
+        if (verifiedItems.length > 0) {
+          fallbackLines.push(
+            `**Verified Locally:**\n${verifiedItems.map((c) => `- ${c}`).join('\n')}`
+          );
+        }
+        if (fallbackLines.length > 0) {
+          sections.push(`## Completion Summary\n${fallbackLines.join('\n\n')}`);
+        }
       }
     }
 
     return {
+      preset: normalizedPreset,
+      presetLabel: presetMeta.label,
       text: sections.join('\n\n').trim(),
       repo,
       branch,
       shortSha,
       hasWakeup: Boolean(wakeupText),
+      wsStatus,
     };
   }
 
-  function buildFinHandoffText(agent) {
-    return getFinHandoffInfo(agent).text;
+  function buildFinHandoffText(agent, preset = 'continue') {
+    return getFinHandoffInfo(agent, preset).text;
   }
 
   async function openResultUrl(url) {
@@ -1298,6 +1580,7 @@
   HUD.renderMarkdownHtml = renderMarkdownHtml;
   HUD.renderPrayHtml = renderPrayHtml;
   HUD.renderGodspeedHtml = renderGodspeedHtml;
+  HUD.FIN_HANDOFF_PRESETS = FIN_HANDOFF_PRESETS;
   HUD.renderFinHtml = renderFinHtml;
   HUD.getFinHandoffInfo = getFinHandoffInfo;
   HUD.buildFinHandoffText = buildFinHandoffText;
