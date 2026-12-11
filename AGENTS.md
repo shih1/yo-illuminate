@@ -186,6 +186,12 @@ This file governs autonomous coding agents working in `yo-illuminate` (**Illumin
   - Extend `/pray` to idempotently provision the isolated workspace, `/godspeed` to execute exclusively inside it, `/fin` to commit inside it and link metadata on `CompletedTask`, and the HUD (`ui/js/phases.js`, `ui/js/stage.js`) to render an `Isolated` pill during Pray/Godspeed plus one-click **Ship** (squash-merge into base branch + cleanup) and **Discard** buttons in Fin.
 - **Why:** Abstracts away raw git branching, worktree management, merging, and cleanup behind the `/pray` → `/godspeed` → `/fin` workflow while keeping the main checkout completely untouched until the user explicitly ships.
 
+### ADR-027: Zero-Git Revert, Task-Level Bisect & GitHub (`gh`) PR/Sync Shell (`backend/internal/workspace/history.go`)
+- **Decision:**
+  - Extend `backend/internal/workspace/` with `history.go` providing zero-git **Revert** (`git revert --no-edit <shippedCommit>` with clean abort on conflict), **Bisect** (`BisectStart`/`BisectStep`/`BisectStatus`/`BisectReset` accepting workspace IDs directly and mapping culprit commits back to `CulpritWorkspaceID`/`CulpritSlug`), and thin **GitHub (`gh` CLI)** delivery (`OpenPR`, `PRStatus`, `SyncBase`).
+  - Expose via CLI (`illuminate workspace revert|pr|pr-status|sync`, `illuminate bisect start|good|bad|skip|status|reset`), daemon HTTP API (`/api/workspace/{revert,pr,pr-status}`, `/api/bisect/{start,step,status,reset}`), and minimal Fin HUD controls (**↩ Revert** on shipped workspaces, **⑂ Open PR** on isolated workspaces).
+- **Why:** Keeps day-to-day workflows completely git-free while preserving clean atomic squash commits so regressions can be cleanly reverted or bisected back to the exact shipped task, with optional `gh` PR/sync when collaborating on GitHub.
+
 ---
 
 ## 4. Quick Verification Commands

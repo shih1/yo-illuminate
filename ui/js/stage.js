@@ -819,6 +819,18 @@
         return;
       }
 
+      const revertBtn = e.target.closest('[data-ws-revert]');
+      if (revertBtn) {
+        runWorkspaceAction('revert', revertBtn.dataset.wsRevert, '', revertBtn);
+        return;
+      }
+
+      const prBtn = e.target.closest('[data-ws-pr]');
+      if (prBtn) {
+        runWorkspaceAction('pr', prBtn.dataset.wsPr, prBtn.dataset.wsMsg || '', prBtn);
+        return;
+      }
+
       const drawerBtn = e.target.closest('[data-drawer]');
       if (drawerBtn) {
         const key = drawerBtn.dataset.drawer;
@@ -973,13 +985,25 @@
 
   async function runWorkspaceAction(action, wsId, message, btnEl) {
     if (!wsId) return;
+    const labels = { ship: 'Shipping…', discard: 'Discarding…', revert: 'Reverting…', pr: 'Opening PR…' };
+    const endpoints = {
+      ship: '/api/workspace/ship',
+      discard: '/api/workspace/discard',
+      revert: '/api/workspace/revert',
+      pr: '/api/workspace/pr',
+    };
     if (btnEl) {
       btnEl.disabled = true;
-      btnEl.textContent = action === 'ship' ? 'Shipping…' : 'Discarding…';
+      btnEl.textContent = labels[action] || 'Working…';
     }
     try {
-      const endpoint = action === 'ship' ? '/api/workspace/ship' : '/api/workspace/discard';
-      const payload = action === 'ship' ? { id: wsId, message } : { id: wsId };
+      const endpoint = endpoints[action] || '/api/workspace/discard';
+      const payload =
+        action === 'ship'
+          ? { id: wsId, message }
+          : action === 'pr'
+            ? { id: wsId, title: message }
+            : { id: wsId };
       const resp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -990,11 +1014,17 @@
         if (action === 'ship') {
           const sha = data.workspace?.shippedCommit ? ` (${data.workspace.shippedCommit})` : '';
           HUD.showToast(`✓ Shipped to ${data.workspace?.baseBranch || 'main'}${sha}`);
+        } else if (action === 'revert') {
+          const sha = data.workspace?.revertedCommit ? ` (${data.workspace.revertedCommit})` : '';
+          HUD.showToast(`↩ Reverted on ${data.workspace?.baseBranch || 'main'}${sha}`);
+        } else if (action === 'pr') {
+          const num = data.workspace?.prNumber ? ` #${data.workspace.prNumber}` : '';
+          HUD.showToast(`⑂ Opened PR${num}`);
         } else {
           HUD.showToast('✕ Workspace discarded');
         }
       } else {
-        HUD.showToast(`${action === 'ship' ? 'Ship' : 'Discard'} failed: ${data.error || resp.status}`);
+        HUD.showToast(`${action} failed: ${data.error || resp.status}`);
       }
       const stResp = await fetch('/api/state');
       if (stResp.ok) {

@@ -506,6 +506,151 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
 	})
 
+	mux.HandleFunc("/api/workspace/revert", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ID string `json:"id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.ID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id is required"})
+			return
+		}
+		ws, err := s.wsMgr().Revert(req.ID)
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
+	})
+
+	mux.HandleFunc("/api/workspace/pr", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+			Body  string `json:"body"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if strings.TrimSpace(req.ID) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id is required"})
+			return
+		}
+		ws, err := s.wsMgr().OpenPR(req.ID, req.Title, req.Body)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
+	})
+
+	mux.HandleFunc("/api/workspace/pr-status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET required"})
+			return
+		}
+		id := strings.TrimSpace(r.URL.Query().Get("id"))
+		if id == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "id query param required"})
+			return
+		}
+		ws, err := s.wsMgr().PRStatus(id)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error(), "workspace": ws})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
+	})
+
+	// Zero-git regression bisect over shipped tasks.
+	mux.HandleFunc("/api/bisect/start", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			RepoCWD string `json:"repoCwd"`
+			Bad     string `json:"bad"`
+			Good    string `json:"good"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		sess, err := s.wsMgr().BisectStart(req.RepoCWD, req.Bad, req.Good)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bisect": sess})
+	})
+
+	mux.HandleFunc("/api/bisect/step", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			RepoCWD string `json:"repoCwd"`
+			Verdict string `json:"verdict"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		sess, err := s.wsMgr().BisectStep(req.RepoCWD, req.Verdict)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bisect": sess})
+	})
+
+	mux.HandleFunc("/api/bisect/status", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET required"})
+			return
+		}
+		sess, err := s.wsMgr().BisectStatus(r.URL.Query().Get("repoCwd"))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bisect": sess})
+	})
+
+	mux.HandleFunc("/api/bisect/reset", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			RepoCWD string `json:"repoCwd"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		sess, err := s.wsMgr().BisectReset(req.RepoCWD)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bisect": sess})
+	})
+
 	// Open a PR / commit URL in the default browser (used by View Results in WKWebView).
 	mux.HandleFunc("/api/open-url", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

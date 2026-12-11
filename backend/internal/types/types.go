@@ -155,15 +155,40 @@ type Workspace struct {
 	BaseBranch     string `json:"baseBranch"`
 	ConversationID string `json:"conversationId,omitempty"`
 	Slug           string `json:"slug,omitempty"`
-	Status         string `json:"status"` // "isolated" | "shipped" | "discarded" | "conflict"
+	Status         string `json:"status"` // "isolated" | "pr_open" | "shipped" | "reverted" | "discarded" | "conflict"
 	FilesChanged   int    `json:"filesChanged,omitempty"`
 	Insertions     int    `json:"insertions,omitempty"`
 	Deletions      int    `json:"deletions,omitempty"`
 	HasChanges     bool   `json:"hasChanges,omitempty"`
 	ShippedCommit  string `json:"shippedCommit,omitempty"`
+	RevertedCommit string `json:"revertedCommit,omitempty"`
+	PRNumber       int    `json:"prNumber,omitempty"`
+	PRURL          string `json:"prUrl,omitempty"`
+	PRState        string `json:"prState,omitempty"`     // "OPEN" | "MERGED" | "CLOSED"
+	ChecksState    string `json:"checksState,omitempty"` // "PASSING" | "FAILING" | "PENDING"
 	LastError      string `json:"lastError,omitempty"`
 	CreatedAt      string `json:"createdAt"`
 	UpdatedAt      string `json:"updatedAt"`
+}
+
+// BisectSession represents an active or completed git-free regression bisect over shipped tasks.
+type BisectSession struct {
+	Active             bool   `json:"active"`
+	Found              bool   `json:"found,omitempty"`
+	RepoRoot           string `json:"repoRoot"`
+	BaseBranch         string `json:"baseBranch,omitempty"`
+	BadRef             string `json:"badRef,omitempty"`
+	GoodRef            string `json:"goodRef,omitempty"`
+	CurrentCommit      string `json:"currentCommit,omitempty"`
+	CurrentSubject     string `json:"currentSubject,omitempty"`
+	CurrentWorkspaceID string `json:"currentWorkspaceId,omitempty"`
+	CurrentSlug        string `json:"currentSlug,omitempty"`
+	CulpritCommit      string `json:"culpritCommit,omitempty"`
+	CulpritSubject     string `json:"culpritSubject,omitempty"`
+	CulpritWorkspaceID string `json:"culpritWorkspaceId,omitempty"`
+	CulpritSlug        string `json:"culpritSlug,omitempty"`
+	StepsRemaining     int    `json:"stepsRemaining,omitempty"`
+	Message            string `json:"message,omitempty"`
 }
 
 // CompletedTaskPlanResponse is returned by GET /api/tasks/plan?id=<taskId>.

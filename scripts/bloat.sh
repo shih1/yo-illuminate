@@ -33,7 +33,8 @@ s_backend=$(loc \
   backend/internal/agents/trace.go \
   backend/internal/agents/scorer.go \
   backend/internal/tasks/store.go \
-  backend/internal/workspace/workspace.go)
+  backend/internal/workspace/workspace.go \
+  backend/internal/workspace/history.go)
 
 s_s1=$(loc \
   backend/internal/s1/probes.go \
@@ -53,7 +54,8 @@ s_tests=$(loc \
   backend/internal/s1/probes_test.go \
   backend/internal/s1/queue_test.go \
   backend/internal/tasks/store_test.go \
-  backend/internal/workspace/workspace_test.go)
+  backend/internal/workspace/workspace_test.go \
+  backend/internal/workspace/history_test.go)
 
 total=$((s_ui + s_backend + s_s1))
 

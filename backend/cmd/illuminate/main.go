@@ -47,7 +47,8 @@ COMMANDS:
   procs       List detected live agy PIDs and CWDs
   complete    Record a completed task for an agent conversation (writes directly to disk)
   completed   List completed tasks [--conversation <id>]
-  workspace   Manage isolated task worktrees (create | list | status | ship | discard)
+  workspace   Manage isolated task worktrees (create | list | status | ship | revert | pr | pr-status | sync | discard)
+  bisect      Zero-git regression finder across shipped tasks (start | good | bad | skip | status | reset)
   hook        Handle Antigravity lifecycle hook JSON on stdin (PreToolUse / Stop)
   help        Show this help message
 
@@ -187,6 +188,9 @@ func main() {
 	case "workspace":
 		handleWorkspaceCLI(args[1:])
 
+	case "bisect":
+		handleBisectCLI(args[1:])
+
 	case "hook":
 		if err := daemon.HandleHook(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintf(os.Stderr, "illuminate hook error: %v\n", err)
@@ -226,11 +230,15 @@ func main() {
 func handleWorkspaceCLI(args []string) {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Print(`USAGE:
-  illuminate workspace create  [--cwd <repo>] [--conversation <id>] [--slug <name>]
+  illuminate workspace create    [--cwd <repo>] [--conversation <id>] [--slug <name>]
   illuminate workspace list
-  illuminate workspace status  <workspace-id>
-  illuminate workspace ship    <workspace-id> [--message <commit-msg>]
-  illuminate workspace discard <workspace-id>
+  illuminate workspace status    <workspace-id>
+  illuminate workspace ship      <workspace-id> [--message <commit-msg>]
+  illuminate workspace revert    <workspace-id>
+  illuminate workspace pr        <workspace-id> [--title <title>] [--body <body>]
+  illuminate workspace pr-status <workspace-id>
+  illuminate workspace sync      [--cwd <repo>]
+  illuminate workspace discard   <workspace-id>
 `)
 		return
 	}
@@ -293,6 +301,57 @@ func handleWorkspaceCLI(args []string) {
 		}
 		printJSON(ws)
 
+	case "revert":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "illuminate workspace revert requires <workspace-id>")
+			os.Exit(1)
+		}
+		ws, err := mgr.Revert(args[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace revert error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	case "pr":
+		fs := flag.NewFlagSet("workspace pr", flag.ExitOnError)
+		title := fs.String("title", "", "Pull request title")
+		body := fs.String("body", "", "Pull request body")
+		_ = fs.Parse(args[1:])
+		id := ""
+		if fs.NArg() > 0 {
+			id = fs.Arg(0)
+		}
+		ws, err := mgr.OpenPR(id, *title, *body)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace pr error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	case "pr-status":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "illuminate workspace pr-status requires <workspace-id>")
+			os.Exit(1)
+		}
+		ws, err := mgr.PRStatus(args[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace pr-status error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(ws)
+
+	case "sync":
+		fs := flag.NewFlagSet("workspace sync", flag.ExitOnError)
+		cwd := fs.String("cwd", "", "Target git repository directory (defaults to current directory)")
+		_ = fs.Parse(args[1:])
+		branch, err := mgr.SyncBase(*cwd)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate workspace sync error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(map[string]any{"ok": true, "branch": branch})
+
 	case "discard":
 		if len(args) < 2 {
 			fmt.Fprintln(os.Stderr, "illuminate workspace discard requires <workspace-id>")
@@ -307,6 +366,74 @@ func handleWorkspaceCLI(args []string) {
 
 	default:
 		fmt.Fprintf(os.Stderr, "unknown workspace subcommand %q\n", sub)
+		os.Exit(1)
+	}
+}
+
+func handleBisectCLI(args []string) {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Print(`USAGE:
+  illuminate bisect start  --good <workspace-id|ref> [--bad <workspace-id|ref>] [--cwd <repo>]
+  illuminate bisect good   [--cwd <repo>]
+  illuminate bisect bad    [--cwd <repo>]
+  illuminate bisect skip   [--cwd <repo>]
+  illuminate bisect status [--cwd <repo>]
+  illuminate bisect reset  [--cwd <repo>]
+`)
+		return
+	}
+
+	mgr := workspace.DefaultManager()
+	sub := args[0]
+	switch sub {
+	case "start":
+		fs := flag.NewFlagSet("bisect start", flag.ExitOnError)
+		cwd := fs.String("cwd", "", "Target git repository directory (defaults to current directory)")
+		good := fs.String("good", "", "Known-good workspace ID or git ref (required)")
+		bad := fs.String("bad", "", "Known-bad workspace ID or git ref (defaults to HEAD)")
+		_ = fs.Parse(args[1:])
+		sess, err := mgr.BisectStart(*cwd, *bad, *good)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate bisect start error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(sess)
+
+	case "good", "bad", "skip":
+		fs := flag.NewFlagSet("bisect "+sub, flag.ExitOnError)
+		cwd := fs.String("cwd", "", "Target git repository directory (defaults to current directory)")
+		_ = fs.Parse(args[1:])
+		sess, err := mgr.BisectStep(*cwd, sub)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate bisect %s error: %v\n", sub, err)
+			os.Exit(1)
+		}
+		printJSON(sess)
+
+	case "status":
+		fs := flag.NewFlagSet("bisect status", flag.ExitOnError)
+		cwd := fs.String("cwd", "", "Target git repository directory (defaults to current directory)")
+		_ = fs.Parse(args[1:])
+		sess, err := mgr.BisectStatus(*cwd)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate bisect status error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(sess)
+
+	case "reset":
+		fs := flag.NewFlagSet("bisect reset", flag.ExitOnError)
+		cwd := fs.String("cwd", "", "Target git repository directory (defaults to current directory)")
+		_ = fs.Parse(args[1:])
+		sess, err := mgr.BisectReset(*cwd)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "illuminate bisect reset error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(sess)
+
+	default:
+		fmt.Fprintf(os.Stderr, "unknown bisect subcommand %q\n", sub)
 		os.Exit(1)
 	}
 }

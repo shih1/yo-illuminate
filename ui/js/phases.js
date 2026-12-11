@@ -928,6 +928,13 @@
     if (status === 'shipped') {
       return `<span class="hud-ws-badge is-shipped" title="${esc(title)}">✓ SHIPPED</span>`;
     }
+    if (status === 'reverted') {
+      return `<span class="hud-ws-badge is-discarded" title="${esc(title)}">↩ REVERTED</span>`;
+    }
+    if (status === 'pr_open') {
+      const prLabel = ws.prNumber ? `PR #${ws.prNumber}` : 'PR OPEN';
+      return `<span class="hud-ws-badge is-isolated" title="${esc(ws.prUrl || title)}">⑂ ${esc(prLabel)}</span>`;
+    }
     if (status === 'discarded') {
       return `<span class="hud-ws-badge is-discarded" title="${esc(title)}">✕ DISCARDED</span>`;
     }
@@ -951,9 +958,27 @@
     if (status === 'shipped') {
       return `
         <div class="hud-ws-bar is-shipped">
+          <div class="hud-ws-bar-top">
+            <div class="hud-ws-bar-info">
+              <span class="hud-ws-badge is-shipped">✓ SHIPPED</span>
+              <span class="hud-ws-bar-meta">Squash-merged into <strong>${esc(base)}</strong>${ws.shippedCommit ? ` · <code>${esc(ws.shippedCommit)}</code>` : ''}</span>
+            </div>
+            ${ws.shippedCommit ? `
+            <div class="hud-ws-actions">
+              <button type="button" class="hud-ws-btn hud-ws-btn-discard" data-ws-revert="${esc(ws.id)}" title="Create a clean revert commit on ${esc(base)}">
+                ↩ Revert
+              </button>
+            </div>` : ''}
+          </div>
+        </div>
+      `;
+    }
+    if (status === 'reverted') {
+      return `
+        <div class="hud-ws-bar is-discarded">
           <div class="hud-ws-bar-info">
-            <span class="hud-ws-badge is-shipped">✓ SHIPPED</span>
-            <span class="hud-ws-bar-meta">Squash-merged into <strong>${esc(base)}</strong>${ws.shippedCommit ? ` · <code>${esc(ws.shippedCommit)}</code>` : ''}</span>
+            <span class="hud-ws-badge is-discarded">↩ REVERTED</span>
+            <span class="hud-ws-bar-meta">Reverted on <strong>${esc(base)}</strong>${ws.revertedCommit ? ` · <code>${esc(ws.revertedCommit)}</code>` : ''}</span>
           </div>
         </div>
       `;
@@ -969,6 +994,10 @@
       `;
     }
 
+    const prLinkBtn = ws.prUrl
+      ? `<button type="button" class="hud-ws-btn" data-open-url="${esc(ws.prUrl)}">↗ PR #${esc(ws.prNumber || '')}</button>`
+      : `<button type="button" class="hud-ws-btn" data-ws-pr="${esc(ws.id)}" data-ws-msg="${esc(defaultTitle || '')}">⑂ Open PR</button>`;
+
     const errHtml = ws.lastError ? `<div class="hud-ws-err">${esc(ws.lastError)}</div>` : '';
     return `
       <div class="hud-ws-bar ${status === 'conflict' ? 'is-conflict' : 'is-isolated'}">
@@ -983,6 +1012,7 @@
             <button type="button" class="hud-ws-btn hud-ws-btn-ship" data-ws-ship="${esc(ws.id)}" data-ws-msg="${esc(defaultTitle || '')}">
               ↑ Ship
             </button>
+            ${prLinkBtn}
             <button type="button" class="hud-ws-btn hud-ws-btn-discard" data-ws-discard="${esc(ws.id)}">
               ✕ Discard
             </button>

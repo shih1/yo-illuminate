@@ -21,7 +21,9 @@ import (
 
 const (
 	StatusIsolated  = "isolated"
+	StatusPROpen    = "pr_open"
 	StatusShipped   = "shipped"
+	StatusReverted  = "reverted"
 	StatusDiscarded = "discarded"
 	StatusConflict  = "conflict"
 
@@ -214,7 +216,7 @@ func parseShortstat(stat string) (files, ins, del int) {
 }
 
 func refreshWorkspaceStats(ws *types.Workspace) {
-	if ws == nil || (ws.Status != StatusIsolated && ws.Status != StatusConflict) {
+	if ws == nil || (ws.Status != StatusIsolated && ws.Status != StatusPROpen && ws.Status != StatusConflict) {
 		return
 	}
 	st, err := os.Stat(ws.WorktreePath)

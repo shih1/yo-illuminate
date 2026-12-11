@@ -87,4 +87,24 @@ func TestWorkspaceAPIShipAndDiscard(t *testing.T) {
 	if _, err := os.Stat(ws2.WorktreePath); !os.IsNotExist(err) {
 		t.Fatalf("expected discarded worktree to be removed")
 	}
+
+	// POST /api/workspace/revert on shipped ws1
+	body, _ = json.Marshal(map[string]string{"id": ws1.ID})
+	req = httptest.NewRequest(http.MethodPost, "/api/workspace/revert", bytes.NewReader(body))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/workspace/revert status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(repo, "feature.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected feature.txt removed after API revert")
+	}
+
+	// GET /api/bisect/status (inactive)
+	req = httptest.NewRequest(http.MethodGet, "/api/bisect/status?repoCwd="+repo, nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/bisect/status status=%d body=%s", rec.Code, rec.Body.String())
+	}
 }
