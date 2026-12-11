@@ -10,7 +10,10 @@
     agentPhase,
     unlockedTabsForPhase,
     toggleHumanCheck,
+    persistDiffViewed,
+    persistDiffMode,
     buildTraceGroups,
+    renderDiffHtml,
     renderPrayHtml,
     renderGodspeedHtml,
     renderFinHtml,
@@ -21,6 +24,7 @@
   const TAB_LABELS = {
     trace: 'Trace',
     telemetry: 'Telemetry',
+    diff: 'Diff',
     pray: 'Pray',
     godspeed: 'Godspeed',
     fin: 'Fin',
@@ -706,9 +710,143 @@
     `;
   }
 
+  function diffQueryForAgent(agent) {
+    if (!agent) return '';
+    const params = new URLSearchParams();
+    if (agent.pid) params.set('pid', String(agent.pid));
+    if (agent.conversationId) params.set('conversation', agent.conversationId);
+    if (agent.cwdFull) params.set('cwd', agent.cwdFull);
+    return params.toString();
+  }
+
+  async function loadDiffForSelected(force = false) {
+    const agent = getSelectedAgent();
+    if (!agent) {
+      state.diff.agentId = null;
+      state.diff.sessionKey = null;
+      state.diff.loading = false;
+      state.diff.data = null;
+      state.diff.error = null;
+      return;
+    }
+
+    const sessionKey = agentSessionKey(agent);
+    const query = diffQueryForAgent(agent);
+    if (!query) {
+      state.diff.agentId = agent.id;
+      state.diff.sessionKey = sessionKey;
+      state.diff.loading = false;
+      state.diff.data = null;
+      state.diff.error = 'no repository context';
+      renderStage(true);
+      return;
+    }
+
+    const sameSession = state.diff.sessionKey === sessionKey;
+    const age = Date.now() - (state.diff.lastFetchedAt || 0);
+    if (!force && sameSession && (state.diff.loading || age < 4000)) {
+      return;
+    }
+
+    const targetSessionKey = sessionKey;
+    state.diff.agentId = agent.id;
+    state.diff.sessionKey = targetSessionKey;
+    if (!sameSession) {
+      state.diff.loading = true;
+      state.diff.data = null;
+      state.diff.error = null;
+      state.diff.filter = '';
+      state.diff.commitMsg = '';
+      state.diff.focusedFile = '';
+      state.diff.allCollapsed = false;
+      state.diff.collapsedFiles = new Set();
+      renderStage(true);
+    } else {
+      state.diff.loading = true;
+    }
+
+    try {
+      const resp = await fetch(`/api/diff?${query}`);
+      const res = await resp.json();
+      if (state.diff.sessionKey !== targetSessionKey) return;
+      state.diff.loading = false;
+      state.diff.lastFetchedAt = Date.now();
+      if (!resp.ok || !res.ok) {
+        state.diff.error = res.error || 'failed to load git diff';
+      } else {
+        state.diff.data = res;
+        state.diff.error = null;
+      }
+    } catch (err) {
+      if (state.diff.sessionKey !== targetSessionKey) return;
+      state.diff.loading = false;
+      state.diff.lastFetchedAt = Date.now();
+      state.diff.error = err.message || String(err);
+    }
+    renderStage(true);
+  }
+
+  function scrollToDiffFile(filePath) {
+    if (!filePath || !els.stage) return;
+    requestAnimationFrame(() => {
+      const cards = els.stage.querySelectorAll('[data-diff-file-card]');
+      for (const el of cards) {
+        const p = el.getAttribute('data-diff-file-card') || '';
+        if (p === filePath || filePath.endsWith(`/${p}`) || p.endsWith(`/${filePath}`)) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          break;
+        }
+      }
+    });
+  }
+
   function bindStageEventsOnce() {
     if (bound || !els.stage) return;
     bound = true;
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.activeTab === 'diff' && state.diff.expanded) {
+        state.diff.expanded = false;
+        renderStage(true);
+      }
+    });
+
+    els.stage.addEventListener('input', (e) => {
+      const filterEl = e.target.closest('[data-diff-filter]');
+      if (filterEl) {
+        const pos = filterEl.selectionStart;
+        state.diff.filter = filterEl.value;
+        renderStage(true);
+        const next = els.stage.querySelector('[data-diff-filter]');
+        if (next) {
+          next.focus();
+          if (typeof pos === 'number') next.setSelectionRange(pos, pos);
+        }
+        return;
+      }
+      const msgEl = e.target.closest('[data-diff-commit-msg]');
+      if (msgEl) {
+        state.diff.commitMsg = msgEl.value;
+      }
+    });
+
+    els.stage.addEventListener('change', (e) => {
+      const viewedChk = e.target.closest('[data-diff-viewed]');
+      if (viewedChk) {
+        const filePath = viewedChk.dataset.diffViewed;
+        const scope = viewedChk.dataset.diffScope || '';
+        const key = `${scope}::${filePath}`;
+        if (viewedChk.checked) {
+          state.diff.viewedFiles.add(key);
+          state.diff.collapsedFiles.add(filePath);
+        } else {
+          state.diff.viewedFiles.delete(key);
+          state.diff.collapsedFiles.delete(filePath);
+        }
+        persistDiffViewed();
+        renderStage(true);
+      }
+    });
 
     els.stage.addEventListener('click', (e) => {
       const tabBtn = e.target.closest('[data-tab]');
@@ -717,7 +855,100 @@
         if (state.activeTab === 'telemetry') {
           loadS1DebugForSelected(true);
           loadS2WhyForSelected({ auto: true, force: true });
+        } else if (state.activeTab === 'diff') {
+          loadDiffForSelected(true);
         }
+        renderStage(true);
+        return;
+      }
+
+      const diffExpandBtn = e.target.closest('[data-diff-expand]');
+      if (diffExpandBtn) {
+        state.diff.expanded = !state.diff.expanded;
+        renderStage(true);
+        return;
+      }
+
+      const diffModeBtn = e.target.closest('[data-diff-mode]');
+      if (diffModeBtn) {
+        const mode = diffModeBtn.dataset.diffMode;
+        if (mode === 'unified' || mode === 'split') {
+          state.diff.viewMode = mode;
+          persistDiffMode(mode);
+          renderStage(true);
+        }
+        return;
+      }
+
+      const diffTreeBtn = e.target.closest('[data-diff-tree]');
+      if (diffTreeBtn) {
+        const currentlyShown =
+          state.diff.showTree !== false && (state.diff.expanded || state.diff.showTree === true);
+        state.diff.showTree = !currentlyShown;
+        renderStage(true);
+        return;
+      }
+
+      const diffCollapseAllBtn = e.target.closest('[data-diff-collapse-all]');
+      if (diffCollapseAllBtn) {
+        const files = Array.isArray(state.diff.data?.files) ? state.diff.data.files : [];
+        if (state.diff.allCollapsed) {
+          state.diff.collapsedFiles.clear();
+          state.diff.allCollapsed = false;
+        } else {
+          files.forEach((f) => state.diff.collapsedFiles.add(f.path));
+          state.diff.allCollapsed = true;
+        }
+        renderStage(true);
+        return;
+      }
+
+      const diffRefreshBtn = e.target.closest('[data-diff-refresh]');
+      if (diffRefreshBtn) {
+        loadDiffForSelected(true);
+        return;
+      }
+
+      const diffToggleFileBtn = e.target.closest('[data-diff-toggle-file]');
+      if (diffToggleFileBtn) {
+        const fp = diffToggleFileBtn.dataset.diffToggleFile;
+        if (state.diff.collapsedFiles.has(fp)) {
+          state.diff.collapsedFiles.delete(fp);
+        } else {
+          state.diff.collapsedFiles.add(fp);
+        }
+        renderStage(true);
+        return;
+      }
+
+      const diffCopyPathBtn = e.target.closest('[data-diff-copy-path]');
+      if (diffCopyPathBtn) {
+        const fp = diffCopyPathBtn.dataset.diffCopyPath;
+        if (fp) {
+          copyTextToClipboard(fp).then(
+            () => HUD.showToast && HUD.showToast(`Copied ${fp}`),
+            () => HUD.showToast && HUD.showToast('Copy failed')
+          );
+        }
+        return;
+      }
+
+      const diffJumpBtn = e.target.closest('[data-diff-jump]');
+      if (diffJumpBtn) {
+        const fp = diffJumpBtn.dataset.diffJump;
+        state.diff.focusedFile = fp;
+        state.diff.collapsedFiles.delete(fp);
+        renderStage(true);
+        scrollToDiffFile(fp);
+        return;
+      }
+
+      const jumpDiffFromGs = e.target.closest('[data-jump-diff]');
+      if (jumpDiffFromGs) {
+        const fp = jumpDiffFromGs.dataset.jumpDiff;
+        state.activeTab = 'diff';
+        state.diff.focusedFile = fp;
+        loadDiffForSelected(true).then(() => scrollToDiffFile(fp));
         renderStage(true);
         return;
       }
@@ -809,7 +1040,12 @@
 
       const shipBtn = e.target.closest('[data-ws-ship]');
       if (shipBtn) {
-        runWorkspaceAction('ship', shipBtn.dataset.wsShip, shipBtn.dataset.wsMsg || '', shipBtn);
+        let msg = shipBtn.dataset.wsMsg || '';
+        if (shipBtn.dataset.wsMsgInput === 'true') {
+          const input = els.stage.querySelector('[data-diff-commit-msg]');
+          if (input && input.value.trim()) msg = input.value.trim();
+        }
+        runWorkspaceAction('ship', shipBtn.dataset.wsShip, msg, shipBtn);
         return;
       }
 
@@ -870,6 +1106,7 @@
 
     const agent = getSelectedAgent();
     if (!agent) {
+      if (els.hudRoot) els.hudRoot.classList.remove('is-diff-expanded');
       const emptySig = 'empty';
       if (!force && lastStageSig === emptySig) return;
       lastStageSig = emptySig;
@@ -886,9 +1123,17 @@
     const tr = state.trace;
     const s1d = state.s1Debug;
     const s2w = state.s2Why;
+    const df = state.diff;
     if (state.activeTab === 'telemetry') {
       loadS1DebugForSelected(false);
       loadS2WhyForSelected({ auto: true, force: false });
+    } else if (state.activeTab === 'diff') {
+      loadDiffForSelected(false);
+    }
+
+    if (els.hudRoot) {
+      const isExpandedDiff = state.activeTab === 'diff' && Boolean(df.expanded);
+      els.hudRoot.classList.toggle('is-diff-expanded', isExpandedDiff);
     }
     const turns = Array.isArray(tr.data?.turns) ? tr.data.turns : [];
     const lastTurn = turns.length > 0 ? turns[turns.length - 1] : null;
@@ -934,6 +1179,21 @@
       s2UpdatedAt: s2w.data ? s2w.data.updatedAt || '' : '',
       s2AnswerLen: s2w.data && s2w.data.answer ? s2w.data.answer.length : 0,
       s2Error: s2w.error || '',
+      diffSessionKey: df.sessionKey,
+      diffLoading: df.loading,
+      diffError: df.error || '',
+      diffFiles: df.data ? df.data.totalFiles : -1,
+      diffAdd: df.data ? df.data.totalAdd : 0,
+      diffDel: df.data ? df.data.totalDel : 0,
+      diffWsStatus: df.data ? df.data.workspaceStatus || '' : '',
+      diffMode: df.viewMode,
+      diffExpanded: df.expanded,
+      diffShowTree: df.showTree,
+      diffFilter: df.filter,
+      diffFocused: df.focusedFile,
+      diffAllCollapsed: df.allCollapsed,
+      diffCollapsed: Array.from(df.collapsedFiles),
+      diffViewedSize: df.viewedFiles.size,
     });
     if (!force && sig === lastStageSig) return;
     lastStageSig = sig;
@@ -941,6 +1201,8 @@
     let panelBody = '';
     if (state.activeTab === 'telemetry') {
       panelBody = renderTelemetryHtml(agent);
+    } else if (state.activeTab === 'diff') {
+      panelBody = renderDiffHtml(agent);
     } else if (state.activeTab === 'pray') {
       panelBody = renderPrayHtml(agent);
     } else if (state.activeTab === 'godspeed') {
@@ -951,11 +1213,16 @@
       panelBody = renderTraceHtml(agent);
     }
 
+    const diffCount =
+      df.sessionKey === agentSessionKey(agent) && df.data && df.data.totalFiles > 0
+        ? df.data.totalFiles
+        : 0;
     const tabsHtml = tabs
       .map((t) => {
         const isPhaseTab = t === 'pray' || t === 'godspeed' || t === 'fin';
         const cls = `hud-tab ${isPhaseTab ? `hud-tab-phase tab-${t}` : ''} ${state.activeTab === t ? 'active' : ''}`;
-        return `<button type="button" class="${cls}" data-tab="${t}">${TAB_LABELS[t] || t}</button>`;
+        const label = t === 'diff' && diffCount > 0 ? `${TAB_LABELS[t]} (${diffCount})` : TAB_LABELS[t] || t;
+        return `<button type="button" class="${cls}" data-tab="${t}">${label}</button>`;
       })
       .join('');
 
@@ -999,6 +1266,9 @@
       const stResp = await fetch('/api/state');
       if (stResp.ok) {
         state.latestPayload = await stResp.json();
+        if (state.activeTab === 'diff') {
+          await loadDiffForSelected(true);
+        }
         renderStage(true);
       }
     } catch (err) {

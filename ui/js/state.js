@@ -42,6 +42,42 @@
     }
   }
 
+  const DIFF_VIEWED_KEY = 'illuminate.hud.diffViewed';
+  const DIFF_MODE_KEY = 'illuminate.hud.diffViewMode';
+  const savedDiffViewed = new Set();
+  let savedDiffMode = 'unified';
+  try {
+    const rawViewed = window.localStorage.getItem(DIFF_VIEWED_KEY);
+    if (rawViewed) {
+      const arr = JSON.parse(rawViewed);
+      if (Array.isArray(arr)) {
+        arr.forEach((k) => {
+          if (typeof k === 'string' && k) savedDiffViewed.add(k);
+        });
+      }
+    }
+    const mode = window.localStorage.getItem(DIFF_MODE_KEY);
+    if (mode === 'unified' || mode === 'split') savedDiffMode = mode;
+  } catch {
+    // ignore storage restrictions
+  }
+
+  function persistDiffViewed() {
+    try {
+      window.localStorage.setItem(DIFF_VIEWED_KEY, JSON.stringify(Array.from(savedDiffViewed).slice(-300)));
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
+  function persistDiffMode(mode) {
+    try {
+      window.localStorage.setItem(DIFF_MODE_KEY, mode);
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+
   const state = {
     theme: savedTheme,
     latestPayload: {
@@ -51,7 +87,7 @@
       liveCount: 0,
     },
     selectedId: null,
-    activeTab: 'trace', // 'trace' | 'telemetry' | 'pray' | 'godspeed' | 'fin'
+    activeTab: 'trace', // 'trace' | 'telemetry' | 'diff' | 'pray' | 'godspeed' | 'fin'
     expandedPrompts: new Set(),
     expandedDrawers: new Set(),
     checkedHuman: savedHumanChecks,
@@ -83,6 +119,23 @@
       data: null,
       error: null,
       lastFetchedAt: 0,
+    },
+    diff: {
+      agentId: null,
+      sessionKey: null,
+      loading: false,
+      data: null,
+      error: null,
+      lastFetchedAt: 0,
+      viewMode: savedDiffMode,
+      expanded: false,
+      showTree: null, // null = auto (open when expanded), boolean = user override
+      filter: '',
+      commitMsg: '',
+      focusedFile: '',
+      allCollapsed: false,
+      collapsedFiles: new Set(),
+      viewedFiles: savedDiffViewed,
     },
   };
 
@@ -159,9 +212,9 @@
 
   // Progressive tab unlock list based on agent lifecycle phase.
   function unlockedTabsForPhase(phase) {
-    if (phase === 'fin') return ['trace', 'telemetry', 'pray', 'godspeed', 'fin'];
-    if (phase === 'godspeed') return ['trace', 'telemetry', 'pray', 'godspeed'];
-    return ['trace', 'telemetry'];
+    if (phase === 'fin') return ['trace', 'telemetry', 'diff', 'pray', 'godspeed', 'fin'];
+    if (phase === 'godspeed') return ['trace', 'telemetry', 'diff', 'pray', 'godspeed'];
+    return ['trace', 'telemetry', 'diff'];
   }
 
   function formatDurationMs(ms) {
@@ -237,6 +290,8 @@
     agentDisplayName,
     agentSidebarPath,
     toggleHumanCheck,
+    persistDiffViewed,
+    persistDiffMode,
     showToast,
   };
 })();

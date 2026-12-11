@@ -506,6 +506,74 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": ws})
 	})
 
+	// Structured GitHub-style git diff endpoint:
+	// GET /api/diff?pid=<pid>&conversation=<id>&workspace=<wsId>&commit=<sha>&cwd=<dir>&context=<n>
+	mux.HandleFunc("/api/diff", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, types.DiffResponse{OK: false, Error: "GET required"})
+			return
+		}
+		q := r.URL.Query()
+		wsID := strings.TrimSpace(q.Get("workspace"))
+		convID := strings.TrimSpace(q.Get("conversation"))
+		commitSHA := strings.TrimSpace(q.Get("commit"))
+		repoCWD := strings.TrimSpace(q.Get("cwd"))
+		ctxLines, _ := strconv.Atoi(strings.TrimSpace(q.Get("context")))
+
+		if pidStr := strings.TrimSpace(q.Get("pid")); pidStr != "" {
+			if pid, err := strconv.Atoi(pidStr); err == nil && pid > 0 {
+				fp, proc := agents.FindTranscriptForPID(pid)
+				if proc != nil {
+					if repoCWD == "" && proc.CWD != nil {
+						repoCWD = strings.TrimSpace(*proc.CWD)
+					}
+					if convID == "" && proc.ActiveConversationID != "" {
+						convID = strings.TrimSpace(proc.ActiveConversationID)
+					}
+				}
+				if convID == "" && fp != "" {
+					if tr, err := agents.LoadTurnTrace(fp); err == nil && tr.ConversationID != "" {
+						convID = strings.TrimSpace(tr.ConversationID)
+					}
+				}
+			}
+		}
+
+		// If no active workspace is specified and we have a conversation with a completed commit,
+		// supply its commit/cwd as fallback when BuildDiff finds no active workspace.
+		if wsID == "" && commitSHA == "" && convID != "" {
+			if completed, err := tasks.LoadCompleted(tasks.DefaultStorePath()); err == nil {
+				for _, t := range completed {
+					if strings.TrimSpace(t.Agent.ConversationID) == convID {
+						if t.Workspace != nil && t.Workspace.ID != "" {
+							wsID = t.Workspace.ID
+						}
+						if commitSHA == "" && t.Git.Commit != "" {
+							commitSHA = strings.TrimSpace(t.Git.Commit)
+						}
+						if repoCWD == "" && t.CWD != "" {
+							repoCWD = strings.TrimSpace(t.CWD)
+						}
+						break
+					}
+				}
+			}
+		}
+
+		resp := s.wsMgr().BuildDiff(workspace.DiffInput{
+			WorkspaceID:    wsID,
+			ConversationID: convID,
+			RepoCWD:        repoCWD,
+			CommitSHA:      commitSHA,
+			ContextLines:   ctxLines,
+		})
+		status := http.StatusOK
+		if !resp.OK {
+			status = http.StatusInternalServerError
+		}
+		writeJSON(w, status, resp)
+	})
+
 	// Open a PR / commit URL in the default browser (used by View Results in WKWebView).
 	mux.HandleFunc("/api/open-url", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

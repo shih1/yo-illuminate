@@ -747,6 +747,7 @@
                 const jumpBtn = f.traceLoc
                   ? `<button type="button" class="hud-inspect-btn" data-jump-span="${f.traceLoc.flatIdx}" data-jump-expand="${esc(f.traceLoc.expandKey)}" title="Jump to span in Trace">↗ Trace</button>`
                   : '';
+                const diffJumpBtn = `<button type="button" class="hud-inspect-btn" data-jump-diff="${esc(f.path)}" title="Open file in GitHub Diff tab">↗ Diff</button>`;
                 return `
                   <div class="hud-ledger-row">
                     <div class="hud-ledger-main">
@@ -757,6 +758,7 @@
                       <div class="hud-ledger-right">
                         ${diffBadge}
                         <span>${f.edits} edit${f.edits === 1 ? '' : 's'}</span>
+                        ${diffJumpBtn}
                         <button type="button" class="hud-inspect-btn ${isOpen ? 'is-open' : ''}" data-drawer="${esc(key)}">
                           inspect ${isOpen ? '▾' : '▸'}
                         </button>

@@ -166,6 +166,54 @@ type Workspace struct {
 	UpdatedAt      string `json:"updatedAt"`
 }
 
+// DiffLine is a single line inside a unified diff hunk.
+type DiffLine struct {
+	Type   string `json:"type"` // "ctx" | "add" | "del"
+	OldNum int    `json:"oldNum,omitempty"`
+	NewNum int    `json:"newNum,omitempty"`
+	Text   string `json:"text"`
+}
+
+// DiffHunk is a contiguous changed region within a DiffFile.
+type DiffHunk struct {
+	Header   string     `json:"header"`
+	OldStart int        `json:"oldStart"`
+	OldLines int        `json:"oldLines"`
+	NewStart int        `json:"newStart"`
+	NewLines int        `json:"newLines"`
+	Lines    []DiffLine `json:"lines"`
+}
+
+// DiffFile is a structured file entry returned by GET /api/diff.
+type DiffFile struct {
+	Path       string     `json:"path"`
+	OldPath    string     `json:"oldPath,omitempty"`
+	Status     string     `json:"status"` // "A" | "M" | "D" | "R"
+	Binary     bool       `json:"binary,omitempty"`
+	Truncated  bool       `json:"truncated,omitempty"`
+	Untracked  bool       `json:"untracked,omitempty"`
+	Insertions int        `json:"insertions"`
+	Deletions  int        `json:"deletions"`
+	Hunks      []DiffHunk `json:"hunks"`
+}
+
+// DiffResponse is returned by GET /api/diff for the expandable GitHub-style Diff tab.
+type DiffResponse struct {
+	OK              bool       `json:"ok"`
+	Source          string     `json:"source"` // "workspace" | "commit" | "working_tree" | "none"
+	Repo            string     `json:"repo,omitempty"`
+	BaseRef         string     `json:"baseRef,omitempty"`
+	HeadRef         string     `json:"headRef,omitempty"`
+	WorkspaceID     string     `json:"workspaceId,omitempty"`
+	WorkspaceStatus string     `json:"workspaceStatus,omitempty"`
+	TotalFiles      int        `json:"totalFiles"`
+	TotalAdd        int        `json:"totalAdd"`
+	TotalDel        int        `json:"totalDel"`
+	Truncated       bool       `json:"truncated,omitempty"`
+	Files           []DiffFile `json:"files"`
+	Error           string     `json:"error,omitempty"`
+}
+
 // CompletedTaskPlanResponse is returned by GET /api/tasks/plan?id=<taskId>.
 type CompletedTaskPlanResponse struct {
 	OK      bool   `json:"ok"`
