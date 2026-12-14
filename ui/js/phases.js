@@ -415,10 +415,15 @@
     const initialPrompt = String(prayTurns[0].userPrompt || '').trim();
     const specText = String(specTurn.assistantOutput || '').trim();
     const parsed = parsePraySpec(specText);
-    const pctBadge =
-      agent.pPercent != null
-        ? `<span class="hud-phase-chip is-purple">P(godspeed) ${esc(agent.pPercent)}%</span>`
-        : '';
+    let pctBadge = '';
+    if (agent.pPercent != null) {
+      const updCls = agent.s1Status === 'updating' ? ' is-updating' : '';
+      pctBadge = `<span class="hud-phase-chip is-purple${updCls}">P(godspeed) ${esc(agent.pPercent)}%</span>`;
+    } else if (agent.s1Status === 'scoring' || agent.s1Status === 'updating') {
+      pctBadge = '<span class="hud-phase-chip is-purple is-pending">P(godspeed) pending</span>';
+    } else if (agent.s1Status === 'offline') {
+      pctBadge = '<span class="hud-phase-chip is-offline">P(godspeed) offline</span>';
+    }
 
     const earlierTurns = prayTurns.filter((t) => t !== specTurn);
     const dialKey = `pray-dial:${agent.id}`;

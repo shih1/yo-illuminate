@@ -3,6 +3,10 @@ package s1
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -11,8 +15,9 @@ import (
 )
 
 const (
-	offlineBackoffMs = 5000
-	maxHistoryPoints = 40
+	offlineBackoffMs          = 5000
+	maxHistoryPoints          = 40
+	maxTurnFilterCacheEntries = 2000
 )
 
 type cacheEntry struct {
@@ -77,7 +82,104 @@ var (
 	srvLastLatencyMs  *int64
 	srvLastError      *string
 	srvOfflineUntilMs int64
+
+	turnCachePathOverride string
+	turnCachePathCustom   bool
+	turnCacheLoaded       bool
 )
+
+func defaultTurnFilterCachePath() string {
+	if turnCachePathCustom {
+		return turnCachePathOverride
+	}
+	if env := strings.TrimSpace(os.Getenv("ILLUMINATE_S1_CACHE_PATH")); env != "" {
+		return env
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".illuminate", "s1-turn-filter-cache.json")
+}
+
+// SetTurnFilterCachePath overrides the disk persistence path (empty string disables disk I/O).
+func SetTurnFilterCachePath(path string) {
+	queueMu.Lock()
+	turnCachePathOverride = path
+	turnCachePathCustom = true
+	turnCacheLoaded = false
+	queueMu.Unlock()
+}
+
+func ensureTurnFilterCacheLoadedLocked() {
+	if turnCacheLoaded {
+		return
+	}
+	turnCacheLoaded = true
+	path := defaultTurnFilterCachePath()
+	if path == "" {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var disk map[string]TurnFilterScore
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		return
+	}
+	for k, v := range disk {
+		if _, exists := turnFilterCache[k]; !exists {
+			turnFilterCache[k] = v
+		}
+	}
+}
+
+func snapshotTurnFilterCacheLocked() (map[string]TurnFilterScore, string) {
+	path := defaultTurnFilterCachePath()
+	if path == "" {
+		return nil, ""
+	}
+	// Trim oldest entries if over cap before persisting.
+	if len(turnFilterCache) > maxTurnFilterCacheEntries {
+		type kv struct {
+			k  string
+			ts string
+		}
+		items := make([]kv, 0, len(turnFilterCache))
+		for k, v := range turnFilterCache {
+			items = append(items, kv{k: k, ts: v.EvaluatedAt})
+		}
+		sort.Slice(items, func(i, j int) bool { return items[i].ts < items[j].ts })
+		drop := len(items) - maxTurnFilterCacheEntries
+		for i := 0; i < drop; i++ {
+			delete(turnFilterCache, items[i].k)
+		}
+	}
+	snap := make(map[string]TurnFilterScore, len(turnFilterCache))
+	for k, v := range turnFilterCache {
+		snap[k] = v
+	}
+	return snap, path
+}
+
+func writeTurnFilterCacheFile(snap map[string]TurnFilterScore, path string) {
+	if path == "" || snap == nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	data, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
+}
 
 func ResetCache() {
 	queueMu.Lock()
@@ -87,6 +189,7 @@ func ResetCache() {
 	turnFilterCache = make(map[string]TurnFilterScore)
 	pendingFilterJobs = make(map[string]filterJob)
 	pendingFilterOrder = nil
+	turnCacheLoaded = false
 	srvOfflineUntilMs = 0
 	srvLastError = nil
 	if srvStatus == "offline" {
@@ -110,12 +213,17 @@ func RefreshCache() {
 	turnFilterCache = make(map[string]TurnFilterScore)
 	pendingFilterJobs = make(map[string]filterJob)
 	pendingFilterOrder = nil
+	turnCacheLoaded = true
 	srvOfflineUntilMs = 0
 	srvLastError = nil
 	if srvStatus == "offline" {
 		srvStatus = "idle"
 	}
+	snap, path := snapshotTurnFilterCacheLocked()
 	queueMu.Unlock()
+	if path != "" {
+		writeTurnFilterCacheFile(snap, path)
+	}
 }
 
 func GetQueueServerStatus() types.S1ServerBadgeStatus {
@@ -153,31 +261,33 @@ func pumpQueue() {
 			return
 		}
 
-		// Priority 1: drain Stage 1 per-turn load-bearing filter jobs before Stage 2 readiness.
-		if len(pendingFilterJobs) > 0 {
+		// Priority 1: serve Stage 2 readiness jobs immediately so no agent's Stage 1 backlog
+		// ever starves another agent's % readout.
+		if len(pendingByAgent) > 0 {
 			var nextKey string
-			for len(pendingFilterOrder) > 0 {
-				cand := pendingFilterOrder[0]
-				pendingFilterOrder = pendingFilterOrder[1:]
-				if _, ok := pendingFilterJobs[cand]; ok {
+			for len(pendingOrder) > 0 {
+				cand := pendingOrder[0]
+				pendingOrder = pendingOrder[1:]
+				if _, ok := pendingByAgent[cand]; ok {
 					nextKey = cand
 					break
 				}
 			}
 			if nextKey == "" {
-				for k := range pendingFilterJobs {
+				for k := range pendingByAgent {
 					nextKey = k
 					break
 				}
 			}
-			fjob := pendingFilterJobs[nextKey]
-			delete(pendingFilterJobs, nextKey)
-			activeFilterJob = &fjob
+			job := pendingByAgent[nextKey]
+			delete(pendingByAgent, nextKey)
+			activeJob = &job
+			srvEndpoint = job.endpoint
 			queueMu.Unlock()
 
-			p, err := ProbeLoadBearing(fjob.role, fjob.text, ProbeOptions{
-				Endpoint: fjob.endpoint,
-				Model:    fjob.model,
+			res, err := ProbeSystemOne(job.stateText, ProbeOptions{
+				Endpoint: job.endpoint,
+				Model:    job.model,
 			})
 
 			queueMu.Lock()
@@ -186,60 +296,85 @@ func pumpQueue() {
 				srvStatus = "offline"
 				srvLastError = &msg
 				srvOfflineUntilMs = time.Now().UnixMilli() + offlineBackoffMs
-				pendingFilterJobs = make(map[string]filterJob)
-				pendingFilterOrder = nil
 				pendingByAgent = make(map[string]probeJob)
 				pendingOrder = nil
-				activeFilterJob = nil
+				activeJob = nil
 				queueMu.Unlock()
 				return
 			}
+
 			srvStatus = "online"
+			srvModel = &res.Model
+			srvLastLatencyMs = res.LatencyMs
 			srvLastError = nil
 			srvOfflineUntilMs = 0
-			turnFilterCache[fjob.key] = TurnFilterScore{
-				Score:       p,
-				Keep:        p >= LoadBearingThreshold,
-				EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
+
+			entry, ok := cacheByAgent[job.agentID]
+			if !ok {
+				entry = &cacheEntry{}
+				cacheByAgent[job.agentID] = entry
 			}
-			activeFilterJob = nil
+			entry.lastHash = job.stateHash
+			entry.lastResult = res
+
+			turnNum := job.turnHint
+			if turnNum <= 0 {
+				turnNum = len(entry.history) + 1
+			}
+			pt := types.HistoryPoint{
+				Turn:          turnNum,
+				P:             res.PPercent,
+				ContextTokens: job.contextTokens,
+			}
+			if n := len(entry.history); n > 0 &&
+				entry.history[n-1].Turn == turnNum &&
+				entry.history[n-1].ContextTokens == job.contextTokens {
+				entry.history[n-1] = pt
+			} else {
+				entry.history = append(entry.history, pt)
+				if len(entry.history) > maxHistoryPoints {
+					entry.history = entry.history[1:]
+				}
+			}
+			activeJob = nil
 			moreWork := (len(pendingFilterJobs) > 0 || len(pendingByAgent) > 0) && time.Now().UnixMilli() >= srvOfflineUntilMs
 			queueMu.Unlock()
+
 			if !moreWork {
 				return
 			}
 			continue
 		}
 
-		if len(pendingByAgent) == 0 {
+		// Priority 2: drain Stage 1 per-turn load-bearing filter jobs in the background.
+		if len(pendingFilterJobs) == 0 {
 			queueMu.Unlock()
 			return
 		}
 
 		var nextKey string
-		for len(pendingOrder) > 0 {
-			cand := pendingOrder[0]
-			pendingOrder = pendingOrder[1:]
-			if _, ok := pendingByAgent[cand]; ok {
+		for len(pendingFilterOrder) > 0 {
+			cand := pendingFilterOrder[0]
+			pendingFilterOrder = pendingFilterOrder[1:]
+			if _, ok := pendingFilterJobs[cand]; ok {
 				nextKey = cand
 				break
 			}
 		}
 		if nextKey == "" {
-			for k := range pendingByAgent {
+			for k := range pendingFilterJobs {
 				nextKey = k
 				break
 			}
 		}
-		job := pendingByAgent[nextKey]
-		delete(pendingByAgent, nextKey)
-		activeJob = &job
-		srvEndpoint = job.endpoint
+		fjob := pendingFilterJobs[nextKey]
+		delete(pendingFilterJobs, nextKey)
+		activeFilterJob = &fjob
 		queueMu.Unlock()
 
-		res, err := ProbeSystemOne(job.stateText, ProbeOptions{
-			Endpoint: job.endpoint,
-			Model:    job.model,
+		p, err := ProbeLoadBearing(fjob.role, fjob.text, ProbeOptions{
+			Endpoint: fjob.endpoint,
+			Model:    fjob.model,
 		})
 
 		queueMu.Lock()
@@ -248,50 +383,30 @@ func pumpQueue() {
 			srvStatus = "offline"
 			srvLastError = &msg
 			srvOfflineUntilMs = time.Now().UnixMilli() + offlineBackoffMs
+			pendingFilterJobs = make(map[string]filterJob)
+			pendingFilterOrder = nil
 			pendingByAgent = make(map[string]probeJob)
 			pendingOrder = nil
-			activeJob = nil
+			activeFilterJob = nil
 			queueMu.Unlock()
 			return
 		}
-
 		srvStatus = "online"
-		srvModel = &res.Model
-		srvLastLatencyMs = res.LatencyMs
 		srvLastError = nil
 		srvOfflineUntilMs = 0
-
-		entry, ok := cacheByAgent[job.agentID]
-		if !ok {
-			entry = &cacheEntry{}
-			cacheByAgent[job.agentID] = entry
+		turnFilterCache[fjob.key] = TurnFilterScore{
+			Score:       p,
+			Keep:        p >= LoadBearingThreshold,
+			EvaluatedAt: time.Now().UTC().Format(time.RFC3339),
 		}
-		entry.lastHash = job.stateHash
-		entry.lastResult = res
-
-		turnNum := job.turnHint
-		if turnNum <= 0 {
-			turnNum = len(entry.history) + 1
-		}
-		pt := types.HistoryPoint{
-			Turn:          turnNum,
-			P:             res.PPercent,
-			ContextTokens: job.contextTokens,
-		}
-		if n := len(entry.history); n > 0 &&
-			entry.history[n-1].Turn == turnNum &&
-			entry.history[n-1].ContextTokens == job.contextTokens {
-			entry.history[n-1] = pt
-		} else {
-			entry.history = append(entry.history, pt)
-			if len(entry.history) > maxHistoryPoints {
-				entry.history = entry.history[1:]
-			}
-		}
-		activeJob = nil
+		snap, cachePath := snapshotTurnFilterCacheLocked()
+		activeFilterJob = nil
 		moreWork := (len(pendingFilterJobs) > 0 || len(pendingByAgent) > 0) && time.Now().UnixMilli() >= srvOfflineUntilMs
 		queueMu.Unlock()
 
+		if cachePath != "" {
+			writeTurnFilterCacheFile(snap, cachePath)
+		}
 		if !moreWork {
 			return
 		}
@@ -319,6 +434,7 @@ func LookupTurnLoadBearing(role, text string, opts ProbeOptions, enqueue bool) (
 	key := hex.EncodeToString(h[:])
 
 	queueMu.Lock()
+	ensureTurnFilterCacheLoadedLocked()
 	if cached, ok := turnFilterCache[key]; ok {
 		queueMu.Unlock()
 		return cached, true

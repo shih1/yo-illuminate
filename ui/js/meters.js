@@ -35,11 +35,20 @@
     return '';
   }
 
+  function isPendingS1(agent) {
+    const hasPct = agent && agent.pPercent !== null && agent.pPercent !== undefined;
+    if (hasPct) return false;
+    return agent?.s1Status === 'scoring' || agent?.s1Status === 'updating';
+  }
+
   function sidebarPctLabel(agent, phase) {
     const hasPct = agent.pPercent !== null && agent.pPercent !== undefined;
     const rawPct = hasPct ? Math.max(0, Math.min(100, Number(agent.pPercent) || 0)) : 0;
     if (phase === 'fin') return '100%';
-    return hasPct ? `${rawPct}%` : '—';
+    if (hasPct) return `${rawPct}%`;
+    if (agent.s1Status === 'scoring' || agent.s1Status === 'updating') return 'pending';
+    if (agent.s1Status === 'offline') return 'offline';
+    return '—';
   }
 
   function renderSidebarVU(agent, phase) {
@@ -47,10 +56,11 @@
     const hasPct = agent.pPercent !== null && agent.pPercent !== undefined;
     const rawPct = hasPct ? Math.max(0, Math.min(100, Number(agent.pPercent) || 0)) : 0;
     const fillPct = phase === 'godspeed' || phase === 'fin' ? 100 : hasPct ? rawPct : 0;
+    const pendingCls = phase === 'pray' && isPendingS1(agent) ? ' is-pending' : '';
 
     return `
       <div class="hud-vu" aria-hidden="true">
-        <div class="hud-vu-track">
+        <div class="hud-vu-track${pendingCls}">
           <div class="hud-vu-fill" style="height:${fillPct}%"></div>
         </div>
       </div>
@@ -59,7 +69,18 @@
 
   function renderSidebarPctBadge(agent, phase) {
     if (phase === 'idle') return '';
-    return `<span class="hud-vu-pct">${HUD.esc(sidebarPctLabel(agent, phase))}</span>`;
+    const hasPct = agent.pPercent !== null && agent.pPercent !== undefined;
+    let extraCls = '';
+    if (phase === 'pray') {
+      if (!hasPct && (agent.s1Status === 'scoring' || agent.s1Status === 'updating')) {
+        extraCls = ' is-pending';
+      } else if (hasPct && agent.s1Status === 'updating') {
+        extraCls = ' is-updating';
+      } else if (!hasPct && agent.s1Status === 'offline') {
+        extraCls = ' is-offline';
+      }
+    }
+    return `<span class="hud-vu-pct${extraCls}">${HUD.esc(sidebarPctLabel(agent, phase))}</span>`;
   }
 
   function normalizeTurnHistory(agent) {

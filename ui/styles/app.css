@@ -360,10 +360,10 @@ body {
   background: var(--h-vu-fin);
 }
 
-/* Hover-only % readout on right side of sidebar tile */
+/* Always-visible % / pending readout on right side of sidebar tile */
 .hud-vu-pct {
   flex-shrink: 0;
-  opacity: 0;
+  opacity: 1;
   pointer-events: none;
   padding: 2px 6px;
   border-radius: 0;
@@ -379,8 +379,47 @@ body {
   transition: opacity 0.12s ease;
 }
 
-.hud-side-tile:hover .hud-vu-pct {
-  opacity: 1;
+@keyframes hudPendingPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@keyframes hudPendingDots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+  100% { content: ""; }
+}
+
+.hud-vu-pct.is-pending,
+.hud-phase-chip.is-pending {
+  animation: hudPendingPulse 1.4s ease-in-out infinite;
+}
+
+.hud-vu-pct.is-pending::after,
+.hud-phase-chip.is-pending::after {
+  content: "";
+  display: inline-block;
+  width: 1.5em;
+  text-align: left;
+  animation: hudPendingDots 1.4s steps(1, end) infinite;
+}
+
+.hud-vu-pct.is-updating,
+.hud-phase-chip.is-updating {
+  animation: hudPendingPulse 1.8s ease-in-out infinite;
+}
+
+.hud-vu-pct.is-offline,
+.hud-phase-chip.is-offline {
+  opacity: 0.65;
+  color: var(--h-muted);
+}
+
+.hud-vu-track.is-pending .hud-vu-fill {
+  height: 45% !important;
+  animation: hudPendingPulse 1.4s ease-in-out infinite;
 }
 
 .st-godspeed .hud-vu-pct {

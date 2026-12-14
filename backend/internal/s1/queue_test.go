@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 )
 
 func TestRefreshCachePreservesHistoryAndForcesReprobe(t *testing.T) {
+	SetTurnFilterCachePath("")
 	ResetCache()
 	defer ResetCache()
 
@@ -105,4 +109,146 @@ func TestRefreshCachePreservesHistoryAndForcesReprobe(t *testing.T) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for refreshed S1 probe to complete")
+}
+
+func TestStage2PrioritizedAheadOfStage1FilterJobs(t *testing.T) {
+	SetTurnFilterCachePath("")
+	ResetCache()
+	defer ResetCache()
+
+	var mu sync.Mutex
+	var order []string
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstOnce := sync.Once{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req s1RequestPayload
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_, isGodspeed := req.Questions["godspeed"]
+		kind := "stage1"
+		if isGodspeed {
+			kind = "stage2"
+		}
+		mu.Lock()
+		order = append(order, kind)
+		isFirst := len(order) == 1
+		mu.Unlock()
+
+		if isFirst {
+			firstOnce.Do(func() { close(firstStarted) })
+			<-releaseFirst
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if isGodspeed {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"model":   "clef-flash",
+				"answers": map[string]any{"godspeed": map[string]any{"noul": 0.81}},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model":   "clef-flash",
+			"answers": map[string]any{"load_bearing": map[string]any{"noul": 0.9}},
+		})
+	}))
+	defer srv.Close()
+
+	// Kick off first Stage 1 job so worker is busy while we queue more Stage 1 + Stage 2 jobs.
+	LookupTurnLoadBearing("user", "turn one", ProbeOptions{Endpoint: srv.URL, Model: "clef-flash"}, true)
+	<-firstStarted
+
+	LookupTurnLoadBearing("user", "turn two", ProbeOptions{Endpoint: srv.URL, Model: "clef-flash"}, true)
+	LookupTurnLoadBearing("user", "turn three", ProbeOptions{Endpoint: srv.URL, Model: "clef-flash"}, true)
+	GetCachedImpulse("conv:fast", "clear plan ready to code", LookupOptions{
+		Endpoint: srv.URL,
+		Model:    "clef-flash",
+		ModelID:  "clef-flash",
+		TurnHint: 1,
+	})
+
+	close(releaseFirst)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(order)
+		mu.Unlock()
+		if n >= 4 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	mu.Lock()
+	got := append([]string(nil), order...)
+	mu.Unlock()
+	if len(got) < 2 || got[1] != "stage2" {
+		t.Fatalf("expected stage2 to run immediately after in-flight job, got order=%v", got)
+	}
+}
+
+func TestTurnFilterCachePersistsAndReloadsFromDisk(t *testing.T) {
+	cachePath := filepath.Join(t.TempDir(), "s1-turn-filter-cache.json")
+	SetTurnFilterCachePath(cachePath)
+	ResetCache()
+	defer func() {
+		SetTurnFilterCachePath("")
+		ResetCache()
+	}()
+
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"model":   "clef-flash",
+			"answers": map[string]any{"load_bearing": map[string]any{"noul": 0.87}},
+		})
+	}))
+	defer srv.Close()
+
+	opts := ProbeOptions{Endpoint: srv.URL, Model: "clef-flash"}
+	_, known := LookupTurnLoadBearing("user", "build the auth endpoint", opts, true)
+	if known {
+		t.Fatalf("expected cold miss on first lookup")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if sc, ok := LookupTurnLoadBearing("user", "build the auth endpoint", opts, false); ok {
+			if !sc.Keep {
+				t.Fatalf("expected Keep=true, got %+v", sc)
+			}
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// Simulate daemon restart: clear in-memory cache and re-query with enqueue=false.
+	ResetCache()
+	hitsBefore := hits
+	sc, ok := LookupTurnLoadBearing("user", "build the auth endpoint", opts, false)
+	if !ok || !sc.Keep {
+		t.Fatalf("expected reloaded disk cache hit with Keep=true, got ok=%v sc=%+v", ok, sc)
+	}
+	if hits != hitsBefore {
+		t.Fatalf("expected zero HTTP calls on warm disk cache hit, got %d extra", hits-hitsBefore)
+	}
+}
+
+func TestBoundTurnForStage1TruncatesOversizedTurns(t *testing.T) {
+	short := "short user message"
+	if got := boundTurnForStage1(short, 2000); got != short {
+		t.Fatalf("expected short message unchanged, got %q", got)
+	}
+	huge := "HEAD_MARKER " + strings.Repeat("a", 5000) + " TAIL_MARKER"
+	got := boundTurnForStage1(huge, 2000)
+	if len([]rune(got)) > 2000 {
+		t.Fatalf("expected <= 2000 runes, got %d", len([]rune(got)))
+	}
+	if !strings.Contains(got, "HEAD_MARKER") || !strings.Contains(got, "TAIL_MARKER") {
+		t.Fatalf("expected head and tail markers preserved, got %q", got[:40]+"..."+got[len(got)-40:])
+	}
 }

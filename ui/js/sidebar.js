@@ -84,7 +84,7 @@
     const sig = JSON.stringify({
       theme: state.theme,
       selectedId: state.selectedId,
-      agents: agents.map((a) => [a.id, a.conversationId || '', agentSidebarPath(a), agentPhase(a), a.pPercent]),
+      agents: agents.map((a) => [a.id, a.conversationId || '', agentSidebarPath(a), agentPhase(a), a.pPercent, a.s1Status || '']),
     });
     if (!force && sig === lastSidebarSig) return;
     lastSidebarSig = sig;

@@ -914,6 +914,7 @@
       tab: state.activeTab,
       tabs,
       pPercent: agent.pPercent,
+      s1Status: agent.s1Status || '',
       historyLen: hist.length,
       historyLast: lastHist ? `${lastHist.turn}:${lastHist.p}` : '',
       contextTokens: agent.contextTokens,

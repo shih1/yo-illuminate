@@ -12,7 +12,29 @@ import (
 	"yo-illuminate/backend/internal/types"
 )
 
-const DefaultRequestTimeout = 30 * time.Second
+const (
+	DefaultRequestTimeout = 30 * time.Second
+	maxStage1TurnRunes    = 2000
+)
+
+// boundTurnForStage1 trims oversized single turns (head + tail) before Stage 1
+// load-bearing classification so giant assistant replies don't stall Clef-Flash.
+func boundTurnForStage1(text string, maxRunes int) string {
+	trimmed := strings.TrimSpace(text)
+	if maxRunes <= 0 {
+		return trimmed
+	}
+	runes := []rune(trimmed)
+	if len(runes) <= maxRunes {
+		return trimmed
+	}
+	headLen := (maxRunes * 2) / 3
+	tailLen := maxRunes - headLen - 3
+	if tailLen < 1 {
+		return string(runes[:maxRunes])
+	}
+	return strings.TrimRight(string(runes[:headLen]), " \t\n") + "\n…\n" + strings.TrimLeft(string(runes[len(runes)-tailLen:]), " \t\n")
+}
 
 // Shared HTTP client with keep-alive pooling for Clef-Flash.
 var s1HTTPClient = &http.Client{
@@ -153,7 +175,7 @@ func ProbeLoadBearing(role, text string, opts ProbeOptions) (float64, error) {
 
 	bodyBytes, err := json.Marshal(s1RequestPayload{
 		Model: model,
-		State: text,
+		State: boundTurnForStage1(text, maxStage1TurnRunes),
 		Questions: map[string]noulQuestion{
 			"load_bearing": {Type: "noul", Instructions: prompt},
 		},

@@ -676,6 +676,27 @@ func ScoreTranscriptFile(filePath string, opts ScoreOptions) types.AgentCard {
 		lookup.Status = "idle"
 	} else if !opts.SkipS1 && stateDbg.PendingFilterCount > 0 {
 		lookup = s1.PeekLastImpulse(s1Key)
+		if lookup.Result == nil {
+			// Cold start: immediately enqueue Stage 2 on the deterministic Stage-0 context
+			// so a real Clef-Flash % appears right away while Stage 1 refines in the background.
+			provDbg := BuildSystemOneStateWithOptions(agentLabel, repo, parsed, StateBuildOptions{
+				UseStage1Filter: false,
+				EnqueueStage1:   false,
+			})
+			if provDbg.StateText != "" {
+				turnHint := parsed.AssistantTurns
+				if turnHint <= 0 {
+					turnHint = 1
+				}
+				lookup = s1.GetCachedImpulse(s1Key, provDbg.StateText, s1.LookupOptions{
+					Endpoint:      s1Endpoint,
+					Model:         s1Model,
+					ModelID:       s1ModelID,
+					TurnHint:      turnHint,
+					ContextTokens: parsed.LastTurnContextTokens,
+				})
+			}
+		}
 	} else if hasContext && !opts.SkipS1 {
 		turnHint := parsed.AssistantTurns
 		if turnHint <= 0 {
